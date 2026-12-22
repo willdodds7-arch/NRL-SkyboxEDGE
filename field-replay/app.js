@@ -1,6 +1,7 @@
 "use strict";
 {
   const { validate, sampleAt, holderAt, ballAt } = globalThis.NRLReplay;
+  const edit = globalThis.NRLEditor;
   const $ = (id) => document.getElementById(id);
   const canvas = $("canvas");
   const ctx = canvas.getContext("2d");
@@ -8,13 +9,26 @@
   const TRAIL_SECONDS = 2;
   const BALL_COLOR = "#ff5a1f";
 
+  const STORE = "nrl-replay-my-plays";
+  const HINTS = {
+    run: "Drag from a player along the line they run. It starts at the time on the slider, so everyone can move at once.",
+    ball: "Move the slider to the moment, then tap a player to pass to them or tap the grass to kick there.",
+    place: "Drag players to where they start.",
+  };
+
   const plays = [...(window.NRL_SAMPLES || [])];
+  const mine = new Set(); // ids of plays kept in this browser
   let play = null;
   let time = 0;
   let playing = false;
   let lastFrame = 0;
   let view = null; // metres-to-pixels mapping for the current canvas size
   let grass = null; // the field, drawn once per size
+  let tool = null; // null while watching, else "run", "ball" or "place"
+  let undo = [];
+  let redo = [];
+  let picked = null; // id of the last player touched
+  let stroke = null; // the drag in progress
 
   const el = (tag, text) => {
     const node = document.createElement(tag);
@@ -44,6 +58,9 @@
       at: upright
         ? (x, y) => [(y + MARGIN) * scale, (length + edge - x) * scale]
         : (x, y) => [(x + edge) * scale, (y + MARGIN) * scale],
+      metres: upright
+        ? (px, py) => [length + edge - py / scale, px / scale - MARGIN]
+        : (px, py) => [px / scale - edge, py / scale - MARGIN],
     };
     grass = document.createElement("canvas");
     grass.width = canvas.width;
@@ -170,7 +187,8 @@
     const radius = Math.max(1.05 * scale, 7);
     const holder = holderAt(play, time);
 
-    if ($("trails").checked) {
+    if (tool) drawPlan(radius);
+    else if ($("trails").checked) {
       for (const p of play.players) drawTrail((t) => sampleAt(p.track, t), play.teams[p.team].color, radius * 0.7);
       drawTrail((t) => ballAt(play, t), BALL_COLOR, radius * 0.45);
     }
@@ -187,10 +205,67 @@
       const [px, py] = view.at(x, y);
       ctx.fillStyle = inkOn(color);
       ctx.fillText(String(p.number), px, py + radius * 0.07);
+      if (tool && p.id === picked) ring(px, py, radius + 4);
     }
 
     const ball = ballAt(play, time);
     if (ball) drawBall(ball, radius, holder !== null);
+  }
+
+  function ring(px, py, radius) {
+    ctx.beginPath();
+    ctx.arc(px, py, radius, 0, Math.PI * 2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = "#fff";
+    ctx.stroke();
+  }
+
+  function path(points, color, width, dash = []) {
+    if (points.length < 2) return;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.setLineDash(dash);
+    ctx.beginPath();
+    points.forEach(([x, y], i) => ctx[i ? "lineTo" : "moveTo"](...view.at(x, y)));
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  function arrow(points, color, size) {
+    const [ex, ey] = view.at(...points[points.length - 1]);
+    // Take the direction from a point far enough back that a tiny last step can't twist the head.
+    const back = points.map((p) => view.at(...p)).reverse().find(([x, y]) => Math.hypot(ex - x, ey - y) > size);
+    if (!back) return;
+    const angle = Math.atan2(ey - back[1], ex - back[0]);
+    ctx.beginPath();
+    ctx.moveTo(ex + Math.cos(angle) * size, ey + Math.sin(angle) * size);
+    for (const turn of [2.4, -2.4]) ctx.lineTo(ex + Math.cos(angle + turn) * size, ey + Math.sin(angle + turn) * size);
+    ctx.closePath();
+    ctx.fillStyle = color;
+    ctx.fill();
+  }
+
+  // While editing: every run still to come as a solid arrow, every pass or kick as a dashed one.
+  function drawPlan(radius) {
+    for (const p of play.players) {
+      const points = [sampleAt(p.track, time), ...p.track.filter(([t]) => t > time).map((s) => s.slice(1))];
+      const color = play.teams[p.team].color;
+      path(points, color, radius * 0.4);
+      arrow(points, color, radius * 0.75);
+    }
+    (play.possession || []).forEach(([start, id], i, all) => {
+      const end = all[i + 1] ? all[i + 1][0] : play.duration;
+      if (id || !play.ball || end <= time) return;
+      const from = Math.max(start, time);
+      const points = [
+        ballAt(play, from),
+        ...play.ball.filter(([t]) => t > from && t < end).map((s) => s.slice(1)),
+        ballAt(play, end),
+      ].map((p) => p.slice(0, 2));
+      path(points, BALL_COLOR, radius * 0.3, [6, 5]);
+      arrow(points, BALL_COLOR, radius * 0.6);
+    });
+    if (stroke && tool === "run") path([stroke.from, ...stroke.points], "#fff", radius * 0.4);
   }
 
   // Height lifts the ball off its shadow and makes it larger.
@@ -256,10 +331,29 @@
 
   function show(next) {
     setPlaying(false);
+    if (tool) setTool(null);
     play = next;
+    undo = [];
+    redo = [];
+    picked = null;
+    renderPlay();
+    layout();
+    setTime(0);
+  }
+
+  // Everything on the page that depends on the play but not on the time.
+  function renderPlay() {
+    const own = mine.has(play.id);
     $("title").textContent = play.title;
     $("desc").textContent = play.description || "";
-    $("sample").hidden = !play.sample;
+    const origin = play.sample ? "Sample play: made up, not from a real match" : play.source || "";
+    $("sample").textContent = own ? `Your play${play.sample ? ", from a made-up sample" : ""}` : origin;
+    $("sample").hidden = !$("sample").textContent;
+    $("edit").hidden = !own || Boolean(tool);
+    $("copy").hidden = Boolean(tool);
+    $("undo").disabled = !undo.length;
+    $("redo").disabled = !redo.length;
+    $("clear").disabled = !picked || play.players.find((p) => p.id === picked).track.length < 2;
     $("scrub").max = play.duration;
 
     const events = play.events || [];
@@ -281,8 +375,6 @@
       return mark;
     }));
     renderPicker();
-    layout();
-    setTime(0);
   }
 
   function renderTeams() {
@@ -327,9 +419,209 @@
       return showError(`${file.name} can't be shown:\n${errs.slice(0, 5).join("\n")}${more}`);
     }
     showError("");
+    // Ids decide which plays are mine, so a file must not reuse one that is already open.
+    if (plays.some((p) => p.id === data.id)) data.id = newId();
     plays.push(data);
     show(data);
   }
+
+  // ---- Own plays ----
+
+  function loadMine() {
+    let stored = [];
+    try {
+      stored = JSON.parse(localStorage.getItem(STORE));
+    } catch {
+      return; // storage is blocked or damaged: start with none
+    }
+    for (const p of Array.isArray(stored) ? stored : []) {
+      if (validate(p).length || !p.id || mine.has(p.id)) continue;
+      mine.add(p.id);
+      plays.push(p);
+    }
+  }
+
+  function save() {
+    try {
+      localStorage.setItem(STORE, JSON.stringify(plays.filter((p) => mine.has(p.id))));
+      $("saved").textContent = "Saved in this browser";
+    } catch {
+      $("saved").textContent = "Not saved: this browser has no room or blocks storage.";
+    }
+  }
+
+  // Swaps in a changed version of the current play and keeps it.
+  function replace(next) {
+    plays[plays.indexOf(play)] = next;
+    play = next;
+    renderPlay();
+    setTime(time);
+    save();
+  }
+
+  function change(next) {
+    undo.push(play);
+    if (undo.length > 100) undo.shift();
+    redo = [];
+    replace(next);
+  }
+
+  function travel(from, to) {
+    if (!from.length || stroke) return;
+    setPlaying(false);
+    to.push(play);
+    // The name and notes are typed, not drawn, so undoing a run must not undo them.
+    replace({ ...from.pop(), title: play.title, description: play.description });
+  }
+
+  function addOwn(next) {
+    mine.add(next.id);
+    plays.push(next);
+    showError("");
+    show(next);
+    setTool("run");
+    save();
+  }
+
+  function setTool(next) {
+    const wasEditing = Boolean(tool);
+    tool = next;
+    canvas.classList.toggle("drawing", Boolean(tool));
+    $("editor").hidden = $("details").hidden = !tool;
+    for (const b of $("tools").querySelectorAll("[data-tool]")) {
+      b.setAttribute("aria-pressed", String(b.dataset.tool === tool));
+    }
+    $("hint").textContent = tool ? HINTS[tool] : "";
+    if (tool && !wasEditing) {
+      $("name").value = play.title;
+      $("notes").value = play.description || "";
+      $("saved").textContent = "";
+    }
+    $("delete").textContent = "Delete play";
+    renderPlay();
+    if (tool === "place") {
+      setPlaying(false);
+      setTime(0);
+    } else draw();
+  }
+
+  const newId = () => `play-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+  function freshTitle(base) {
+    const taken = new Set(plays.map((p) => p.title));
+    let title = base;
+    for (let n = 2; taken.has(title); n++) title = `${base} ${n}`;
+    return title;
+  }
+
+  // ---- Drawing on the field ----
+
+  function pointAt(e) {
+    const box = canvas.getBoundingClientRect();
+    return view.metres(e.clientX - box.left, e.clientY - box.top);
+  }
+
+  function playerAt(point) {
+    let best = null;
+    let nearest = Math.max(1.8, 20 / view.scale); // metres, at least a fingertip
+    for (const p of play.players) {
+      const [x, y] = sampleAt(p.track, time);
+      const gap = Math.hypot(x - point[0], y - point[1]);
+      if (gap < nearest) [best, nearest] = [p, gap];
+    }
+    return best;
+  }
+
+  function moveBall(point) {
+    const hint = (text) => { $("hint").textContent = text; };
+    const target = playerAt(point);
+    if (target) {
+      const result = edit.giveBall(play, time, target.id);
+      if (!result) return hint(`${target.number} already has the ball.`);
+      change(result.play);
+      const caught = play.possession[play.possession.length - 1][0];
+      setTime(caught);
+      return hint(result.forward
+        ? `That pass to ${target.number} goes forward. Undo it, or have ${target.number} run from deeper.`
+        : `${target.number} has the ball at ${caught.toFixed(1)} s.`);
+    }
+    const next = edit.kick(play, time, point);
+    if (!next) return hint("Nobody has the ball now. Tap a player to have them take it.");
+    change(next);
+    hint("Kick added. Move the slider to where it is caught, then tap the player who takes it.");
+  }
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (!tool || e.button || stroke) return;
+    setPlaying(false);
+    const point = pointAt(e);
+    if (tool === "ball") return moveBall(point);
+    const player = playerAt(point);
+    picked = player ? player.id : null;
+    renderPlay();
+    draw();
+    if (!player) return;
+    canvas.setPointerCapture(e.pointerId);
+    stroke = { id: player.id, pointer: e.pointerId, from: sampleAt(player.track, time), points: [], before: play };
+  });
+
+  canvas.addEventListener("pointermove", (e) => {
+    if (!stroke || e.pointerId !== stroke.pointer) return;
+    const point = pointAt(e);
+    stroke.points.push(point);
+    if (tool === "place") play = edit.place(stroke.before, stroke.id, point);
+    draw();
+  });
+
+  function endStroke(e, keep) {
+    if (!stroke || e.pointerId !== stroke.pointer) return;
+    const { id, from, points, before } = stroke;
+    stroke = null;
+    play = before;
+    // A tap only picks the player. It takes a real drag to change anything.
+    const moved = points.some(([x, y]) => Math.hypot(x - from[0], y - from[1]) > 0.8);
+    if (!keep || !moved) return draw();
+    change(tool === "place"
+      ? edit.place(before, id, points[points.length - 1])
+      : edit.drawRun(before, id, time, points, Number($("pace").value)));
+  }
+  canvas.addEventListener("pointerup", (e) => endStroke(e, true));
+  canvas.addEventListener("pointercancel", (e) => endStroke(e, false));
+
+  $("new").addEventListener("click", () => addOwn(edit.newPlay(newId(), freshTitle("New play"))));
+  $("copy").addEventListener("click", () => addOwn(edit.copyPlay(play, newId(), freshTitle(`${play.title} (copy)`))));
+  $("edit").addEventListener("click", () => setTool("run"));
+  $("done").addEventListener("click", () => setTool(null));
+  $("undo").addEventListener("click", () => travel(undo, redo));
+  $("redo").addEventListener("click", () => travel(redo, undo));
+  $("clear").addEventListener("click", () => change(edit.removeRun(play, picked)));
+  $("tools").addEventListener("click", (e) => {
+    const button = e.target.closest("[data-tool]");
+    if (button) setTool(button.dataset.tool);
+  });
+  $("name").addEventListener("input", (e) => replace({ ...play, title: e.target.value.trim() || "Untitled play" }));
+  $("notes").addEventListener("input", (e) => replace({ ...play, description: e.target.value }));
+  $("delete").addEventListener("click", (e) => {
+    if (e.target.textContent !== "Delete for good?") {
+      e.target.textContent = "Delete for good?";
+      return;
+    }
+    mine.delete(play.id);
+    plays.splice(plays.indexOf(play), 1);
+    save();
+    show(plays[0]);
+  });
+
+  // Sandboxed frames ignore downloads, so only offer one where it works.
+  $("download").hidden = window.top !== window;
+  $("download").addEventListener("click", () => {
+    const link = el("a");
+    const name = play.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    link.href = URL.createObjectURL(new Blob([JSON.stringify(play)], { type: "application/json" }));
+    link.download = `${name || "play"}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  });
 
   $("play").addEventListener("click", () => setPlaying(!playing));
   $("back").addEventListener("click", () => stepBy(-0.1));
@@ -345,7 +637,14 @@
     if (file) openFile(file);
   });
   document.addEventListener("keydown", (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest("select")) return;
+    if (e.target.closest("select, textarea, input[type=text]")) return;
+    if (tool && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) travel(redo, undo);
+      else travel(undo, redo);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.key === " " && !e.target.closest("button, input:not(#scrub)")) {
       e.preventDefault();
       setPlaying(!playing);
@@ -355,6 +654,7 @@
     }
   });
 
+  loadMine();
   show(plays[0]);
   const resized = new ResizeObserver(() => {
     layout();

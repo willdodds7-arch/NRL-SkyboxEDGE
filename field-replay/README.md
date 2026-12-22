@@ -2,7 +2,7 @@
 
 A 2D replayer for rugby league plays. It shows 26 players and the ball moving on a marked field, with play, pause, scrub, step and speed controls. It is meant for clubs reviewing their own plays and their opponents'.
 
-**Every play here is a made-up sample.** None comes from a real match, and the two teams are invented.
+**Every play included here is a made-up sample.** None comes from a real match, and the two teams are invented.
 
 ## Run it
 
@@ -10,16 +10,27 @@ Open `index.html` in a browser. There is nothing to install or build.
 
 "Open a play file" loads any JSON file in the format below. Try it with one of the files in `samples/`.
 
+## Draw your own plays
+
+"Draw a new play" starts from a play-the-ball on halfway. "Edit a copy" starts from the play on screen and leaves the original alone.
+
+- **Draw a run.** Drag from a player along their line. The run starts at the time on the slider and replaces whatever that player did after it.
+- **Move the ball.** Set the slider, then tap a player to pass or tap the grass to kick. It warns when a pass goes forward.
+- **Set start spots.** Drag players to where they begin.
+
+Undo and redo cover every drawing step. Plays save automatically in the browser they were drawn in. Nobody else can see them there, and clearing the browser's data removes them. "Save to a file" writes a play that "Open a play file" can read on another computer. Sharing plays across a club needs logins and a server, which this prototype does not have.
+
 ## Files
 
 | File | What it does |
 | --- | --- |
 | `index.html`, `style.css`, `app.js` | The page, the field drawing and the controls |
 | `replay-core.js` | Checks a play file and works out positions at any moment |
+| `editor-core.js` | Changes a play when someone draws on it |
 | `samples/make-samples.mjs` | The hand-written waypoints behind the samples |
 | `samples/*.json` | The three sample plays |
 | `samples/samples.js` | The same plays as a script, because a page opened from disk can't fetch JSON |
-| `replay.test.mjs` | Tests |
+| `replay.test.mjs`, `editor.test.mjs` | Tests |
 
 After changing a sample, run `node samples/make-samples.mjs`, then `node --test`, both from this folder.
 
@@ -92,4 +103,5 @@ Guessed:
 - In-goal is 8 m deep, as in the WA guide. Grounds vary from 6 m to 11 m, so the format sets it for each play.
 - The distance numbers sit 6 m in from touch.
 - Player speeds, running lines and kick flight times are estimates. Tests keep every player under 10 m/s, passes from going forward, and defenders back 10 m.
+- In drawn plays, passes travel at 16 m/s and kicks at about 15 m/s along the ground. The jog, run and sprint speeds are 4, 6 and 8 m/s.
 - Players wear 1 to 13 in their usual positions. Interchange is not covered.
