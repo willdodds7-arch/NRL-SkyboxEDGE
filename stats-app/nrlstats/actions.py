@@ -17,6 +17,7 @@ REASONS = ["Pressure", "Bad pass", "In the tackle", "Wet ball", "Unforced", "Unc
 
 FAST_RUCK, SLOW_RUCK = 3.0, 4.0  # seconds; first guesses, not a league standard
 HEAVY_WORK = 8  # tackles and runs in 10 minutes; also a guess
+JUST_NOW = 300  # seconds after a try that still count as just after it; also a guess
 
 
 @dataclass(frozen=True)
@@ -182,6 +183,7 @@ SPELLS = ["Under 15 min", "15–30 min", "30+ min"]
 DEFENDERS = ["0", "1", "2", "3 or more"]
 LENGTHS = ["Under 10 m", "10–20 m", "20–40 m", "40+ m"]
 SCORES = ["Leading", "Level", "Trailing"]
+JUST_SCORED, JUST_CONCEDED, OTHER_TIMES = RECENT = ["Just scored", "Just conceded", "Other times"]
 LENGTH_SQUARED = "((a.end_x - a.x) * (a.end_x - a.x) + (a.end_y - a.y) * (a.end_y - a.y))"
 MARGIN = "(p.score_for - p.score_against) * (CASE WHEN a.team_id = p.team_id THEN 1 ELSE -1 END)"
 
@@ -197,6 +199,8 @@ DIMENSIONS = {
     "period": Dimension("Time in match", _bands("p.clock", (1200, 2400, 3600), PERIODS), PERIODS, tendency=False),
     "score": Dimension("Score", f"CASE WHEN {MARGIN} > 0 THEN 'Leading' WHEN {MARGIN} < 0 THEN 'Trailing'"
                        f" WHEN {MARGIN} = 0 THEN 'Level' END", SCORES, tendency=False),
+    "recent": Dimension("After a try", f"CASE WHEN COALESCE(p.since_try, {JUST_NOW} + 1) > {JUST_NOW} THEN '{OTHER_TIMES}'"
+                        f" WHEN p.last_try_by = a.team_id THEN '{JUST_SCORED}' ELSE '{JUST_CONCEDED}' END", RECENT, tendency=False),
     "ruck": Dimension("Play-the-ball before", _bands("p.ruck_before", (FAST_RUCK, SLOW_RUCK), RUCKS), RUCKS),
     "work": Dimension("Player's recent work", _bands("a.recent_work", (4, HEAVY_WORK), WORK), WORK, tendency=False),
     "spell": Dimension("Player on field for", _bands("a.spell_seconds", (900, 1800), SPELLS), SPELLS, tendency=False),
@@ -223,6 +227,8 @@ DIMENSIONS = {
 def dimensions_for(action):
     """The dimensions that make sense for this type of action."""
     skip = {"length", "contact", "reason", "receiver", "origin", "contested", "given"} - set(action.slices)
+    if action.key in ("restart", "goal"):
+        skip.add("recent")  # a conversion or kick-off nearly always follows a try
     if not action.kinds:
         skip.add("kind")
     if not action.outcomes:

@@ -75,6 +75,8 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/findings.py` | Finds what stands out in any set of plays, with the rules at the top |
 | `nrlstats/games.py` | The same for whole sets and games: how sets start and end, tempo, the bench and movement |
 | `nrlstats/tracks.py` | Turns player positions into line speed, line depth and other measures of each play |
+| `nrlstats/behind.py` | Shows what is behind a trend: game by game, where on the field and which plays |
+| `nrlstats/advice.py` | Ideas for a coach that go with each trend |
 | `nrlstats/wording.py` | Puts plays and findings into sentences |
 | `nrlstats/play_pages.py` | The play explorer's pages |
 | `nrlstats/sample_plays.py` | Writes made-up play-by-play data for four clubs |

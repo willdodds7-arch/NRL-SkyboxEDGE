@@ -342,6 +342,15 @@ def _add_context(db):
             WHERE b.match_id = plays.match_id AND b.number = plays.number - 1
               AND b.set_number = plays.set_number AND a.type = 'ruck'
             ORDER BY a.number DESC LIMIT 1)""")
+    last, tries = {}, []
+    for play_id, match_id, team, clock, result in db.execute(
+            "SELECT play_id, match_id, team_id, clock, result FROM plays ORDER BY match_id, number"):
+        if match_id in last:
+            by, when = last[match_id]
+            tries.append((by, clock - when, play_id))
+        if result == "Try":
+            last[match_id] = team, clock
+    db.executemany("UPDATE plays SET last_try_by = ?, since_try = ? WHERE play_id = ?", tries)
     for side in ("home", "away"):
         db.execute(
             f"UPDATE matches SET {side}_rest = (SELECT julianday(matches.date) - MAX(julianday(o.date)) FROM matches o"

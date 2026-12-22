@@ -5,7 +5,7 @@ and how far and fast players move. The rules are the ones in findings.py.
 from collections import defaultdict
 from dataclasses import replace
 
-from .actions import AREAS, MOVEMENT, PERIODS, RESTS, Average
+from .actions import AREAS, JUST_CONCEDED, JUST_NOW, JUST_SCORED, MOVEMENT, OTHER_TIMES, PERIODS, RESTS, RESULTS, Average
 from .findings import Finding, Search
 
 GAME = 10  # a number that a game has only one of counts as this many plays, as games are what matter
@@ -30,6 +30,7 @@ STARTED = Finding(dimension="start", is_share=True, of_sets=True)
 ENDED = Finding(dimension="ended", is_share=True, of_sets=True)
 CHANGED = Finding(dimension="period", is_share=True, of_sets=True)
 ONLY_BY_SITUATION = {"wait", "first", "when"}
+OWN_TYPE = {"Kick": "kick", "Error": "error"}  # sets that end this way have a play of this type
 ENDS = ["Kick", "Try", "Error", "Touch", "Penalty", "The last tackle"]
 
 
@@ -51,7 +52,7 @@ class GameSearch(Search):
         ]
         self._teams.add(team)
         habits, splits, changes, players = self._after_all([search for _, search in parts])
-        found = *self._told_once(habits, splits), changes, self._own_changes(players, changes)
+        found = self._one_story(habits, splits, changes, players)
         return dict(zip((heading for heading, _ in parts), found))
 
     def trends(self, teams):
@@ -164,7 +165,10 @@ class GameSearch(Search):
         if play["score_for"] is not None and play["score_against"] is not None:
             ahead = play["score_for"] - play["score_against"]
             score = "Leading" if ahead > 0 else "Trailing" if ahead else "Level"
-        return {"period": _band(play["clock"], (1200, 2400, 3600), PERIODS), "score": score,
+        recent = OTHER_TIMES
+        if play["since_try"] is not None and play["since_try"] <= JUST_NOW:
+            recent = JUST_SCORED if play["last_try_by"] == play["team_id"] else JUST_CONCEDED
+        return {"recent": recent, "period": _band(play["clock"], (1200, 2400, 3600), PERIODS), "score": score,
                 "area": None if play["x"] is None else _band(play["x"], (20, 40, 60, 80, 100), AREAS)}
 
     def _spells(self):
@@ -239,13 +243,17 @@ class GameSearch(Search):
         return None  # sets and stints are not plays, so there is no overlap to look for
 
     def links(self, finding):
-        """Filters for runs in the two groups. Nearly every set has a run."""
-        if finding.average and finding.average.key in BENCH:
-            return None, None
-        plain = finding
+        """Filters for the plays in the two groups. Mostly these are runs, as nearly every set has one."""
+        if finding.average and finding.average.key not in SETS or finding.of_sets and finding.dimension == "period":
+            return None, None  # about the bench or movement, not about plays
+        plain, focus = finding, {}
+        if finding.dimension == "ended" and finding.value in OWN_TYPE:
+            focus = {"type": OWN_TYPE[finding.value], "at": "start"}
+        if focus or finding.dimension == "ended" and finding.value not in RESULTS:
+            plain = replace(plain, dimension=None, value=None)
         if finding.within and finding.within[0] not in self.dimensions:
             plain = replace(finding, within=None)
         if plain.dimension not in self.dimensions:
             plain = replace(plain, dimension=None, value=None)
-        return super().links(plain)
+        return tuple({**changes, **focus} for changes in super().links(plain))
 

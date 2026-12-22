@@ -10,9 +10,11 @@ import pytest
 
 from nrlstats import create_app
 from nrlstats.actions import ACTIONS, dimensions_for
+from nrlstats.advice import advise
+from nrlstats.behind import look_behind
 from nrlstats.evidence import likely_starts
 from nrlstats.explorer import PlayFilters, breakdown, replace, summary
-from nrlstats.findings import Search, best_start, big_enough, compare_with_others, judge, judge_change, smallest_gap
+from nrlstats.findings import Finding, Search, best_start, big_enough, compare_with_others, judge, judge_change, smallest_gap
 from nrlstats.games import GameSearch
 from nrlstats.importer import ImportFailed, import_folder
 from nrlstats.play_pages import options_for, through_chart
@@ -176,9 +178,9 @@ def test_links_from_the_explorer_work(site):
 
 def test_a_finding_links_to_the_plays_it_counted(site):
     page = site.get("/plays?type=kick&team=raiders").text
-    card = re.search(r'<li class="card">.*?</li>', page, re.S)[0]
+    card = page.split('<li class="card">')[1]
     counted = int(re.search(r'([\d,]+) of [\d,]+ in', card)[1].replace(",", ""))
-    link = re.search(r'href="([^"]+)">See these plays', card)[1].replace("&amp;", "&")
+    link = re.search(r'<p class="note"><a href="([^"]+)">See these plays', card)[1].replace("&amp;", "&")
     assert shown(site.get(link).text) == counted
 
 
@@ -581,3 +583,83 @@ def test_a_bad_pass_is_told_only_as_an_error(db):
         assert (finding.dimension or finding.average) and finding.value not in ("Caught", "Dropped", "Forward")
     # A filter that the errors page does not have brings them back.
     assert Search(db, PlayFilters("pass", 2026, 1, 12, team="raiders", at="start", chosen=(("kind", "Long"),)))._has_overall
+
+
+# --- cards a coach can use ---------------------------------------------------
+
+def share_of(dimension, value, kind="change", up=True, starts=("m3", "m5"), **more):
+    rates = ((30, 100, 6), (10, 100, 6)) if up else ((10, 100, 6), (30, 100, 6))
+    return Finding(kind=kind, team="eels", dimension=dimension, value=value, is_share=True, label="Strong trend", chance=1e-6,
+                   first=rates[0], second=rates[1], likely=(.1, .3), starts=starts if kind == "change" else None,
+                   since=starts[0] if kind == "change" else None, groups=({"m9": rates[0][:2]}, {"m1": rates[1][:2]}), **more)
+
+
+def cards_for(db, findings):
+    search = Search(db, PlayFilters("pass", 2026, 1, 12, team="eels"))
+    search.order = [f"m{number}" for number in range(1, 13)]
+    search._already_told = lambda finding, kept: False
+    return search._sorted(findings)
+
+
+def test_one_change_is_one_card(db):
+    """A five-eighth who takes over from the halfback shows up in who passes and who receives."""
+    more = share_of("position", "Five-eighth")
+    fewer = share_of("position", "Halfback", up=False, within=("kind", "Long"))
+    receives = share_of("receiver", "Five-eighth", starts=("m4", "m6"))
+    later = share_of("receiver", "Five-eighth", starts=("m7", "m8"), within=("kind", "Long"))
+    other = share_of("side", "Left")
+    cards = cards_for(db, [more, fewer, receives, later, other])
+    assert sorted(len(card.also) for card in cards) == [0, 0, 2]
+    assert {"Five-eighth", "Halfback"} == {f.value for card in cards if card.also for f in (card, *card.also)}
+
+
+def test_the_exact_finding_leads_when_it_is_as_sure(db):
+    broad = share_of("side", "Left", kind="habit")
+    exact = replace(broad, within=("kind", "Long"), first=(45, 100, 6))
+    assert cards_for(db, [broad, exact])[0].within
+    assert not cards_for(db, [broad, replace(exact, chance=1e-4)])[0].within
+
+
+def test_a_habit_that_began_with_a_change_is_told_there(db):
+    search = Search(db, PlayFilters("pass", 2026, 1, 12, team="eels"))
+    habit, change = share_of("position", "Five-eighth", kind="habit"), share_of("position", "Five-eighth")
+    habits, changes = search._newly_so([habit], [change])
+    assert not habits and changes[0].also == (habit,)
+    always = replace(change, second=(25, 100, 6), first=(45, 100, 6))  # already above the others before it
+    assert search._newly_so([habit], [always]) == ([habit], [always])
+
+
+def test_plays_just_after_a_try_are_known(plays, db):
+    last = {}
+    for play in db.execute("SELECT * FROM plays ORDER BY match_id, number"):
+        by, clock = last.get(play["match_id"], (None, None))
+        assert (play["last_try_by"], play["since_try"]) == (by, None if by is None else play["clock"] - clock)
+        if play["result"] == "Try":
+            last[play["match_id"]] = play["team_id"], play["clock"]
+    counts = {row["value"]: row["n"] for row in breakdown(db, PlayFilters("run", 2026, 1, 12, at="start"), "recent")}
+    assert set(counts) == {"Just scored", "Just conceded", "Other times"}
+    search = Search(db, PlayFilters("run", 2026, 1, 12, team="eels", at="start"))
+    search._sorted = lambda found: found
+    assert not any(("recent", "Other times") in f.situations for f in search.splits() + search.habits("eels"))
+
+
+def test_a_trend_shows_where_when_and_what_to_do(db, site):
+    page = site.get("/plays?type=kick&team=raiders").text
+    for words in ("Game by game", "Where on the field", "Plays to watch", "To play them:", "If this is your team:"):
+        assert words in page
+    search = Search(db, PlayFilters("kick", 2026, 1, 12, team="raiders", at="end"))
+    for finding in [f for found in search.together("raiders") for f in found if f.label != "Early sign"]:
+        behind = look_behind(search, finding)
+        assert len(behind["games"]["bars"]) == finding.first[2] + (finding.second[2] if finding.kind == "change" else 0)
+        assert len({row["match_id"] for row in behind["plays"]}) == len(behind["plays"])
+        assert sum(cell["share"] for cell in behind["map"]["cells"]) == pytest.approx(1)
+
+
+@pytest.mark.parametrize("kind", ACTIONS)
+def test_every_kind_of_trend_has_ideas(db, kind):
+    search = Search(db, PlayFilters(kind, 2026, 1, 12, team="eels", at=ACTIONS[kind].place))
+    search._sorted = lambda found: found
+    for against in (False, True):
+        for finding in search.habits("eels") + search.splits():
+            for idea in advise(replace(finding, label="Trend", against=against), kind) or ():
+                assert idea.endswith(".") and "{" not in idea and "None" not in idea

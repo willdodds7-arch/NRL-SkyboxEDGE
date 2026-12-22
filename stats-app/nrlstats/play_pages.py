@@ -5,6 +5,8 @@ import math
 from flask import abort, g, render_template, request, url_for
 
 from . import explorer, findings, games, wording
+from .advice import advise
+from .behind import look_behind
 from .actions import ACTIONS, DIMENSIONS, dimensions_for
 from .explorer import PlayFilters
 
@@ -194,7 +196,7 @@ def as_cards(search, lists):
     unproven = [f for _, found in lists for f in found if f.label == "Early sign"] if search.subject else []
     closest = sorted(unproven, key=lambda f: -f.closeness)[:findings.CLOSEST_SHOWN]
 
-    def card(finding):
+    def card(finding, lead=False):
         name = g.teams[finding.team]["name"] if finding.team else None
         since = search.round_of(finding) if finding.since else None
         here, rest = search.links(finding)
@@ -202,15 +204,16 @@ def as_cards(search, lists):
             "finding": finding,
             "sentence": wording.finding_sentence(finding, filters.type, name, since, names.get(finding.player)),
             "evidence": wording.evidence(finding, filters.type, search.starts_of(finding)), "clues": search.clues(finding),
-            "next_step": search.next_step(finding),
+            "advice": advise(finding, filters.type), "also": [card(other) for other in finding.also],
+            "behind": look_behind(search, finding) if finding.label != "Early sign" and lead else None,
             "here": here and play_link(filters, **here), "rest": rest and play_link(filters, **rest),
         }
 
     def cards(label):
         chosen = [(heading, [f for f in found if f.label == label and not any(f is other for other in closest)])
                   for heading, found in lists]
-        return [(heading, [card(f) for f in found]) for heading, found in chosen if found]
-    return {"lists": ([("Strong trends", [card(f) for f in strong])] if strong else []) + cards("Trend"),
+        return [(heading, [card(f, lead=True) for f in found]) for heading, found in chosen if found]
+    return {"lists": ([("Strong trends", [card(f, lead=True) for f in strong])] if strong else []) + cards("Trend"),
             "early": cards("Early sign") if search.subject else [],
             "closest": [("Closest to being a trend, but not proven", [card(f) for f in closest])] if closest else [],
             "compared": search.compared, "by_chance": search.compared * findings.CHANCE, "subject": search.subject,

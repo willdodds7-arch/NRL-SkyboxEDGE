@@ -107,6 +107,9 @@ CREATE TABLE plays (
     clip_end REAL,
     -- Worked out at import: seconds taken by the play-the-ball before this play.
     ruck_before REAL,
+    -- And who scored the last try before it, and how many seconds before.
+    last_try_by TEXT REFERENCES teams,
+    since_try INTEGER,
     -- From tracking (see tracks.py). When the ball leaves the play-the-ball: how far
     -- back the defensive line stands and how wide it is, how fast it then moves up,
     -- and how far behind the ball the attack stands.

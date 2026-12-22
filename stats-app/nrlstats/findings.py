@@ -51,6 +51,8 @@ What is not about single plays, such as sets, tempo and the bench, is in games.p
 Each fact is told once. What the
 tacklers' side of a play already shows for the runners, or the other way round, is listed
 in SKIP_HABITS. A dropped or forward pass is an error, so it is told under errors. Findings about mostly the same plays are shown as one, the surest.
+One change can show up in many places, such as in who passes and in who runs. Changes in the
+same players' work that may have begun together are one card, with the others under the surest.
 
 Plays in one game are alike, so whole games are the unit everywhere: they are
 what is resampled, removed, and used to judge luck.
@@ -64,7 +66,8 @@ from dataclasses import dataclass, field, replace
 from math import sqrt
 from random import Random
 
-from .actions import AVERAGES, CHANCES, DIMENSIONS, dimensions_for, place_sql
+from .actions import (
+    AVERAGES, CHANCES, DIMENSIONS, JUST_CONCEDED, JUST_SCORED, OTHER_TIMES, dimensions_for, place_sql)
 from .evidence import (
     CHANCE, CHANGE_GAMES, FEWEST_POINTS, LATER_GAMES, MIN_POINTS, PART_OF_RATE, SHORT_RUNS, best_start,
     chance_of, likely_starts, needed_t, shuffled_bar)
@@ -96,6 +99,8 @@ BUILT_IN = {
     ("run", "area"): {"In-goal"}, ("tackle", "area"): {"In-goal"}, ("error", "area"): {"In-goal"},
     ("restart", "kind"): {"Touch finder"}, ("kick", "receiver"): set(DIMENSIONS["receiver"].values),
 }
+# Only there to be compared with. "Not just after a try" is no finding of its own.
+REST_ONLY = {("recent", OTHER_TIMES)}
 SKIP_HABITS = {
     "kick": {"ended", "ruck", "length"}, "pass": {"ruck"}, "run": {"ended", "ruck"}, "ruck": {"ended", "ruck"},
     # These happen wherever the ball is, so their place follows from the runs and passes.
@@ -108,16 +113,17 @@ SKIP_HABITS = {
 }
 # Each kind of play is compared on these, and each average within them.
 PLACES = ("side", "area", "tackle", "position", "receiver", "origin")
-AVERAGE_WITHIN = ("kind", "area", "position", "tackle", "period", "score")
+AVERAGE_WITHIN = ("kind", "area", "position", "tackle", "period", "score", "recent")
 # What a team chooses, by type of play, compared between situations.
 CHOICES = {
     "kick": ("kind", "side", "receiver", "position", "tackle", "length", "contested"), "restart": ("kind", "side", "length"),
     "pass": ("kind", "side", "receiver"), "run": ("kind", "side", "position"),
 }
-CHOOSING_WHEN = ("score", "start", "period", "area", "origin", "tackle", "ruck", "venue", "weather", "rest")
-CHANCE_WHEN = ("score", "start", "period", "area", "tackle", "venue", "weather")
+CHOOSING_WHEN = ("score", "recent", "start", "period", "area", "origin", "tackle", "ruck", "venue", "weather", "rest")
+CHANCE_WHEN = ("score", "recent", "start", "period", "area", "tackle", "venue", "weather")
 # The other team's view of the same moment.
-OTHER_SIDE = {"Leading": "Trailing", "Trailing": "Leading", "Home": "Away", "Away": "Home"}
+OTHER_SIDE = {"Leading": "Trailing", "Trailing": "Leading", "Home": "Away", "Away": "Home",
+              JUST_SCORED: JUST_CONCEDED, JUST_CONCEDED: JUST_SCORED}
 # Players are compared on these, besides how their plays went and the averages. Props, second
 # rowers and wide players keep to one side by their jersey, so that says little about them.
 PLAYERS_ON = {"kick": ("side", "kind"), "run": ("side",), "pass": ("side", "length")}
@@ -132,27 +138,14 @@ PASSES = 1 / 4
 # A player only stands out when fewer than this share of the others in the position go as far.
 # In a position with two roles, half of the players differ from the average.
 AS_FAR, FEWEST_OTHERS = 0.1, 5
+AS_SURE = 3  # a finding is about as sure as another when luck gives it at most this many times as often
+ROLES = {"position", "receiver"}  # who does the work
 CLOSEST_SHOWN = 3  # early signs shown before the rest are folded away
 # With no other filter on, the errors page already covers these. (Going wrong is one of the outcomes.)
 IN_ERRORS = {"pass": {"Caught", "Dropped", "Forward"}, "run": {"Error"}}
-IN_ERRORS_SPLITS = {"pass": {"side", "area", "tackle", "start", "period", "score", "ruck", "work", "spell",
+IN_ERRORS_SPLITS = {"pass": {"side", "area", "tackle", "start", "period", "score", "recent", "ruck", "work", "spell",
                              "position", "venue", "weather", "rest"}}
 
-NEXT_STEPS = {  # (type, kind of finding, dimension): only shown when it happens more
-    ("kick", "habit", "kind"): "Practise defusing this kick in the week before you play them.",
-    ("kick", "habit", "side"): "Have your back three ready on that side for the last tackle.",
-    ("pass", "habit", "side"): "Number up early on that side, and rehearse it against their shape.",
-    ("run", "habit", "side"): "Number up early on that side, and rehearse it against their shape.",
-    ("run", "habit", "kind"): "Set your defensive line for this kind of run first.",
-    ("penalty", "habit", None): "Play fast and direct early, and see if they give the same penalties away.",
-    ("penalty", "habit", "kind"): "Play fast and direct early, and see if they give the same penalty away.",
-    ("pass", "split", ""): "Try to put them in this situation more often, and be ready for the loose ball.",
-    ("error", "split", ""): "Try to put them in this situation more often, and be ready for the loose ball.",
-    ("run", "split", ""): "This is where they hurt teams. Plan how you will defend it.",
-    ("kick", "split", ""): "This is when their kicking works. Plan to deny it.",
-    ("tackle", "split", ""): "They miss more here. Plan runs that put them in this situation.",
-    ("ruck", "split", ""): "Expect slower ball from them here, so your line has time to set and move up.",
-}
 CLUES = [
     ("a.recent_work", "tackles and runs by the player in the 10 minutes before", 1, "work"),
     ("a.spell_seconds / 60.0", "minutes since the player came on", 0, "spell"),
@@ -185,6 +178,7 @@ class Finding:
     groups: tuple = field(default=(), compare=False, repr=False)  # the two groups, game by game
     starts: tuple | None = None  # the first and last match a change may have begun in
     closeness: float = 1  # how near an early sign is to being a trend; 1 is there
+    also: tuple = field(default=(), compare=False)  # other findings that tell more of the same story
 
     @property
     def rates(self):
@@ -193,6 +187,15 @@ class Finding:
     @property
     def gap(self):
         return self.rates[0] - self.rates[1]
+
+    @property
+    def situations(self):
+        return [pair for pair in ((self.dimension, self.value), self.within) if pair]
+
+
+def unpacked(cards):
+    """Every finding on these cards, the first of each card before the ones under it."""
+    return [finding for card in cards for finding in (card, *card.also)]
 
 
 def _rate(games):
@@ -420,9 +423,10 @@ class Search:
         self.touches = filters.type == "error"
         self.compared = 0
         rows = db.execute(
-            "SELECT match_id, home_team_id, away_team_id FROM matches WHERE season = ? AND round BETWEEN ? AND ?"
+            "SELECT match_id, round, home_team_id, away_team_id FROM matches WHERE season = ? AND round BETWEEN ? AND ?"
             " ORDER BY round, date, match_id", [filters.season, filters.first_round, filters.last_round]).fetchall()
         self.order = [row["match_id"] for row in rows]
+        self.rounds = {row["match_id"]: row["round"] for row in rows}
         self.sides = {row["match_id"]: (row["home_team_id"], row["away_team_id"]) for row in rows}
         # Habits compare teams, so the search runs without the team under study.
         self.subject = filters.team or filters.vs
@@ -486,6 +490,8 @@ class Search:
         return team == subject
 
     def _add(self, found, kind, team, question, first, second, others=None):
+        if REST_ONLY.intersection(question.situations):
+            return
         first = {k: v for k, v in first.items() if v[1]}
         second = {k: v for k, v in second.items() if v[1]}
         if not enough(first, second):
@@ -515,7 +521,7 @@ class Search:
 
     def _add_change(self, found, team, question, games):
         games = {match_id: games[match_id] for match_id in self.order if games.get(match_id, (0, 0))[1]}
-        if len(games) < MIN_GAMES + min(SHORT_RUNS):
+        if len(games) < MIN_GAMES + min(SHORT_RUNS) or REST_ONLY.intersection(question.situations):
             return
         self.compared += 1
         measure = self._measure(question)
@@ -829,7 +835,7 @@ class Search:
         """(kind, situation, tables like _add_shifts needs) for how often something happens."""
         if not (self.chance and self.chance.during):
             return
-        for situation in CHANCE_WHEN:
+        for situation in filter(self.dimensions.__contains__, CHANCE_WHEN):
             column = place_sql(DIMENSIONS[situation].sql, False)
             times, chances = defaultdict(dict), defaultdict(dict)
             for target, condition in ((times, f"a.type = '{self.filters.type}'"), (chances, self.chance.during)):
@@ -864,6 +870,8 @@ class Search:
         More kicks to the left means fewer to the right, so of two findings about one
         dimension that point opposite ways, only the first is shown. The same goes for
         two findings about mostly the same plays.
+
+        Findings that tell the same story in other plays go under the first one, in `also`.
         """
         if self._waiting:
             return found  # report() sorts once it knows how many comparisons were made
@@ -874,18 +882,91 @@ class Search:
             size = abs(finding.gap) / smallest_gap(max(finding.rates), self._measure(finding))
             return size * finding.first[1] / finding.first[2]
         found.sort(key=lambda f: (LABELS.index(f.label), -f.closeness, f.chance if f.label == "Early sign" else 0, -weight(f)))
-        seen, kept = defaultdict(list), []
+        found = self._exact_first(found)
+        seen, kept, cards = defaultdict(list), [], []
         for finding in found:
+            card = next((card for card in cards if self._same_story(finding, card)), None)
+            if finding.label == "Early sign" and len(cards) == SHOWN:
+                break
+            if not card and len(cards) == SHOWN or card and finding.label == "Early sign":
+                continue  # an early sign adds nothing to a card that is surer
             told = seen[finding.dimension, finding.within, finding.player, finding.team] if finding.dimension else []
             if told and (len(told) > 1 or (told[0].gap > 0) != (finding.gap > 0)):
                 continue
-            if self._already_told(finding, kept):
+            if self._already_told(finding, kept) and not (
+                    card and finding.label != "Early sign" and self._is_part_of(card[0], finding)):
                 continue
             told.append(finding)
             kept.append(finding)
-            if len(kept) == SHOWN:
-                break
-        return [finding if finding.likely else replace(finding, likely=likely_range(*finding.groups)) for finding in kept]
+            finding = finding if finding.likely else replace(finding, likely=likely_range(*finding.groups))
+            if card:
+                card.append(finding)
+            else:
+                cards.append([finding])
+        return [replace(first, also=tuple(rest)) for first, *rest in cards]
+
+    def _exact_first(self, found):
+        """Of one finding about all plays and the same one about some of them, puts first the
+        one to lead with: the exact one when its gap is bigger and it is about as sure. A gap
+        that is really everywhere is much surer over all the plays, and then that one leads."""
+        found = list(found)
+        for broad in [finding for finding in found if finding.label != "Early sign"]:
+            parts = [other for other in found if other.label == broad.label and self._is_part_of(other, broad)]
+            exact = [other for other in parts if abs(other.gap) > abs(broad.gap) and other.chance <= broad.chance * AS_SURE]
+            if parts:
+                lead = min(exact, key=lambda other: other.chance) if exact else broad
+                place = min(map(found.index, [broad, *parts]))
+                found.remove(lead)
+                found.insert(place, lead)
+        return found
+
+    def _is_part_of(self, finding, broad):
+        """Whether a finding is the broad one again, in only some of its plays."""
+        if (finding.team, finding.gap > 0) != (broad.team, broad.gap > 0) or finding is broad:
+            return False
+        if self._about(finding) == self._about(broad):
+            return broad.within is None and finding.within is not None
+        # All penalties, say, and one kind of penalty.
+        return bool(finding.per and broad.per and not broad.dimension and finding.within == broad.within
+                    and finding.kind == broad.kind and finding.player == broad.player)
+
+    def _same_story(self, finding, card):
+        """Whether a finding shows what a card already shows, in other plays: a change in how
+        the same players are used that began at the same time, or a habit of the same players."""
+        first = card[0]
+        if (finding.kind, finding.team) != (first.kind, first.team):
+            return False
+        if finding.kind == "change" and not self._may_start_with(finding, first):
+            return False
+        return any(self._is_like(finding, other) for other in card)
+
+    def _is_like(self, finding, other):
+        same_way = (finding.gap > 0) == (other.gap > 0)
+        if self._about(finding) == self._about(other) and same_way and finding.kind != "split" and not finding.player:
+            return True  # the same thing in another situation
+        if not (self._is_role(finding) and self._is_role(other)):
+            return False
+        if finding.kind == "change":
+            # When one position takes over from another, one share rises as the other falls.
+            return bool(self._places(finding) & self._places(other)) or finding.dimension == other.dimension and not same_way
+        return finding.kind == "habit" and same_way and bool(self._places(finding) & self._places(other))
+
+    @staticmethod
+    def _is_role(finding):
+        """Whether a finding is about how much of the work players in a position do."""
+        return bool(finding.is_share and finding.dimension in ROLES)
+
+    @staticmethod
+    def _places(finding):
+        return {value for name, value in finding.situations if name in ROLES}
+
+    def _may_start_with(self, finding, other):
+        """Whether two changes may have begun in the same round."""
+        if not (finding.starts and other.starts):
+            return finding.since == other.since
+        place = {match_id: number for number, match_id in enumerate(self.order)}
+        (first, last), (start, end) = ([place[match_id] for match_id in each.starts] for each in (finding, other))
+        return first <= end and start <= last
 
     @property
     def bar(self):
@@ -905,28 +986,56 @@ class Search:
         miss more after 60 minutes than others do" and "than they usually do" are the same fact."""
         habits, splits, changes, players = self._after_all([
             lambda: self.habits(team), self.splits, lambda: self.changes(team), lambda: self.players(team)])
-        return *self._told_once(habits, splits), changes, self._own_changes(players, changes)
+        return self._one_story(habits, splits, changes, players)
+
+    def _one_story(self, habits, splits, changes, players):
+        """The four lists, each without what another list already says."""
+        habits, splits = self._told_once(habits, splits)
+        habits, changes = self._newly_so(habits, changes)
+        return habits, splits, changes, self._own_changes(players, changes)
 
     @staticmethod
-    def _own_changes(players, changes):
+    def _leave_out(found, told):
+        """The cards without the findings for which `told` is true."""
+        left = [[finding for finding in unpacked([card]) if not told(finding)] for card in found]
+        return [replace(card[0], also=tuple(card[1:])) for card in left if card]
+
+    def _newly_so(self, habits, changes):
+        """Puts a habit under the change it comes from: the team only differs from the others
+        since the change, not before it."""
+        moved = defaultdict(list)
+        for habit in unpacked(habits):
+            for number, card in enumerate(changes):
+                if card.label != "Early sign" and any(
+                        self._about(replace(habit, kind="change")) == self._about(change) and habit.within == change.within
+                        and (habit.gap > 0) == (change.gap > 0)
+                        and not (big_enough(change.rates[1], habit.rates[1], self._measure(habit))
+                                 and (change.rates[1] > habit.rates[1]) == (habit.gap > 0))
+                        for change in unpacked([card])):
+                    moved[number].append(habit)
+                    break
+        gone = [habit for each in moved.values() for habit in each]
+        return (self._leave_out(habits, lambda habit: any(habit is other for other in gone)),
+                [replace(card, also=(*card.also, *moved[number])) for number, card in enumerate(changes)])
+
+    def _own_changes(self, players, changes):
         """Leaves out players who only changed the way the whole team did."""
-        return [finding for finding in players if finding.kind != "change" or not any(
+        return self._leave_out(players, lambda finding: finding.kind == "change" and any(
             (other.average, other.dimension, other.within) == (finding.average, finding.dimension, finding.within)
-            and other.label != "Early sign" and (other.gap > 0) == (finding.gap > 0) for other in changes)]
+            and other.label != "Early sign" and (other.gap > 0) == (finding.gap > 0) for other in unpacked(changes)))
 
-    @staticmethod
-    def _told_once(habits, splits):
+    def _told_once(self, habits, splits):
         """Leaves out of each list what the other already says, keeping the surer one."""
         def told(finding, others, place):
             return any(place(other) == place(finding) and (other.gap > 0) == (finding.gap > 0)
-                       and LABELS.index(other.label) <= LABELS.index(finding.label) for other in others)
+                       and LABELS.index(other.label) <= LABELS.index(finding.label) for other in unpacked(others))
 
         def place(finding):
             if finding.kind == "split" and not finding.within:
                 return None, None, None, (finding.dimension, finding.value)
             return (finding.average, finding.dimension, finding.value, finding.within) if finding.within else object()
-        kept = [finding for finding in habits if not told(finding, splits, place)]
-        return kept, [finding for finding in splits if not told(finding, kept, place)]
+        kept = self._leave_out(habits, lambda finding: told(finding, splits, place))
+        return kept, self._leave_out(splits, lambda finding: told(finding, kept, place))
 
     def _already_told(self, finding, kept):
         """Whether a finding above this one is about mostly the same plays, or all the others."""
@@ -1031,14 +1140,11 @@ class Search:
 
     def round_of(self, change):
         """The round a change starts from."""
-        return self._round(change.since)
+        return self.rounds[change.since]
 
     def starts_of(self, change):
         """The first and last round a change is likely to have begun in."""
-        return change.starts and tuple(map(self._round, change.starts))
-
-    def _round(self, match_id):
-        return self.db.execute("SELECT round FROM matches WHERE match_id = ?", [match_id]).fetchone()[0]
+        return change.starts and tuple(self.rounds[match_id] for match_id in change.starts)
 
     def clues(self, finding):
         """Other things that differ between the two groups of a split."""
@@ -1061,12 +1167,3 @@ class Search:
                 if abs(here - rest) >= 0.15 * max(here, rest):
                     found.append((words, f"{here:.{places}f}", f"{rest:.{places}f}"))
         return found
-
-    def next_step(self, finding):
-        if finding.label == "Early sign" or not finding.team or self.against or finding.gap <= 0:
-            return None
-        if finding.average or finding.within or finding.player:
-            return None
-        dimension = "" if finding.kind == "split" else finding.dimension
-        return NEXT_STEPS.get((self.filters.type, finding.kind, dimension))
-
