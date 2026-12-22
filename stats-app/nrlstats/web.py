@@ -6,7 +6,7 @@ from pathlib import Path
 
 from flask import Flask, abort, g, render_template, request, url_for
 
-from . import analysis_pages, antistrat_pages, insights, matchup, play_pages, queries, search_pages
+from . import analysis_pages, antistrat_pages, insights, matchup, play_pages, playbook_pages, queries, search_pages
 from .queries import Filters
 from .stats import MODES, POSITIONS, STATS, format_value
 
@@ -70,6 +70,7 @@ def create_app(db_path):
     analysis_pages.add_to(app, read_filters, filter_context)
     antistrat_pages.add_to(app, read_filters, filter_context, read_choice)
     search_pages.add_to(app, read_filters, filter_context, read_choice, read_page)
+    playbook_pages.add_to(app, db_path.with_name("playbook.db"))
     app.register_error_handler(404, lambda _error: (render_template("not_found.html"), 404))
     return app
 

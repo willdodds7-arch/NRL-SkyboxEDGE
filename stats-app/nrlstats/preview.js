@@ -59,7 +59,8 @@ worker.onmessage = ({ data }) => {
     else if (data.turn === turn) { settle(); tell("That page did not open. Go back and try another."); }
     console.error(data.failed);
   } else if (data.turn === turn) {
-    draw(data.html);
+    if (data.moved && data.moved !== address()) go(data.moved);
+    else draw(data.html);
   }
 };
 
@@ -73,6 +74,13 @@ function settle() {
   float(false);
   main.style.opacity = "";
   status.hidden = true;
+}
+
+// Saves a form. The worker answers with the page that follows and its address.
+function send(target, form) {
+  if (!ready) return;
+  turn += 1;
+  worker.postMessage({ turn, address: target, form });
 }
 
 function ask() {
@@ -127,6 +135,10 @@ document.addEventListener("click", (event) => {
 document.addEventListener("submit", (event) => {
   event.preventDefault();
   const chosen = new URLSearchParams(new FormData(event.target));
+  if (event.target.method === "post") {
+    send(event.target.getAttribute("action"), chosen.toString());
+    return;
+  }
   for (const [name, value] of [...chosen]) if (!value) chosen.delete(name);
   keepPlace = true;
   go(`${address().split("?")[0]}?${chosen}`);

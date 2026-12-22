@@ -88,6 +88,8 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/search.py` | Finds plays from plain words, with the list of words it knows |
 | `nrlstats/similar.py` | Finds the plays that unfolded most like one play |
 | `nrlstats/search_pages.py` | The search and similar-plays pages |
+| `nrlstats/playbook.py` | The club's saved plays, kept in `data/playbook.db` so that an import does not remove them |
+| `nrlstats/playbook_pages.py` | The playbook pages |
 | `nrlstats/web.py` | Filters and pages |
 | `nrlstats/preview.py` | Saves the site as files that run in a browser, with `preview.js` and `preview_worker.js` |
 | `nrlstats/packing.py` | Shrinks the database into text for the preview, and unpacks it in the browser |

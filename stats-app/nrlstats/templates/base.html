@@ -15,7 +15,7 @@
     <div class="wrap">
       <a class="brand" href="{{ url_for('home') }}">NRL stats</a>
       <nav aria-label="Main">
-        {% for endpoint, label, section in [('antistrat', 'Anti-strat', ['antistrat', 'tell', 'quiz']), ('search', 'Search', ['search', 'similar']), ('insights', 'Insights', ['insights']), ('plays', 'Plays', ['plays', 'play']), ('analysis_value', 'Analysis', analysis_tabs|map(attribute=0)|list), ('leaderboards', 'Leaderboards', ['leaderboards']), ('players', 'Players', ['players', 'player']), ('teams', 'Teams', ['teams', 'team']), ('matchup', 'Match-up', ['matchup'])] %}
+        {% for endpoint, label, section in [('antistrat', 'Anti-strat', ['antistrat', 'tell', 'quiz']), ('search', 'Search', ['search', 'similar']), ('playbook', 'Playbook', ['playbook', 'saved_play']), ('insights', 'Insights', ['insights']), ('plays', 'Plays', ['plays', 'play']), ('analysis_value', 'Analysis', analysis_tabs|map(attribute=0)|list), ('leaderboards', 'Leaderboards', ['leaderboards']), ('players', 'Players', ['players', 'player']), ('teams', 'Teams', ['teams', 'team']), ('matchup', 'Match-up', ['matchup'])] %}
         <a href="{{ url_for(endpoint, season=filters.season if filters else none) }}"{% if request.endpoint in section %} aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
       </nav>

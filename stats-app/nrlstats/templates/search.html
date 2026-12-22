@@ -2,6 +2,7 @@
 {% from "_parts.html" import chip, filter_bar, pager with context %}
 {% from "_field.html" import mark with context %}
 {% from "_paths.html" import canvas, paths with context %}
+{% from "_playbook.html" import save_button with context %}
 {% block title %}{{ text or 'Search plays' }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='search.css') }}">{% endblock %}
 {% block content %}
@@ -60,6 +61,7 @@
   {% endfor %}
   {% endcall %}
   <p class="legend"><span class="key stroke pass"></span>Pass <span class="key stroke run"></span>Run <span class="key stroke kick"></span>Kick. The team with the ball attacks to the right.</p>
+  {{ save_button(current.plays|map(attribute='play')|map(attribute='play_id')|list, text) }}
   {% for part in current.plays %}
   <h3>{% if steps > 1 %}{{ loop.index }}. {% endif %}Tackle {{ part.play.tackle or '–' }}{% if part.play.result %}, ended in: {{ part.play.result|lower }}{% endif %}</h3>
   <ol class="steps">{% for action in part.actions %}<li>{{ action|sentence }}</li>{% endfor %}</ol>

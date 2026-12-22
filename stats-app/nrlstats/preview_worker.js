@@ -99,10 +99,16 @@ db.commit()
 db.close()
 del app_json, data_json
 
-client = create_app("/app/nrl.db").test_client()
+site = create_app("/app/nrl.db")
+site.config["PLAYBOOK_FORGETS"] = True
+client = site.test_client()
 
-def visit(address):
-    return client.get(address, follow_redirects=True).text
+def visit(address, form=None):
+    if form is None:
+        return json.dumps({"html": client.get(address, follow_redirects=True).text})
+    kind = "application/x-www-form-urlencoded"
+    page = client.post(address, data=form, content_type=kind, follow_redirects=True)
+    return json.dumps({"html": page.text, "moved": page.request.full_path.rstrip("?")})
 `);
   return python.globals.get("visit");
 }
@@ -110,9 +116,9 @@ def visit(address):
 const visit = start();
 visit.then(() => postMessage({ ready: true }), (error) => postMessage({ failed: String(error) }));
 
-self.onmessage = async ({ data: { turn, address } }) => {
+self.onmessage = async ({ data: { turn, address, form } }) => {
   try {
-    postMessage({ turn, html: (await visit)(address) });
+    postMessage({ turn, ...JSON.parse((await visit)(address, form)) });
   } catch (error) {
     postMessage({ turn, failed: String(error) });
   }
