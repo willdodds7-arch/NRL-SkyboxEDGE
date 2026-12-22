@@ -264,17 +264,13 @@ def insights_page():
     filters = read_filters(position=False)
     season = insights.Season(g.db, filters)
     chosen = [filters.team] if filters.team else list(season.games)
-    # Early signs would swamp the page for the whole league, so they need a team.
-    trends = [change for team_id in chosen
-              for change in season.recent_changes(team_id, trends_only=not filters.team)]
-    trends.sort(key=lambda change: (not change.is_trend, -change.strength))
-    compared = sum(
-        len(insights.TOPICS) for team_id in chosen
-        if len(season.games.get(team_id, [])) >= insights.RECENT + insights.MIN_GAMES)
+    changes = sorted((change for team_id in chosen for change in season.changes(team_id)), key=lambda change: change.order)
+    enough = [team_id for team_id in chosen if len(season.games.get(team_id, [])) >= 2 * insights.CHANGE_GAMES]
+    compared = len(insights.TOPICS) * len(enough)
     return render_template(
-        "insights.html", trends=trends, compared=compared, by_chance=compared * insights.CHANCE,
-        winning=season.winning_pattern(filters.team) if filters.team else [],
-        recent=insights.RECENT, min_games=insights.MIN_GAMES, **filter_context(filters))
+        "insights.html", changes=changes, compared=compared, by_chance=compared * insights.CHANCE,
+        winning=season.winning_pattern(filters.team) if filters.team else [], rules=insights,
+        **filter_context(filters))
 
 
 def matchup_page():
