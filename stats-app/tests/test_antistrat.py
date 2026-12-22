@@ -8,7 +8,7 @@ import pytest
 
 from nrlstats import antistrat_pages, create_app, tells
 from nrlstats.importer import ImportFailed, import_folder
-from nrlstats.looks import (CUES, _after, _measures, _places, _position_cues, _usual, call_of, pack, unpack,
+from nrlstats.looks import (CUES, _after, _either, _measures, _places, _position_cues, _usual, call_of, pack, unpack,
                             usual_dummy_half)
 from nrlstats.sample_plays import SEASON, write_play_sample
 from test_pages import Links
@@ -80,8 +80,11 @@ def test_a_tell_is_named_by_the_tackles_it_covers(plays):
 
 
 def test_a_tell_that_starts_late_is_dated(plays):
-    """The Raiders' cue, taken away from the first rounds."""
-    late = [replace(play, cues=play.cues - {"half more right"}) if play.team == "raiders" and play.round <= 5 else play for play in plays]
+    """The Raiders' cue, made to give nothing away in the first rounds."""
+    def not_yet(play):
+        early = play.team == "raiders" and play.round <= 5 and "half more right" in play.cues
+        return replace(play, call="close") if early and play.call == "right" else play
+    late = [not_yet(play) for play in plays]
     long = late + [replace(play, play_id=f"{play.play_id}-b", match_id=f"{play.match_id}-b", round=play.round + 12)
                    for play in plays]
     tell = next(tell for tell in tells.Search(long).tells("raiders") if tell.cue == "half more right")
@@ -158,6 +161,30 @@ def test_the_defence_is_a_cue_too():
     moved = line | {1: (75, 50), 11: (75, 55)}
     cues = _position_cues(_measures(50, 34, attack, moved), 34, usual)
     assert {"their full right", "short right", "gap right"} <= cues
+
+
+def test_cues_that_ignore_the_side():
+    assert _either({"half more left"}) == {"half more left", "half moved"}
+    assert _either({"slow"}) == {"slow"}
+
+
+def test_players_who_move_together_are_seen_as_a_group():
+    attack = {jersey: (40, 5 * jersey) for jersey in range(1, 14)}
+    usual = {key: (value, 0) for key, value in _measures(50, 34, attack, {}).items()}
+    moved = attack | {jersey: (44, 5 * jersey) for jersey in (8, 10, 13)}
+    cues = _position_cues(_measures(50, 34, moved, {}), 34, usual)
+    assert "middles flat" in cues and "centres flat" not in cues
+
+
+def test_a_tell_that_works_on_either_side_is_told_once(plays):
+    def either(play):
+        if play.team != "tigers" or play.play_id[-1] not in "0123":
+            return play
+        side = "half more left" if play.play_id[-1] in "01" else "half more right"
+        call = "dummy" if play.play_id[-2] in "01234" else play.call
+        return replace(play, cues=play.cues | {side, "half moved"}, call=call)
+    live = [tell for tell in tells.Search([either(play) for play in plays]).tells("tigers") if tell.label in tells.LIVE]
+    assert [(tell.cue, tell.choice) for tell in live] == [("half moved", "dummy")]
 
 
 def test_every_cue_and_choice_can_be_put_into_words(plays):

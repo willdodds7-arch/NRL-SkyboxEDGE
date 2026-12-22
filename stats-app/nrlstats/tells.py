@@ -23,33 +23,40 @@ THE RULES follow the project spec's section "Tells and anti-strat".
 Each tell is named by the situation that explains it best: if a cue says little outside
 tackles 3 to 5, the page says tackles 3 to 5. When a cue points to both kinds of kick, it is one tell, for a kick.
 
+When a cue points the same way on either side of the ruck, it is one tell for both sides.
+
+A cue about one player is named ahead of one about several that says about as much. A cue that
+says little once the plays with a surer cue are set aside is only an echo of it, and is left out.
+
 Whole games are the unit for judging luck, because plays in one game are alike.
 Cues that appear together and point to the same choice are one tell, told once.
 """
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
 from math import sqrt
 
 from .findings import MIN_PLAYS, TREND_PLAYS, smallest_gap
 from .insights import MIN_GAMES
-from .looks import CALLS, CUES, KICK_SIDES, third
+from .looks import CALLS, CUES, EITHER, KICK_SIDES, TOGETHER, third
 
 LUCK_POSSIBLE = 3.0902  # normal quantile for 1 in 500, both ways
-LUCK_TELL = 4.2649  # for 1 in 50,000, because the search makes about 7,500 comparisons for each team
+LUCK_TELL = 4.4172  # for 1 in 100,000, because the search makes about 15,000 comparisons for each team
 LUCK_EARLY = 3.4808  # for 1 in 2,000, on part of a season, once the whole of it has shown the tell
 LUCK_LATER = 1.6449  # for 1 in 20, one way, on the single tell being checked
-MIN_RATE = 0.15  # a choice rarer than this after the cue is not worth a defender's bet
+MIN_RATE = 0.10  # a choice rarer than this after the cue is not worth a defender's bet
 TELL_GAMES = 10  # fewer than this and luck cannot be judged well enough to call it a tell
 MIN_CALLS = 20  # later plays with the cue before a tell can be proven
 EARLY_PART = 2 / 3  # of the rounds
 OVERLAP = 0.5  # of the smaller group of plays, for two cues to be one tell
 LEAST_LIVE, LEAST_QUIET = 6, 4  # games with the tell and without it, for a tell that started or stopped
-LUCK_CHANGED = 3.0  # for about 1 in 400, because several rounds are tried
+LUCK_CHANGED = 3.4808  # for 1 in 2,000, because several rounds are tried
 FADED = 0.25  # of its old strength or old frequency: the most a stopped tell, or one outside its situation, can keep
 LUCK_NARROW = 2.5758  # for 1 in 100, that a cue says more inside a situation than outside
 # With team names shuffled between games, so that nothing found is real.
-FALSE_TELLS = "720 team seasons gave 1 false tell and 6 false stopped tells"
+SIMPLER = 0.75  # of the strength of the surest cue, for a simpler one to be named instead
+ECHO = 0.5  # of its shift: what a cue must keep without the plays that show a surer one
+FALSE_TELLS = "416 team seasons gave 1 false tell and 1 false stopped tell"
 LABELS = ["Proven tell", "Tell", "Stopped tell", "Possible tell"]
 LIVE = LABELS[:2]
 
@@ -186,21 +193,6 @@ class _Group:
         return all(len(group) >= plays and len({play.match_id for play in group}) >= MIN_GAMES
                    for group in (self.with_cue, self.without))
 
-    def gaps(self, choices):
-        """{choice: (rate with the cue, usual rate)}, without judging luck."""
-        hits, usual = defaultdict(int), defaultdict(float)
-        for rest, seen in self.places:
-            for play in seen:
-                hits[getattr(play, self.question)] += 1
-            made = defaultdict(int)
-            for play in rest:
-                made[getattr(play, self.question)] += 1
-            for choice, times in made.items():
-                usual[choice] += len(seen) * times / len(rest)
-        n = len(self.with_cue)
-        return {choice: (sum(hits[made] for made in _parts(choice)) / n, sum(usual[made] for made in _parts(choice)) / n)
-                for choice in choices}
-
     def test(self, choices):
         """{choice: result}, comparing how often each was made."""
         question = self.question
@@ -248,6 +240,22 @@ class _Group:
                 len({play.match_id for play in group}))
 
 
+def _gaps(made, seen, question, choices):
+    """{choice: (rate with the cue, usual rate)}, from what was `made` in every place and the plays `seen` with the cue."""
+    hits, usual, n = Counter(), Counter(), 0
+    for place, plays in _by_place(seen).items():
+        rest = sum(made[place].values()) - len(plays)
+        if not rest:
+            continue
+        here = Counter(getattr(play, question) for play in plays)
+        n += len(plays)
+        hits.update(here)
+        for choice, times in made[place].items():
+            usual[choice] += len(plays) * (times - here[choice]) / rest
+    return {choice: (sum(hits[part] for part in _parts(choice)) / n, sum(usual[part] for part in _parts(choice)) / n)
+            for choice in choices} if n else {}
+
+
 def _big_enough(rate, usual):
     return rate >= MIN_RATE and rate - usual >= smallest_gap(rate)
 
@@ -260,6 +268,20 @@ def _average(games):
     average = sum(line[2] for line in games) / plays
     spread = sum((line[2] - average * line[1]) ** 2 for line in games) * len(games) / (len(games) - 1)
     return average, sqrt(spread) / plays
+
+
+def _both_sides(found):
+    """The tells, without the one-sided versions of those that work just as surely on either side."""
+    best = {}  # {(cue, choice): place of its surest label}
+    for tell in found:
+        key = tell.cue, _family(tell.choice)
+        best[key] = min(best.get(key, len(LABELS)), LABELS.index(tell.label))
+    drop = set()
+    for (cue, choice), label in best.items():
+        sides = [(side, choice) for side in EITHER.get(cue, ())]
+        if sides and all(side in best and label <= best[side] for side in sides):
+            drop.update(sides)
+    return [tell for tell in found if (tell.cue, _family(tell.choice)) not in drop]
 
 
 class Search:
@@ -351,18 +373,21 @@ class Search:
                 if len(plays) < 2 * MIN_PLAYS:
                     continue
                 places, seen = _by_place(plays), defaultdict(list)
+                made = {place: Counter(getattr(play, question) for play in there) for place, there in places.items()}
                 for play in plays:
                     for cue in play.cues:
                         seen[cue].append(play)
                 for cue in CUES:
                     if (only and only[2] != cue) or not MIN_PLAYS <= len(seen[cue]) <= len(plays) - MIN_PLAYS:
                         continue
-                    group = _Group(plays, cue, question, places, seen[cue])
-                    if not group.enough(MIN_PLAYS):
-                        continue
                     self.tried += len(choices)
-                    big = [choice for choice, (rate, usual) in group.gaps(choices).items() if _big_enough(rate, usual)]
-                    for choice, result in group.test(big).items() if big else ():
+                    # Most choices fail on size alone, which is quick to see. Only the rest are tested against luck.
+                    rates = _gaps(made, seen[cue], question, choices)
+                    big = [choice for choice, (rate, usual) in rates.items() if _big_enough(rate, usual)]
+                    group = _Group(plays, cue, question, places, seen[cue]) if big else None
+                    if not big or not group.enough(MIN_PLAYS):
+                        continue
+                    for choice, result in group.test(big).items():
                         tell = self._judge(ours[0].team, question, situation, cue, choice, group, result)
                         if tell:
                             found.append(tell)
@@ -456,6 +481,7 @@ class Search:
 
     def _grouped(self, ours, found):
         """One card for each tell: cues seen on the same plays and pointing the same way go together."""
+        found = _both_sides(found)
         found.sort(key=lambda tell: (LABELS.index(tell.label), -tell.strength))
         kept = []
         for tell in found:
@@ -468,13 +494,33 @@ class Search:
                     break
             else:
                 kept.append(([tell], plays))
-        cards = []
+        groups = []
         for leaders, _ in kept:
+            if not any(self._echoes(ours, leaders[0], surer) for surer in groups):
+                groups.append(leaders)
+        cards = []
+        for leaders in groups:
+            first = leaders[0]
+            simple = next((tell for tell in leaders if tell.cue not in TOGETHER and tell.label == first.label
+                           and tell.strength >= SIMPLER * first.strength), None)
+            if first.cue in TOGETHER and simple:
+                leaders.remove(simple)
+                leaders.insert(0, simple)
             same = [tell for tell in leaders if tell.cue == leaders[0].cue]
             tell = self._tackles(ours, self._narrowest(ours, self._kick(same), same))
             cards.append(replace(tell, also=tuple(dict.fromkeys(
                 other.cue for other in leaders if other.cue != tell.cue))))
         return sorted(cards, key=lambda tell: (LABELS.index(tell.label), -tell.strength))
+
+    @staticmethod
+    def _echoes(ours, tell, leaders):
+        """Whether the tell is mostly the other side of a surer one, such as the plays that lack its cue."""
+        surer = {leader.cue for leader in leaders if leader.label == leaders[0].label}
+        group = _Group([play for play in ours if fits(play, tell) and surer.isdisjoint(play.cues)], tell.cue, tell.question)
+        if not group.enough(MIN_PLAYS):  # it is hardly ever seen, or hardly ever missing, on its own
+            return True
+        result = group.test([tell.choice]).get(tell.choice)
+        return not result or result["shift"] < ECHO * tell.shift
 
     @staticmethod
     def _kick(same):
