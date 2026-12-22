@@ -19,6 +19,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 from .actions import ACTIONS, CONTACT, REASONS, RESULTS, SET_STARTS
+from .looks import add_looks, from_tracks
 from .stats import POSITIONS, RAW_STATS
 from .value import add_values
 
@@ -86,6 +87,13 @@ def _optional(parse):
     return lambda value: parse(value) if value else None
 
 
+def _formation(value):
+    """Where one side stood, as `jersey,x,y` for each player, with spaces between."""
+    if value and not re.fullmatch(r"\d+,-?\d+(\.\d+)?,-?\d+(\.\d+)?( \d+,-?\d+(\.\d+)?,-?\d+(\.\d+)?)*", value, re.ASCII):
+        raise ValueError(f"must be jersey,x,y for each player with spaces between, not {value[:40]!r}")
+    return value or None
+
+
 ALONG, ACROSS = _decimal(-15, 115), _decimal(-5, 73)  # metres; a little past every line
 
 FILES = {
@@ -123,8 +131,9 @@ FILES = {
     "spells": {
         "match_id": _text, "player_id": _text, "seconds_on": _integer, "seconds_off": _integer,
     },
+    "formations": {"play_id": _text, "attack": _formation, "defence": _formation},
 }
-PLAY_FILES = {"plays", "play_actions", "spells"}  # a source without play-by-play leaves these out
+PLAY_FILES = {"plays", "play_actions", "spells", "formations"}  # a source without play-by-play leaves these out
 OPTIONAL_COLUMNS = {
     "jersey", *RAW_STATS, "score_for", "score_against", "set_start", "tackle", "x", "y", "end_x", "end_y",
     "result", "line_break", "clip_start", "clip_end", "kind", "other_player_id", "outcome", "seconds", "defenders",
@@ -136,6 +145,7 @@ KEYS = {
     "player_match_stats": ["match_id", "player_id"],
     "plays": ["play_id"], "play_actions": ["play_id", "number"],
     "spells": ["match_id", "player_id", "seconds_on"],
+    "formations": ["play_id"],
 }
 
 
@@ -276,6 +286,9 @@ def _check_plays(data, matches, players, errors):
             if row[column] is not None and row[column] not in options:
                 allowed = f"one of {', '.join(options)}" if options else "blank"
                 errors.append(f"{row['_where']}: {column} of a {action.one} must be {allowed}, not {row[column]!r}")
+    for row in data["formations"]:
+        if row["play_id"] not in plays:
+            errors.append(f"{row['_where']}: unknown play_id {row['play_id']!r}")
     for row in data["spells"]:
         if row["match_id"] not in matches:
             errors.append(f"{row['_where']}: unknown match_id {row['match_id']!r}")
@@ -309,7 +322,7 @@ def _merge_existing(db_path, source, data, errors):
             for old in db.execute(f"SELECT {', '.join(columns)} FROM {name}"):
                 if name in replaced and old["match_id"] in replaced[name]:
                     continue
-                if name == "play_actions" and (
+                if name in ("play_actions", "formations") and (
                         old["play_id"] in new_plays or old_matches[old["play_id"]] in replaced["plays"]):
                     continue
                 rows[tuple(old[key] for key in KEYS[name])] = {**dict(old), "_where": f"existing {name}"}
@@ -362,6 +375,11 @@ def import_folder(folder, db_path, add=False):
     if add and not db_path.exists():
         errors.append("There is no data to add to yet. Import without --add first")
     data = {name: _read_csv(folder, name, errors, warnings, optional=add or name in PLAY_FILES) for name in FILES}
+    if not errors and not data["formations"] and (folder / "tracks").is_dir():
+        try:
+            data["formations"] = from_tracks(folder, data)
+        except ImportError:
+            warnings.append("tracks: install numpy to read where players stood. Without it, some tells cannot be found")
     counts = {name: len(rows) for name, rows in data.items()}
     if add and not any(counts.values()):
         errors.append(f"{folder} has no rows to add")
@@ -392,6 +410,7 @@ def import_folder(folder, db_path, add=False):
                 db.executemany(f"INSERT INTO {name} ({names}) VALUES ({values})", data[name])
             _add_context(db)
             add_values(db)
+            add_looks(db)
         os.replace(temporary, db_path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)

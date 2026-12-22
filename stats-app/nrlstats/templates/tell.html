@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip, filter_bar with context %}
+{% from "_antistrat.html" import tabs, rates, picture with context %}
+{% block title %}{{ card.sentence }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='antistrat.css') }}">{% endblock %}
+{% macro listed(plays) %}
+<ul class="examples">{% for play in plays %}<li><a href="{{ card.link }}&play={{ play.play_id }}#look">Round {{ play.round }} v {{ play.opponent.name }}, {{ play.clock|clock }}</a><span>Tackle {{ play.tackle }}, {{ play.kick or play.call }}</span></li>{% else %}<li>None</li>{% endfor %}</ul>
+{% endmacro %}
+{% block content %}
+<p><a href="{{ antistrat_link('antistrat', filters, us.team_id, them.team_id) }}">Back to all tells</a></p>
+<h1>{{ card.sentence }}</h1>
+<p><span class="sure{% if tell.label == 'Proven tell' %} sure-strong-trend{% elif tell.label == 'Possible tell' %} sure-early-sign{% endif %}">{{ tell.label }}</span></p>
+<div class="split">
+  <section class="card" id="look">
+    <h2>What to look for</h2>
+    {% if example.attack %}{{ picture(example) }}{% else %}<p>There are no player positions for this play.</p>{% endif %}
+    <p class="note">Round {{ example.round }} against {{ example.opponent.name }}, {{ example.clock|clock }}, tackle {{ example.tackle }}. This is half a second before the ball left dummy half. The arrow shows where it went: {{ example.kick or example.call }}. <a href="{{ url_for('play', play_id=example.play_id) }}">Open the whole play</a></p>
+  </section>
+  <section>
+    <div class="card">{{ rates(tell, card.choice) }}
+    {% if tell.others %}<p class="note">For the other teams the same cue takes it from {{ tell.others[1]|percent }} to {{ tell.others[0]|percent }}.</p>{% else %}<p class="note">Other teams show this cue too rarely to compare.</p>{% endif %}
+    {% if card.response %}<p><strong>{{ 'What to change' if ours else 'What to try' }}:</strong> {{ card.response }}</p>{% endif %}</div>
+    <h2 class="gap">What they did instead</h2>
+    <div class="scroll"><table><thead><tr><th>Play</th><th class="n">Times</th><th class="n">Points to them, each</th></tr></thead><tbody>{% for choice, times, worth in instead %}<tr><td>{{ choice_words(choice)|capitalize }}</td><td class="n">{{ times }}</td><td class="n">{{ worth|points(2) }}</td></tr>{% endfor %}</tbody></table></div>
+  </section>
+</div>
+<section>
+  <h2>Is it still there?</h2>
+  <div class="scroll"><ol class="games">{% for line in games %}<li><span class="bars" data-value="{{ line.right }} of {{ line.times }}" data-label="Round {{ line.round }} v {{ line.opponent.name }}: {{ card.choice }} after the cue" tabindex="0"><i class="missed" style="height:{{ '%.0f'|format(100 * (line.times - line.right) / most) }}%"></i><i class="right" style="height:{{ '%.0f'|format(100 * line.right / most) }}%"></i></span><span>{{ line.round }}</span></li>{% endfor %}</ol></div>
+  <p class="legend"><span class="side"><span class="key right"></span>Cue seen, {{ card.choice }} followed</span> <span class="side"><span class="key missed"></span>Cue seen, something else followed</span></p>
+  <p class="note">One column for each round played.{% if card.quiet %} <strong>It has gone quiet in the last few games, so they may have noticed.</strong>{% endif %}</p>
+</section>
+<div class="split">
+  <section><h2>Plays where the read was right</h2>{{ listed(right) }}</section>
+  <section><h2>Plays where it was wrong</h2>{{ listed(wrong) }}</section>
+</div>
+{% endblock %}

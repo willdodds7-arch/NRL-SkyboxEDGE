@@ -156,3 +156,21 @@ CREATE TABLE spells (
     PRIMARY KEY (match_id, player_id, seconds_on),
     CHECK (seconds_off >= seconds_on)
 );
+
+-- Where the players stood just before the ball left dummy half, as jersey,x,y for each
+-- player with spaces between, from the view of the team with the ball.
+CREATE TABLE formations (
+    play_id TEXT PRIMARY KEY REFERENCES plays,
+    attack TEXT,
+    defence TEXT
+);
+
+-- Worked out at import by looks.py, for plays that started from dummy half: what the
+-- attack did, and the cues a defender could see beforehand, with | between them.
+CREATE TABLE looks (
+    play_id TEXT PRIMARY KEY REFERENCES plays,
+    call TEXT NOT NULL,
+    kick_kind TEXT,
+    kick_side TEXT,
+    cues TEXT NOT NULL
+);
