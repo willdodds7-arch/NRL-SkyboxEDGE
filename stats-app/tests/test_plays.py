@@ -10,7 +10,7 @@ import pytest
 from nrlstats import create_app
 from nrlstats.actions import ACTIONS, dimensions_for
 from nrlstats.explorer import PlayFilters, breakdown, replace, summary
-from nrlstats.findings import Search, big_enough, judge
+from nrlstats.findings import Search, big_enough, compare_with_others, judge
 from nrlstats.importer import ImportFailed, import_folder
 from nrlstats.play_pages import options_for
 from nrlstats.sample_plays import write_play_sample
@@ -246,12 +246,21 @@ def test_a_handful_of_rare_events_is_not_a_trend():
 
 
 def test_planted_habits_are_found_and_never_explained(db):
-    """The sample gives the Raiders slow play-the-balls that get slower when they tire."""
-    search = Search(db, PlayFilters("ruck", 2026, 1, 12, team="raiders", at="start"))
-    overall = next(f for f in search.habits("raiders") if f.dimension is None)
+    """The sample makes the Raiders slow to play the ball, and the Raiders and Tigers tire the most.
+
+    Both are counted among the other's "other teams", so only the larger gap has to stand out.
+    """
+    def search(team):
+        return Search(db, PlayFilters("ruck", 2026, 1, 12, team=team, at="start"))
+
+    def tires(team):
+        return any(f.dimension in ("work", "spell", "period") and f.label != "Early sign" and f.gap > 0
+                   for f in search(team).splits())
+    raiders = search("raiders")
+    overall = next(f for f in raiders.habits("raiders") if f.dimension is None)
     assert overall.label == "Strong trend" and overall.gap > 0.3
-    assert any(f.dimension in ("work", "spell", "period") and f.label != "Early sign" for f in search.splits())
-    for finding in search.habits("raiders") + search.splits() + search.changes("raiders"):
+    assert tires("tigers") and tires(None)
+    for finding in raiders.habits("raiders") + raiders.splits() + raiders.changes("raiders"):
         assert "because" not in finding_sentence(finding, "ruck", "Raiders")
 
 
@@ -267,3 +276,18 @@ def test_a_shot_at_goal_is_not_a_kick(folder, tmp_path):
 
 def test_source_marks_the_plays_as_made_up(plays):
     assert json.loads((plays["csv"] / "source.json").read_text())["is_sample"] is True
+
+
+def test_what_every_team_does_is_not_about_one_team():
+    ours = games(0.5, wobble=0.03), games(0.2, wobble=0.03)
+    same = games(0.52, wobble=-0.03), games(0.21, wobble=-0.03)
+    flat = games(0.22, wobble=-0.03), games(0.21, wobble=0.02)
+    assert compare_with_others("Trend", *ours, same) is None
+    assert compare_with_others("Trend", *ours, flat) == "Trend"
+    assert compare_with_others("Trend", *ours, ({}, {})) == "Trend"
+
+
+def test_none_out_of_a_few_is_not_a_trend():
+    never = {f"m{n:02d}": (0, 5) for n in range(12)}
+    sometimes = {f"m{n:02d}": (12, 400) for n in range(12)}
+    assert judge(never, sometimes)[0] == "Early sign"

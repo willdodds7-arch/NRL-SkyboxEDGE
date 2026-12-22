@@ -153,7 +153,7 @@ def find(filters):
         habits, changes = search.habits(subject), search.changes(subject)
     else:
         # Early signs for every team at once would swamp the page.
-        habits = [f for team in g.teams for f in search.habits(team) if f.label != "Early sign"]
+        habits = [f for team in g.teams for f in search.habits(team, trends_only=True)]
         habits.sort(key=lambda f: (findings.LABELS.index(f.label), -abs(f.gap)))
         habits, changes = habits[:findings.SHOWN], []
     splits = search.splits()
