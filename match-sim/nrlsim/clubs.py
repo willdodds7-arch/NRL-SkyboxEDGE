@@ -1,0 +1,112 @@
+"""Clubs, invented squads, and the patterns planted for the insights page to find.
+
+Club names are real, as placeholders. Every player is invented, and nothing
+here describes how a real club plays.
+"""
+
+import random
+from dataclasses import dataclass, field
+
+ROLES = {
+    1: "Fullback", 2: "Winger", 3: "Centre", 4: "Centre", 5: "Winger", 6: "Five-eighth", 7: "Halfback",
+    8: "Prop", 9: "Hooker", 10: "Prop", 11: "Second row", 12: "Second row", 13: "Lock",
+}
+# What a bench player is by trade. 2026 rules: six on the bench, four may be used.
+BENCH = {14: 9, 15: 8, 16: 10, 17: 12, 18: 3, 19: 11}
+
+CLUBS = {
+    "CBR": ("Raiders", "#7ab800"), "SGI": ("Dragons", "#d5002b"), "PAR": ("Eels", "#0a5ec2"),
+    "WST": ("Tigers", "#f57600"), "BRI": ("Broncos", "#7a1f4b"), "CBY": ("Bulldogs", "#3b78c9"),
+    "CRO": ("Sharks", "#2f9fc4"), "DOL": ("Dolphins", "#c8372d"), "GLD": ("Titans", "#c9a227"),
+    "MAN": ("Sea Eagles", "#8a2350"), "MEL": ("Storm", "#5b3a96"), "NEW": ("Knights", "#2b5fa8"),
+    "NQL": ("Cowboys", "#4d6fa5"), "NZL": ("Warriors", "#3f8f6b"), "PEN": ("Panthers", "#4f4f57"),
+    "SOU": ("Rabbitohs", "#1f7a45"), "SYD": ("Roosters", "#a83246"),
+}
+FOCUS = ("CBR", "SGI", "PAR", "WST")
+
+
+@dataclass(frozen=True)
+class Traits:
+    """How a club plays. Everything is the league norm unless it is planted."""
+    strength: float = 1.0           # overall quality; differs by club so that results vary
+    kick_left: float = 0.5          # share of attacking kicks aimed at the left
+    late_ruck: float = 0.0          # extra seconds per play-the-ball after the hour
+    leaky_edge: tuple = ()          # roles that miss more tackles
+    leak: float = 1.0               # how many times more
+    knock_ons: float = 1.0          # multiplies handling errors
+    knock_ons_from_round: int = 99  # when that starts
+
+
+PLANTED = {
+    "CBR": {"late_ruck": 0.6, "knock_ons": 2.0, "knock_ons_from_round": 20},
+    "SGI": {"kick_left": 0.8},
+    "PAR": {"leaky_edge": (2, 3, 12), "leak": 2.4},
+    "WST": {},
+}
+PLANTED_NOTES = [
+    {"team_id": "CBR", "pattern": "Own play-the-balls are 0.6 s slower after 60 minutes"},
+    {"team_id": "CBR", "pattern": "Handling errors are twice as likely from round 20"},
+    {"team_id": "SGI", "pattern": "80% of attacking kicks are aimed at the left"},
+    {"team_id": "PAR", "pattern": "Right-side defenders (jerseys 2, 3 and 12, and whoever replaces them) miss 2.4 times as many tackles"},
+    {"team_id": "WST", "pattern": "Nothing planted. A finding here is luck, or comes from squad quality"},
+]
+
+
+@dataclass
+class Player:
+    player_id: str
+    name: str
+    role: int
+    top_speed: float  # metres a second
+    strength: float   # the rest are around 1.0, and higher is better
+    tackling: float
+    hands: float
+    passing: float
+    boot: float
+    fitness: float
+
+
+@dataclass
+class Club:
+    team_id: str
+    name: str
+    colour: str
+    traits: Traits
+    squad: dict = field(default_factory=dict)  # jersey -> Player
+
+
+TOP_SPEED = {1: 9.1, 2: 9.3, 3: 8.9, 4: 8.9, 5: 9.3, 6: 8.5, 7: 8.4, 8: 7.7, 9: 8.2, 10: 7.7, 11: 8.2, 12: 8.2, 13: 8.0}
+STRENGTH = {1: 0.92, 2: 1.0, 3: 1.02, 4: 1.02, 5: 1.0, 6: 0.88, 7: 0.84, 8: 1.16, 9: 0.92, 10: 1.16, 11: 1.08, 12: 1.08, 13: 1.1}
+TACKLING = {1: 0.8, 2: 0.82, 3: 0.88, 4: 0.88, 5: 0.82, 6: 0.86, 7: 0.84, 8: 1.12, 9: 1.1, 10: 1.12, 11: 1.05, 12: 1.05, 13: 1.14}
+FITNESS = {1: 1.15, 2: 1.05, 3: 1.05, 4: 1.05, 5: 1.05, 6: 1.12, 7: 1.12, 8: 0.86, 9: 1.1, 10: 0.86, 11: 1.0, 12: 1.0, 13: 0.95}
+
+FIRST = ("Abel Ari Beau Bodie Cade Callum Cooper Darcy Dane Eli Ezra Finn Flynn Gus Harvey Hugo Isaac Jai Jonah "
+         "Kai Kobe Lachie Leo Levi Mace Malakai Miles Nate Noah Otis Pita Quinn Reef Rory Sefa Sione Tama Tate "
+         "Toby Vince Wade Zane").split()
+STARTS = ("Alder Bram Cren Dorro Ember Fenna Garro Hollo Ister Jarra Kelda Lorra Marro Nerri Orla Penda Quill "
+          "Rosta Sorren Tarra Ulver Varro Wenda Yarra Zell").split()
+ENDS = "bourne combe dale fell gard holt kiln lock mere nock quist rell stow vane wick".split()
+
+
+def make_clubs(seed=2026):
+    """Every club with 19 invented players, the same each time for one seed."""
+    rng = random.Random(seed)
+    names = [f"{first} {start}{end}" for first in FIRST for start in STARTS for end in ENDS]
+    rng.shuffle(names)
+    clubs = {}
+    for team_id, (name, colour) in CLUBS.items():
+        traits = Traits(strength=round(min(1.09, max(0.91, rng.gauss(1, 0.045))), 3), **PLANTED.get(team_id, {}))
+        club = Club(team_id, name, colour, traits)
+        for jersey in range(1, 20):
+            role = BENCH.get(jersey, jersey)
+
+            def around(value, spread=0.05):
+                return round(value * max(0.8, min(1.2, rng.gauss(1, spread))), 3)
+            club.squad[jersey] = Player(
+                f"{team_id.lower()}-{jersey:02d}", names.pop(), role,
+                round(min(9.7, max(7.2, rng.gauss(TOP_SPEED[role], 0.2))), 2),
+                around(STRENGTH[role]), around(TACKLING[role]), around(1.05 if role in (1, 6, 7, 9) else 0.98),
+                around({7: 1.2, 6: 1.12, 9: 1.15, 1: 1.05, 13: 1.03}.get(role, 0.9)),
+                around({7: 1.2, 6: 1.1, 9: 1.0, 1: 0.95}.get(role, 0.8)), around(FITNESS[role]))
+        clubs[team_id] = club
+    return clubs
