@@ -1,6 +1,6 @@
 # Field replay prototype
 
-A 2D replayer for rugby league plays. It shows 26 players and the ball moving on a marked field, with play, pause, scrub, step and speed controls.
+A 2D replayer for rugby league plays. It shows 26 players and the ball moving on a marked field, with play, pause, scrub, step and speed controls. It is meant for clubs reviewing their own plays and their opponents'.
 
 **Every play here is a made-up sample.** None comes from a real match, and the two teams are invented.
 
@@ -60,7 +60,10 @@ One JSON object per play. Distances are in metres and times are in seconds from 
 
 ## Data a real version needs
 
-An earlier look for this project found no public NRL data with player positions, so real plays need licensed or club data.
+An earlier look for this project found no public NRL data with player positions, so real plays need licensed or club data. For a club there are two separate cases:
+
+- **Reviewing itself.** A club that tracks its players could export its own 13. The opposition and the ball would still be missing.
+- **Preparing for an opponent.** This needs the opponent's positions, which a club's own trackers do not record. They would have to come from the league, a supplier that tracks both teams, or hand tagging from video. We have not confirmed that clubs can get each other's positions.
 
 | Need | Why |
 | --- | --- |
@@ -70,7 +73,7 @@ An earlier look for this project found no public NRL data with player positions,
 | Timed events | Play-the-balls, passes, kicks and tackles, matched to the tracking clock, are what let someone jump to a moment. |
 | Pitch reference | GPS positions must be turned into metres from a corner of each ground. |
 | Player, jersey and interchange list | Links each tracker to a number and shows who is on the field. |
-| Permission to show it | Player tracking is personal performance data. The licence must cover the app's users. |
+| Permission to show it | Player tracking is personal performance data. The licence must cover the clubs using the app, including use of opponents' data. |
 
 The case study says NRL clubs share their tracking data with the league, so the league, its supplier or a club are the likely places to ask. Whether any of them would license it is not known.
 
