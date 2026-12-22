@@ -89,20 +89,23 @@ const owed = new Map(); // changes that the database does not have yet: a match,
 let writing = Promise.resolve(); // writes go one after another
 
 (async () => {
-  let docs = [];
-  try {
-    const read = async () => {
-      const kept = (await window.claude?.use("db"))?.collection("tagged");
-      return kept && { kept, found: await kept.get() };
-    };
-    const got = await Promise.race([read(),
-      new Promise((_, late) => { setTimeout(() => late(new Error("The database did not answer")), 15000); })]);
-    if (got) {
-      docs = got.found.docs.map((each) => each.data());
-      // A copy from this device can be older than what is stored, so it is shown but never written back.
-      if (!got.found.metadata?.fromCache) shelf = got.kept;
+  let docs = [], waiting = true;
+  const read = async () => {
+    const kept = (await window.claude?.use("db"))?.collection("tagged");
+    while (kept && waiting) {
+      const found = await kept.get();
+      docs = found.docs.map((each) => each.data());
+      if (!found.metadata?.fromCache) return kept;
+      // Only a copy from an earlier visit, which can be out of date. Show it, but never write over the real one.
+      await new Promise((done) => { setTimeout(done, 1000); });
     }
+    return null;
+  };
+  try {
+    shelf = await Promise.race([read(),
+      new Promise((_, late) => { setTimeout(() => late(new Error("The database did not answer")), 15000); })]);
   } catch (problem) { console.error(problem); }
+  waiting = false;
   worker.postMessage({ docs: JSON.stringify(docs), lasting: Boolean(shelf) });
 })();
 
