@@ -47,10 +47,11 @@ KICK_REACH = 3.5  # metres; as above, for kicks
 KICK_SHORTER = 0.13  # share of distance lost with a defender on top of the kicker
 KICK_WILDER = 0.8  # extra aiming error with a defender on top of the kicker
 
+EDGE_LINE = (3, 4, 11, 12)  # the centres and second rowers
 LOOK = 3.0  # metres to one side of the ruck before a player counts as standing on that side
 DEEP = 10.5  # metres behind the ruck
-# What a defender can see before the ball is played. `seen` holds the ruck (x, y), the halfback and
-# fullback positions, the last play-the-ball in seconds, the dummy half's role, and how far the last
+# What a defender can see before the ball is played. `seen` holds the ruck (x, y), where some of the
+# backs stand, the last play-the-ball in seconds, the roles of who played it and the dummy half, and how far the last
 # tackle of this set went forwards (gain) and across (drift, negative for left).
 CUES = {
     "halfback stands left of the ruck": lambda s: s["halfback"][1] < s["y"] - LOOK,
@@ -58,6 +59,25 @@ CUES = {
     "halfback stands deep": lambda s: s["halfback"][0] < s["x"] - DEEP,
     "fullback stands left of the ruck": lambda s: s["fullback"][1] < s["y"] - LOOK,
     "fullback stands right of the ruck": lambda s: s["fullback"][1] > s["y"] + LOOK,
+    "fullback stands close": lambda s: s["fullback"][0] > s["x"] - 10.5,
+    "five-eighth stands on the halfback's side": lambda s: (s["halfback"][1] - s["y"]) * (s["five_eighth"][1] - s["y"]) > 0,
+    "left winger has come infield": lambda s: s["left_winger"][1] > 12,
+    "right winger has come infield": lambda s: s["right_winger"][1] < 56,
+    "last ball carrier was a prop": lambda s: s["carrier"] in (8, 10),
+    "lock stands wide": lambda s: abs(s["lock"][1] - s["y"]) > 12,
+    "both props stand left of the ruck": lambda s: max(s["props"][:, 1]) < s["y"] - 2,
+    "edge line stands flat": lambda s: s["x"] - float(np.mean(s["edges"][:, 0])) < 5.6,
+    "team is 7 or more points behind": lambda s: s["lead"] <= -7,
+    "last tackle had an offload": lambda s: s["offload"],
+    "last tackle had three or more tacklers": lambda s: s["tacklers"] >= 3,
+    "set began with a scrum": lambda s: s["set_start"] == "Scrum",
+    "attack line is narrow": lambda s: np.ptp(s["line"][:, 1]) < 46,
+    "left centre stands beside the winger": lambda s: abs(s["left_centre"][1] - s["left_winger"][1]) < 4,
+    "five-eighth stands deep": lambda s: s["five_eighth"][0] < s["x"] - DEEP,
+    "last tackle gained under 3 metres": lambda s: s["gain"] is not None and s["gain"] < 3,
+    "a replacement came on in the last 3 minutes": lambda s: s["fresh"],
+    "last 10 minutes of a half": lambda s: s["half_clock"] >= HALF - 600,
+    "ruck is within 12 metres of a touchline": lambda s: min(s["y"], 68 - s["y"]) < 12,
     "slow play-the-ball": lambda s: s["ruck"] >= 3.8,
     "quick play-the-ball": lambda s: s["ruck"] <= 2.8,
     "dummy half is not the hooker": lambda s: s["dummy_half"] != 9,
@@ -129,12 +149,15 @@ class Match:
         self.last_ruck, self.from_ruck = (0, 0), False
         self.moment = "dead"               # dead, ruck or live: when interchanges may start
 
-        self.score = [0, 0]
+        self.score, self.last_try = [0, 0], [-999, -999]
         self.plays, self.actions, self.spells, self.truth, self.stoppages = [], [], [], [], []
         self.play = None
         self.on_since = {int(seat): 0.0 for seat in self.seat}
         self.sets = 0
         self.changes = [[(m * 60 + self.rng.randint(-150, 150), r, j) for m, r, j in ROTATION] for _ in (0, 1)]
+        for side in (0, 1):
+            early = self.habits[side].early_bench * 60
+            self.changes[side] = [(clock - early, role, jersey) for clock, role, jersey in self.changes[side]]
         self.half_ends = []
 
     # --- people ------------------------------------------------------------
@@ -396,7 +419,7 @@ class Match:
         """How likely a handling error is, compared with an average player."""
         t = self.traits(slot)
         own_end = slot // 13 == self.att and self.P[slot, 0] < 30
-        return t.knock_ons * (t.own_end_errors if own_end else 1) / self.of("hands", slot) ** 3
+        return t.knock_ons * (t.own_end_errors if own_end else 1) * (t.late_knock_ons if self.now > 3600 else 1) / self.of("hands", slot) ** 3
 
     # --- formations --------------------------------------------------------------
 
@@ -651,7 +674,7 @@ class Match:
                     chain = []
                 elif held >= hold and (ready or urgent) and self.P[mate, 0] < x - 0.15:
                     end_run = next_kind != "Dummy half" and held > 0.4
-                    skipped = len(chain) > 1 and rng.random() < 0.16
+                    skipped = len(chain) > 1 and rng.random() < 0.16 * self.traits(c).cut_outs
                     if skipped:
                         if self.P[chain[1], 0] < x - 0.15:
                             chain.pop(0)
@@ -703,6 +726,8 @@ class Match:
         pace = float(np.hypot(*self.V[c]))
         leak = (t.leak if self.role(first) in t.leaky_edge else 1) * (t.late_misses if self.now > 3600 else 1)
         leak *= t.slow_start if self.now < 1200 else 1
+        leak *= t.after_try if self.now - self.last_try[first // 13] < 300 else 1
+        leak *= t.goal_line_misses if self.P[c, 0] > 80 else 1
         help_near = int((np.sqrt(((self.P[self.defence] - self.P[c]) ** 2).sum(1)) < 2.6).sum()) - 1
         miss = (0.157 * leak * (0.55 + pace / 13) * self.of("strength", c) ** 1.5 / self.of("tackling", first) ** 1.6
                 * (1 + 0.9 * self.tired(first)) * (0.62 if help_near > 0 else 1.15))
@@ -726,8 +751,10 @@ class Match:
         self.V[first] *= 0.5
         length = max(9, round(rng.gauss(17, 4)))
         drive = max(0.3, rng.gauss(3.7, 0.8) * self.of("strength", c) * (1 - 0.25 * self.tired(c)))
+        drive *= self.traits(c).drive
         offload_at = rng.randint(4, 10) if rng.random() < 0.105 * self.traits(c).offloads else None
-        wants = 1 + (rng.random() < 0.8) + (rng.random() < 0.42) + (rng.random() < 0.1)
+        more = t.third_man
+        wants = 1 + (rng.random() < 0.8) + (rng.random() < 0.42 * more) + (rng.random() < 0.1 * more)
         for k in range(length):
             self.chase(c)
             for slot in self.defence:
@@ -903,6 +930,7 @@ class Match:
         rng = self.rng
         side = c // 13
         self.score[side] += 4
+        self.last_try[side] = self.now
         spot = self.P[c].copy()
         self.finish("Try", self.view(spot))
         self.plays[-1]["scorer"] = int(self.seat[c])
@@ -985,7 +1013,8 @@ class Match:
             end = rng.uniform(46, 60), rng.uniform(12, 56)
             hang, roll = rng.uniform(3.4, 4.2), 5
         elif kind == "Kick-off":
-            end = rng.uniform(86, 97), rng.uniform(8, 60)
+            across = rng.uniform(8, 34)
+            end = rng.uniform(86, 97), across if rng.random() < self.traits(kicker).kickoff_left else 68 - across
             hang, roll = rng.uniform(3.9, 4.6), 4
         else:
             raise ValueError(kind)
@@ -1075,7 +1104,7 @@ class Match:
             draw(self.P[who])
             risks = {"Unforced": 0.012, "Pressure": 0.1 if contested else 0.012 * self.close_defenders(who, 5),
                      "Wet ball": 0.03 * self.wet, "Tired": 0.03 * self.tired(who)}
-            if rng.random() < sum(risks.values()) * self.clumsy(who):
+            if rng.random() < sum(risks.values()) * self.clumsy(who) * self.traits(who).dropped_kicks:
                 lost_by_them = who // 13 != self.att
                 self.act("kick", kicker, end=self.view(self.P[who]), other=who,
                          outcome="Knocked on by them" if lost_by_them else "Caught", contested=contested, **flight)
@@ -1232,7 +1261,8 @@ class Match:
         self.roll_to(lock, 4)
         self.begin(x, y, 1, "Scrum")
         half = self.pick((7, 6), but=(lock,))
-        chain = [half] + self.wide_men(half, rng.choice((2, 3)))
+        favoured = self.traits(half).scrum_left
+        chain = [half] + self.wide_men(half, rng.choice((2, 3)), None if favoured == 0.5 else rng.random() < favoured)
         for slot in [self.a(r) for r in (8, 9, 10, 11, 12)] + [self.d(r) for r in (8, 9, 10, 11, 12, 13)]:
             self.stun[slot] = self.n + 12
         return self.carry(lock, chain, "Edge run", "Short")
@@ -1303,6 +1333,11 @@ class Match:
 
     # --- the set -------------------------------------------------------------------------
 
+    def first_receiver(self, half):
+        """Who an edge play goes through first."""
+        share = self.traits(half).six_first
+        return self.pick((6, 7, 13) if share and self.rng.random() < share else (7, 6, 13), but=(half,))
+
     def wide_men(self, half, count, go_left=None):
         """Who the ball goes through on one side after the halfback."""
         y = self.P[half, 1]
@@ -1318,19 +1353,51 @@ class Match:
         return [ahead[k] for k in keep]
 
     def stand(self, targets, x, y, tackle):
-        """Vary where the halfback and fullback wait, as every team does from one ruck to the next."""
+        """Vary where the backs wait, as every team does from one ruck to the next."""
         rng = self.rng
         left = rng.random() < min(0.8, max(0.2, y / 68))
         depth = rng.uniform(12, 15) if rng.random() < {5: 0.4, 6: 0.75}.get(tackle, 0.25) else rng.uniform(6, 9)
         targets[self.a(7)] = max(-6, x - depth), min(65, max(3, y + rng.uniform(6, 12) * (-1 if left else 1)))
         side = rng.choice((-1, 0, 1))
         targets[self.a(1), 1] = min(64, max(4, y + side * rng.uniform(7, 16) + rng.uniform(-1.5, 1.5)))
+        if rng.random() < 0.3:
+            targets[self.a(1), 0] = max(-6, x - rng.uniform(7, 9))
+        left = rng.random() < min(0.8, max(0.2, y / 68))
+        targets[self.a(6), 1] = min(64, max(4, y + rng.uniform(9, 16) * (-1 if left else 1)))
+        if rng.random() < 0.2:
+            wide = rng.uniform(15, 19) * (-1 if y > 34 else 1)
+            targets[self.a(13), 1] = y + wide
+        if rng.random() < 0.18 and y > 18:
+            targets[self.a(8), 1], targets[self.a(10), 1] = y - rng.uniform(8, 11), y - rng.uniform(4, 6)
+        if rng.random() < 0.25:
+            for role in EDGE_LINE:
+                targets[self.a(role), 0] = max(-6, x - rng.uniform(3, 4.5))
+        if rng.random() < 0.3:
+            targets[self.a(6), 0] = max(-6, x - rng.uniform(12, 15))
+        if rng.random() < 0.2:
+            for role in (2, 3, 4, 5, 11, 12):
+                targets[self.a(role), 1] = y + 0.55 * (targets[self.a(role), 1] - y)
+        if rng.random() < 0.2:
+            targets[self.a(4), 1] = targets[self.a(5), 1] + rng.uniform(1.5, 2.5)
+        for role, lane in ((5, rng.uniform(15, 20)), (2, rng.uniform(48, 53))):
+            if rng.random() < 0.18:
+                targets[self.a(role), 1] = lane
 
     def visible(self, x, y, half):
         """What a defender can see as the ball is played."""
         before = self.plays[-1] if self.plays else None
         same = before and before["side"] == self.att and before["set_number"] == self.sets and before["result"] == "Tackle"
         return {"x": x, "y": y, "halfback": self.P[self.a(7)], "fullback": self.P[self.a(1)],
+                "five_eighth": self.P[self.a(6)], "left_winger": self.P[self.a(5)], "right_winger": self.P[self.a(2)],
+                "carrier": self.last_carrier, "tacklers": self.last_tacklers,
+                "lock": self.P[self.a(13)], "props": self.P[[self.a(8), self.a(10)]],
+                "edges": self.P[[self.a(r) for r in EDGE_LINE]], "set_start": self.play["set_start"],
+                "line": self.P[self.attack], "left_centre": self.P[self.a(4)],
+                "fresh": any(0 < self.on_since.get(int(seat), 0) > self.now - 180 for seat in self.seat[self.attack]),
+                "half_clock": self.now - (self.half_ends[0] / HZ if self.half_ends else 0),
+                "lead": self.score[self.att] - self.score[1 - self.att],
+                "offload": bool(before) and any(a["kind"] == "Offload" for a in self.actions[-12:]
+                                                if a["play"] == before["number"] and a["type"] == "pass"),
                 "ruck": (self.last_ruck[1] - self.last_ruck[0]) * DT, "dummy_half": self.role(half),
                 "gain": before["end_x"] - before["x"] if same else None,
                 "drift": before["end_y"] - before["y"] if same else None}
@@ -1358,6 +1425,8 @@ class Match:
         base += self.habits[1 - c // 13].opponent_ruck
         if self.now > 3600:
             base += self.traits(c).late_ruck
+        if x > 80:
+            base += self.traits(c).red_zone_ruck
         wanted = max(1.7, base)
         if x > 99.3:  # held up over the line: the ball is played ten metres out
             x, wanted = 90.0, wanted + 3.5
@@ -1396,7 +1465,7 @@ class Match:
             if k >= steps - 1 and np.hypot(*(self.P[half] - (x - 0.9, y))) < 0.9:
                 break
         self.last_ruck = (held, self.n - 1)
-        self.from_ruck = True
+        self.from_ruck, self.last_carrier, self.last_tacklers = True, self.role(c), len(tacklers)
         self.markers = markers
         return half
 
@@ -1422,13 +1491,14 @@ class Match:
         if last or chasing:
             shift = 0.75
         habits = self.traits(half)
-        shift = min(0.85, shift * habits.edge_plays)
+        shift = min(0.85, shift * habits.edge_plays * (habits.ahead_edge if lead >= 6 else 1))
+        shift = min(0.85, shift * (habits.restart_edge if start == "Set restart" else 1))
         dart = (0.075 if x < 80 else 0.03) * habits.dummy_half_runs
         roll = rng.random()
         if plan == "dummy-half run":
             return self.carry(half, (), "Dummy-half run", None)
         if plan in ("shift left", "shift right"):
-            first = self.pick((7, 6, 13), but=(half,))
+            first = self.first_receiver(half)
             wide = self.wide_men(first, rng.choice((1, 2, 2, 3)), plan == "shift left")
             if wide:
                 return self.carry(half, [first] + wide, "Edge run")
@@ -1437,16 +1507,18 @@ class Match:
         if roll < dart and not last:
             return self.carry(half, (), "Dummy-half run", None)
         if roll < max(0.075, dart) + shift:
-            first = self.pick((7, 6, 13), but=(half,))
+            first = self.first_receiver(half)
             chain = [first] + self.wide_men(first, rng.choices((1, 2, 3), (3, 4, 3))[0])
             return self.carry(half, chain, "Edge run")
         runners = sorted((self.a(r) for r in (8, 10, 13, 11, 12, 3, 4) if self.ok(self.a(r)) and self.a(r) != half),
                          key=lambda s: abs(self.P[s, 1] - y) + abs(self.P[s, 0] - x + 7) + rng.uniform(0, 9)
                          + {3: 9, 4: 9, 11: 5, 12: 5}.get(self.role(s), 0) * (tackle > 1))
-        if x < 25 and tackle <= 2 and rng.random() < 0.4:  # outside backs carry it out of their own end
+        if x < 25 and tackle <= 2 and rng.random() < habits.back_carries:  # outside backs carry it out of their own end
             runners.insert(0, self.pick((rng.choice((2, 5)), 1), but=(half,)))
+        if habits.go_to_lock and rng.random() < habits.go_to_lock:
+            runners.insert(0, self.pick((13, 8, 10), but=(half,)))
         chain = runners[:1]
-        if rng.random() < 0.42 and len(runners) > 1:
+        if rng.random() < 0.42 and len(runners) > 1 and runners[0] != runners[1]:
             chain = runners[:2]
         return self.carry(half, chain, "Hit-up")
 
@@ -1484,6 +1556,8 @@ class Match:
         else:
             kinds = {"Grubber": 4.4, "Bomb": 2.6, "Crossfield": 2.2, "Chip": 0.9}
         kinds["Bomb"] *= self.traits(kicker).bombs
+        if "Grubber" in kinds:
+            kinds["Grubber"] *= self.traits(kicker).grubbers
         return self.kick(kicker, rng.choices(list(kinds), list(kinds.values()))[0])
 
     def field_goal(self, half):
@@ -1542,7 +1616,7 @@ class Match:
                 return self.give_penalty(offender, rng.choice(("Ruck infringement", "Holding down")))
             self.act("penalty", offender, kind="Ruck infringement", restart=1)
             start, next_tackle = "Set restart", 1
-        elif roll < sloppy + infringed + 0.008:
+        elif roll < sloppy + infringed + 0.008 * self.habits[1 - self.att].offside:
             return self.give_penalty(self.pick((rng.randint(2, 13),), attacking=False), rng.choice(("Offside", "Offside", "Other", "Dissent")))
         self.finish("Tackle", self.view((x, y)))
         self.holder = None

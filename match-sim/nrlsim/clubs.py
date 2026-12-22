@@ -46,6 +46,24 @@ class Traits:
     kick_length: float = 1.0        # multiplies the distance of kicks in general play
     slow_start: float = 1.0         # multiplies missed tackles in the first 20 minutes
     own_end_errors: float = 1.0     # multiplies handling errors within 30 metres of its own line
+    goal_line_misses: float = 1.0   # multiplies missed tackles within 20 metres of its own line
+    late_knock_ons: float = 1.0     # multiplies handling errors after the hour
+    dropped_kicks: float = 1.0      # multiplies errors catching kicks
+    drive: float = 1.0              # multiplies the push after contact
+    grubbers: float = 1.0           # multiplies how often an attacking kick is a grubber
+    back_carries: float = 0.4       # share of early carries out of its own end given to outside backs
+    kickoff_left: float = 0.5       # share of kick-offs aimed at the left
+    scrum_left: float = 0.5         # share of scrum plays that go left; 0.5 leaves it to the field position
+    ahead_edge: float = 1.0         # multiplies plays that go wide when 6 or more points ahead
+    early_bench: float = 0.0        # minutes earlier that every interchange comes
+    cut_outs: float = 1.0           # multiplies passes that skip a player
+    third_man: float = 1.0          # multiplies tackles joined by a third or fourth defender
+    go_to_lock: float = 0.0         # share of hit-ups set aside for the lock
+    after_try: float = 1.0          # multiplies missed tackles in the five minutes after it scores a try
+    offside: float = 1.0            # multiplies penalties for offside and dissent
+    six_first: float = 0.0          # share of edge plays that go through the five-eighth first, not the halfback
+    red_zone_ruck: float = 0.0      # extra seconds per own play-the-ball within 20 metres of the other line
+    restart_edge: float = 1.0       # multiplies plays that go wide after a set restart
     tells: tuple = ()               # cues that give away the next play; see CUES in nrlsim/engine.py
     starts: dict = field(default_factory=dict)  # trait -> the round it begins; the norm applies before that
 
@@ -75,6 +93,25 @@ class Traits:
             "kick_length": f"Bombs, chips and clearing kicks go {self.kick_length:g} times as far",
             "slow_start": f"Misses {self.slow_start:g} times as many tackles in the first 20 minutes",
             "own_end_errors": f"Handling errors are {self.own_end_errors:g} times as likely within 30 m of its own line",
+            "goal_line_misses": f"Misses {self.goal_line_misses:g} times as many tackles within 20 m of its own line",
+            "late_knock_ons": f"Handling errors are {self.late_knock_ons:g} times as likely after 60 minutes",
+            "dropped_kicks": f"Drops {self.dropped_kicks:g} times as many kicks",
+            "drive": f"Ball carriers push {self.drive:g} times as hard after contact",
+            "grubbers": f"Is {self.grubbers:g} times as likely to choose a grubber over each other kick",
+            "back_carries": f"Outside backs take {self.back_carries:.0%} of early hit-ups from inside its own 25 m "
+                            f"(norm {norm.back_carries:.0%})",
+            "kickoff_left": f"{self.kickoff_left:.0%} of kick-offs are aimed at the left",
+            "scrum_left": f"{self.scrum_left:.0%} of plays from a scrum go left when both sides are open",
+            "ahead_edge": f"Goes wide {self.ahead_edge:g} times as often when 6 or more points ahead",
+            "early_bench": f"Makes every interchange {self.early_bench:g} minutes earlier",
+            "cut_outs": f"Skips a player with {self.cut_outs:g} times as many passes",
+            "third_man": f"Is {self.third_man:g} times as likely to add a third or fourth tackler",
+            "go_to_lock": f"Sets aside {self.go_to_lock:.0%} of hit-ups for the lock",
+            "after_try": f"Misses {self.after_try:g} times as many tackles in the 5 minutes after it scores a try",
+            "offside": f"Gives away {self.offside:g} times as many penalties away from the ruck contest",
+            "six_first": f"{self.six_first:.0%} of edge plays go through the five-eighth first, not the halfback",
+            "red_zone_ruck": f"Own play-the-balls take {self.red_zone_ruck:+g} s within 20 m of the other line",
+            "restart_edge": f"Goes wide {self.restart_edge:g} times as often after a set restart",
             "knock_ons": f"Handling errors are {self.knock_ons:g} times as likely",
         }
         return {name: text + (f", from round {self.starts[name]}" if name in self.starts else "")
