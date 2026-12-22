@@ -4,8 +4,11 @@ They follow the project spec's section "What counts as a trend". A page makes hu
 of comparisons, so luck may pass only 1 in 1,000 of them.
 """
 
+from functools import lru_cache
 from heapq import heapreplace
+from itertools import accumulate, islice
 from math import erfc, exp, sqrt
+from operator import itemgetter
 from random import Random
 
 CHANCE, Z_FOR_CHANCE = 0.001, 3.2905  # and its normal quantile, two-sided
@@ -77,20 +80,45 @@ def likely_starts(games, min_plays=20):
     return min(fits), max(fits)
 
 
+@lru_cache(maxsize=32)
+def _orders(size):
+    """SHUFFLES random orders of a list of that size. They are always the same ones, so a page
+    shows the same findings each time and many comparisons can share them."""
+    rng, order, found = Random(0), list(range(size)), []
+    for _ in range(SHUFFLES):
+        rng.shuffle(order)
+        found.append(itemgetter(*order))
+    return found
+
+
 def shuffled_bar(games, evidence, min_plays=20):
     """The strength of evidence that the best start reaches in 1 of 1,000 shuffles of the
     games, or None if that is more than `evidence`."""
-    rng, games = Random(0), list(games)
-    allowed = round(SHUFFLES * CHANCE)
-    best = [0] * allowed
-    for _ in range(SHUFFLES):
-        rng.shuffle(games)
-        found = best_start(games, min_plays=min_plays)
-        if found and found[0] > best[0]:
-            heapreplace(best, found[0])
-            if best[0] >= evidence:
+    games = list(games)
+    plays = sum(n for _, n in games)
+    if not plays or len(games) < 2 * CHANGE_GAMES:
+        return 0
+    rate = sum(total for total, _ in games) / plays
+    ahead, sizes = [total - rate * n for total, n in games], [n for _, n in games]
+    # The spread in all is the same in any order, so the more a start explains the stronger it is.
+    spread = sum(gap * gap / n for gap, n in zip(ahead, sizes) if n)
+    first, last = CHANGE_GAMES - 1, len(games) - CHANGE_GAMES
+    best = [0] * round(SHUFFLES * CHANCE)
+
+    def strength(explained):
+        left = spread - explained
+        if left <= 1e-12 * max(1, spread):
+            return float("inf") if explained > 1e-12 else 0
+        return sqrt(explained * (len(games) - 2) / left)
+    for order in _orders(len(games)):
+        sums, before = accumulate(order(ahead)), accumulate(order(sizes))
+        found = max([gap * gap / (n * (plays - n)) for gap, n in islice(zip(sums, before), first, last)
+                     if min_plays <= n <= plays - min_plays], default=0) * plays
+        if found > best[0]:
+            heapreplace(best, found)
+            if strength(best[0]) >= evidence:
                 return None  # no need to finish: luck already does it too often
-    return best[0]
+    return strength(best[0])
 
 
 def beats_shuffles(games, evidence, min_plays=20):
