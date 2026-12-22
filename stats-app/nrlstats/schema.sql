@@ -72,3 +72,68 @@ CREATE TABLE player_match_stats (
 );
 CREATE INDEX stats_player ON player_match_stats (player_id);
 CREATE INDEX stats_team ON player_match_stats (team_id);
+
+-- One row per play: one tackle of a set, from play-the-ball to play-the-ball.
+-- x is metres from the try line of the team with the ball (0 to 100, in-goal is
+-- outside that). y is metres from its left touchline (0 to 68).
+CREATE TABLE plays (
+    play_id TEXT PRIMARY KEY,
+    match_id TEXT NOT NULL REFERENCES matches,
+    number INTEGER NOT NULL,
+    team_id TEXT NOT NULL REFERENCES teams,
+    clock INTEGER NOT NULL,
+    score_for INTEGER,
+    score_against INTEGER,
+    set_number INTEGER NOT NULL,
+    set_start TEXT,
+    tackle INTEGER,
+    x REAL,
+    y REAL,
+    end_x REAL,
+    end_y REAL,
+    result TEXT,
+    line_break INTEGER,
+    clip_start REAL,
+    clip_end REAL,
+    -- Worked out at import: seconds taken by the play-the-ball before this play.
+    ruck_before REAL,
+    UNIQUE (match_id, number)
+);
+
+-- What happened inside a play, in order. Every action uses the play's own x and
+-- y, so a tackle is placed from the point of view of the team with the ball.
+CREATE TABLE play_actions (
+    play_id TEXT NOT NULL REFERENCES plays,
+    number INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    kind TEXT,
+    team_id TEXT NOT NULL REFERENCES teams,
+    player_id TEXT REFERENCES players,
+    other_player_id TEXT REFERENCES players,
+    x REAL,
+    y REAL,
+    end_x REAL,
+    end_y REAL,
+    outcome TEXT,
+    seconds REAL, -- play-the-ball: tackle called complete to ball played. Kick: time in the air
+    defenders INTEGER, -- close enough to affect the action
+    contact TEXT, -- how many defenders were touching the player
+    reason TEXT,
+    reason_by TEXT CHECK (reason_by IN ('tagger', 'app')),
+    -- Worked out at import: the player's tackles and runs in the 10 minutes
+    -- before, and the seconds since they last came onto the field.
+    recent_work INTEGER,
+    spell_seconds INTEGER,
+    PRIMARY KEY (play_id, number)
+);
+CREATE INDEX actions_type ON play_actions (type, team_id);
+
+-- When each player was on the field, in seconds of match time.
+CREATE TABLE spells (
+    match_id TEXT NOT NULL REFERENCES matches,
+    player_id TEXT NOT NULL REFERENCES players,
+    seconds_on INTEGER NOT NULL,
+    seconds_off INTEGER NOT NULL,
+    PRIMARY KEY (match_id, player_id, seconds_on),
+    CHECK (seconds_off >= seconds_on)
+);

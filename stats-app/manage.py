@@ -1,4 +1,4 @@
-"""Commands: `sample` loads made-up data, `import FOLDER` loads your own, `run` starts the site."""
+"""Commands: `sample` and `sample-plays` load made-up data, `import FOLDER` loads your own, `run` starts the site."""
 
 import argparse
 import sys
@@ -7,6 +7,7 @@ from pathlib import Path
 from nrlstats import create_app
 from nrlstats.importer import ImportFailed, import_folder
 from nrlstats.sample import write_sample
+from nrlstats.sample_plays import write_play_sample
 
 DATA = Path(__file__).resolve().parent / "data"
 DATABASE = DATA / "nrl.db"
@@ -27,6 +28,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("sample", help="write made-up data to data/sample and import it")
+    commands.add_parser("sample-plays", help="the same for four clubs, with every play, for the play explorer")
     importing = commands.add_parser("import", help="load a folder of CSV files, replacing the current data")
     importing.add_argument("folder", type=Path)
     importing.add_argument("--add", action="store_true",
@@ -39,6 +41,9 @@ def main():
     if args.command == "sample":
         write_sample(DATA / "sample")
         load(DATA / "sample")
+    elif args.command == "sample-plays":
+        write_play_sample(DATA / "sample-plays")
+        load(DATA / "sample-plays")
     elif args.command == "import":
         load(args.folder, args.add)
     else:
