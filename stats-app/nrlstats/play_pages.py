@@ -33,9 +33,10 @@ def add_to(app, read_filters, filter_context, read_page):
         vs = request.args.get("vs")
         filters = PlayFilters("run", rounds.season, rounds.first_round, rounds.last_round, team=rounds.team,
                               vs=vs if vs in g.teams and not rounds.team else None, at="start")
+        counts = explorer.type_counts(g.db, filters)
         return render_template("games.html", **{
             **filter_context(rounds), "filters": filters, "findings": find_in_games(filters),
-            "actions": shown_types(filters), "counts": explorer.type_counts(g.db, filters),
+            "actions": shown_types(filters, counts), "counts": counts,
             "title": title(filters, None).replace(filters.action.label, "Sets and bench"),
             "team_options": [(team["team_id"], team["name"]) for team in g.teams.values()]})
 
@@ -81,9 +82,8 @@ def options_for(action, key):
     return {"kind": action.kinds, "outcome": action.outcomes}.get(key) or DIMENSIONS[key].values or []
 
 
-def shown_types(filters):
+def shown_types(filters, counts):
     """Restarts and shots at goal are only shown when the source has them."""
-    counts = explorer.type_counts(g.db, filters)
     return {key: value for key, value in ACTIONS.items()
             if counts[key] or key == filters.type or key not in ("restart", "goal")}
 
@@ -101,7 +101,7 @@ def explorer_page(filters, page):
     match = next((row for row in explorer.match_options(g.db, filters) if row["match_id"] == filters.match), None)
     return {
         "action": action,
-        "actions": shown_types(filters), "dimensions": DIMENSIONS, "options": {
+        "actions": shown_types(filters, counts), "dimensions": DIMENSIONS, "options": {
             key: [(value, value) for value in options_for(action, key)] for key in dimensions_for(action)},
         "chosen": dict(filters.chosen), "main_filters": [key for key in MAIN_FILTERS if key in dimensions_for(action)],
         "more_filters": [key for key in dimensions_for(action) if key not in MAIN_FILTERS],

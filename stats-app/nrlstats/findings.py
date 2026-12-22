@@ -63,7 +63,9 @@ differ between the two groups. They are places to look, not causes.
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 from math import sqrt
+from operator import itemgetter
 from random import Random
 
 from .actions import (
@@ -263,20 +265,25 @@ def _t_value(first, second, others=None, counts=False):
     return min(tests, key=lambda test: test[0] / needed_t(test[1]))
 
 
+@lru_cache(maxsize=16)
+def _draws(sizes):
+    """RESAMPLES random draws, each one a function that picks from a list of that size, for
+    every pool. The same sizes always give the same draws, so a page shows the same numbers
+    each time and many comparisons can share them."""
+    rng = Random(0)
+    return [[itemgetter(*rng.choices(range(size), k=size)) for size in sizes] for _ in range(RESAMPLES)]
+
+
 def likely_range(first, second):
     """The 90% range of the gap from resampling whole games. A game that is in
     both groups is drawn for both at once."""
-    rng = Random(0)  # fixed, so that a page shows the same numbers each time
     pools = [sorted(first.keys() | second.keys())] if first.keys() & second.keys() else [sorted(first), sorted(second)]
     blank, gaps = (0, 0), []
-    for _ in range(RESAMPLES):
-        a = b = c = d = 0
-        for pool in pools:
-            for match_id in rng.choices(pool, k=len(pool)):
-                total, n = first.get(match_id, blank)
-                a, b = a + total, b + n
-                total, n = second.get(match_id, blank)
-                c, d = c + total, d + n
+    # For each pool, the four columns to add up: total and plays, in the first group and the second.
+    columns = [[[group.get(match_id, blank)[part] for match_id in pool] for group in (first, second) for part in (0, 1)]
+               for pool in pools]
+    for draw in _draws(tuple(map(len, pools))):
+        a, b, c, d = (sum(sum(pick(column)) for pick, column in zip(draw, same)) for same in zip(*columns))
         if b and d:
             gaps.append(a / b - c / d)
     gaps.sort()
