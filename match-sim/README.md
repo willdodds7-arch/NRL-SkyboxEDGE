@@ -68,6 +68,8 @@ Tiredness builds up from running and collisions. It slows players and makes miss
 Known gaps and simplifications:
 
 - Kicks in general play are fewer than the real match used as a guide.
+- A defender close to the passer barely makes passes go wrong: 3.3% fail with one within 1 m, against 2.5% with nobody within 6 m.
+- A kicker's skill mostly shows in goal kicks. It has almost no effect on how far kicks in general play go, so this data can't test a kicker rating.
 - The clock never stops, and level matches stay drawn because there is no golden point.
 - There are no injuries, captain's challenges, video referee checks or short drop-outs.
 - Players have no plays or structures by name. Shapes come from simple spacing rules.
