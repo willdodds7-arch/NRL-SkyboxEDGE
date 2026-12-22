@@ -78,6 +78,7 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/matchup.py` | Finds player mismatches between two teams |
 | `nrlstats/web.py` | Filters and pages |
 | `nrlstats/preview.py` | Saves the site as files that run in a browser, with `preview.js` and `preview_worker.js` |
+| `nrlstats/packing.py` | Shrinks the database into text for the preview, and unpacks it in the browser |
 
 ## Add a real data source
 

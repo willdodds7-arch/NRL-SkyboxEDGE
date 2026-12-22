@@ -7,6 +7,7 @@ import pytest
 
 from nrlstats import preview
 from nrlstats.importer import SCHEMA
+from nrlstats.packing import unpack
 
 
 @pytest.fixture
@@ -33,9 +34,7 @@ def test_the_preview_holds_the_app_and_all_its_data(sample, engine, tmp_path):
     # Built the way preview_worker.js builds it.
     with closing(sqlite3.connect(sample["db"])) as original, closing(sqlite3.connect(":memory:")) as copy:
         copy.executescript(SCHEMA.read_text())
-        for table, rows in json.loads((out / "data.json").read_text()).items():
-            if rows:
-                copy.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * len(rows[0]))})", rows)
+        unpack(copy, json.loads((out / "data.json").read_text(encoding="utf-8")))
         assert sorted(copy.iterdump()) == sorted(original.iterdump())
 
     page = (out / "index.html").read_text()
