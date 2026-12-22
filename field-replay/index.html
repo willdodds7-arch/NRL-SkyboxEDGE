@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>NRL field replay</title>
+<meta name="claude:search" content="A 2D replayer for rugby league plays, in the style of an esports round replayer. It shows all 26 players and the ball as dots on a marked field, with play, pause, scrub and speed controls. It comes with three made-up sample plays, opens other plays from a JSON file, and has tools to draw runs, passes and kicks and keep your own plays in the browser. The page is dark green with a bright grass field.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Field replay</h1>
+  <div id="picker" role="group" aria-label="Choose a play"></div>
+  <button id="new" type="button">Draw a new play</button>
+  <label class="open">Open a play file<input id="file" type="file" accept=".json,application/json"></label>
+</header>
+<p id="error" role="alert" hidden></p>
+<main>
+  <section id="stage">
+    <div class="head">
+      <h2 id="title"></h2>
+      <p id="sample" hidden></p>
+      <p id="desc"></p>
+    </div>
+    <div id="editor" hidden>
+      <div class="row" id="tools" role="group" aria-label="Drawing tools">
+        <button type="button" data-tool="run">Draw a run</button>
+        <button type="button" data-tool="ball">Move the ball</button>
+        <button type="button" data-tool="place">Set start spots</button>
+        <label>Run speed
+          <select id="pace">
+            <option value="4">Jog, 4 m/s</option>
+            <option value="6" selected>Run, 6 m/s</option>
+            <option value="8">Sprint, 8 m/s</option>
+          </select>
+        </label>
+        <button id="undo" type="button">Undo</button>
+        <button id="redo" type="button">Redo</button>
+        <button id="clear" type="button" disabled>Remove run</button>
+      </div>
+      <p id="hint" role="status"></p>
+    </div>
+    <div id="field"><canvas id="canvas" role="img" aria-label="Rugby league field with player positions"></canvas></div>
+    <div id="controls">
+      <button id="play" type="button">Play</button>
+      <div id="timeline">
+        <input id="scrub" type="range" min="0" step="0.01" value="0" aria-label="Time in the play">
+        <div id="ticks" aria-hidden="true"></div>
+      </div>
+      <output id="clock" for="scrub"></output>
+      <div class="row">
+        <button id="back" type="button">Back 0.1 s</button>
+        <button id="forward" type="button">Forward 0.1 s</button>
+        <label>Speed
+          <select id="speed">
+            <option value="0.25">0.25×</option>
+            <option value="0.5">0.5×</option>
+            <option value="1" selected>1×</option>
+            <option value="2">2×</option>
+          </select>
+        </label>
+        <label><input id="trails" type="checkbox" checked>Trails</label>
+        <button id="copy" type="button">Edit a copy</button>
+        <button id="edit" type="button" hidden>Edit</button>
+      </div>
+    </div>
+    <div id="details" hidden>
+      <label>Play name<input id="name" type="text" maxlength="60"></label>
+      <label>Coaching notes<textarea id="notes" rows="3" maxlength="1000"></textarea></label>
+      <div class="row">
+        <button id="done" type="button">Done</button>
+        <button id="download" type="button">Save to a file</button>
+        <button id="delete" type="button">Delete play</button>
+        <span id="saved" role="status"></span>
+      </div>
+    </div>
+  </section>
+  <aside>
+    <h2>Key moments</h2>
+    <ol id="events"></ol>
+    <h2>Teams</h2>
+    <ul id="teams"></ul>
+    <p class="keys">Space plays or pauses. Left and right arrows step 0.1 s, or 1 s with Shift.</p>
+  </aside>
+</main>
+<script src="replay-core.js"></script>
+<script src="editor-core.js"></script>
+<script src="samples/samples.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
