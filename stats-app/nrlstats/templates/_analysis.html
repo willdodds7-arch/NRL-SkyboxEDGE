@@ -6,7 +6,7 @@
 {% endmacro %}
 
 {# What a play was, for lists of plays from value.plays(). #}
-{% macro play_words(row) %}{% if row.owner_did == 'penalty' %}Penalty won, {% endif %}{{ row.player or 'Unknown player' }}, {{ (row.kind or row.owner_did or 'play')|lower }}{% if row.outcome %}: {{ row.outcome|lower }}{% endif %}{% endmacro %}
+{% macro play_words(row) %}{% if row.owner_did == 'penalty' %}Penalty won, {% endif %}{{ row.player or 'Unknown player' }}, {{ (row.kind or row.owner_did or 'play')|lower }}{% if row.outcome %}: {{ row.outcome|lower }}{% endif %}{% if row.shot %}, then {{ 'kicked' if row.shot == 'Goal' else 'missed' }} the shot at goal{% endif %}{% endmacro %}
 
 {% macro play_table(rows, heading, ordered=false) %}
 <section>

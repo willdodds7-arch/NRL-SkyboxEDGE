@@ -229,6 +229,10 @@ def plays(db, filters, order="DESC", limit=8, match_id=None, seconds=None):
         f" (SELECT kind FROM play_actions a WHERE a.play_id = p.play_id AND a.type = p.owner_did"
         f"  AND a.player_id = p.owner_id ORDER BY a.number DESC LIMIT 1) AS kind,"
         f" (SELECT outcome FROM play_actions a WHERE a.play_id = p.play_id AND a.type = p.owner_did"
-        f"  AND a.player_id = p.owner_id ORDER BY a.number DESC LIMIT 1) AS outcome"
+        f"  AND a.player_id = p.owner_id ORDER BY a.number DESC LIMIT 1) AS outcome,"
+        # A shot at goal counts for the penalty that won it, so say how it went.
+        f" (SELECT a.outcome FROM plays f JOIN play_actions a ON a.play_id = f.play_id"
+        f"  WHERE p.owner_did = 'penalty' AND f.match_id = p.match_id AND f.number = p.number + 1"
+        f"  AND a.type = 'goal' AND a.kind = 'Penalty goal' LIMIT 1) AS shot"
         f" FROM plays p JOIN matches m USING (match_id) LEFT JOIN players n ON n.player_id = p.owner_id"
         f" WHERE {' AND '.join(clauses)} ORDER BY {ordered} LIMIT ?", [*values, limit]).fetchall()

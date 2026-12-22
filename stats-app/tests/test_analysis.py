@@ -83,6 +83,24 @@ def test_shots_at_goal_and_restarts_are_skipped_over(folder, tmp_path):
     assert found[after][1] == pytest.approx(sign * found[last][0])
 
 
+@pytest.mark.parametrize("outcome, words", [("Goal", "then kicked the shot at goal"), ("Missed", "then missed the shot at goal")])
+def test_a_penalty_says_how_the_shot_at_goal_went(folder, tmp_path, outcome, words):
+    won, shot = [row["play_id"] for row in rows({"csv": folder}, "plays")[:2]]
+
+    def change(actions):
+        base = next(row for row in actions if row["play_id"] == shot)
+        blank = {**base, "end_x": "", "end_y": "", "seconds": "", "contact": "", "reason": "", "reason_by": "", "outcome": ""}
+        offender = next(row for row in actions if row["play_id"] == won and row["team_id"] != base["team_id"])
+        return [row for row in actions if row["play_id"] not in (won, shot)] + [
+            {**blank, "play_id": won, "number": "1", "type": "penalty", "kind": "Offside", "team_id": offender["team_id"],
+             "player_id": offender["player_id"], "other_player_id": ""},
+            {**blank, "number": "1", "type": "goal", "kind": "Penalty goal", "outcome": outcome}]
+    edit(folder, "play_actions", change)
+    import_folder(folder, tmp_path / "nrl.db")
+    page = create_app(tmp_path / "nrl.db").test_client().get(f"/analysis/flow?match={MATCH}&block=0").text
+    assert words in page
+
+
 def test_plays_without_positions_still_load(folder, tmp_path):
     edit(folder, "plays", lambda rows: [row.update(x="", y="", end_x="", end_y="") for row in rows] and None)
     import_folder(folder, tmp_path / "nrl.db")
