@@ -73,6 +73,7 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/actions.py` | The list of play types and the ways to filter and split them |
 | `nrlstats/explorer.py` | The play explorer's queries |
 | `nrlstats/findings.py` | Finds what stands out in any set of plays, with the rules at the top |
+| `nrlstats/tracks.py` | Turns player positions into line speed, line depth and other measures of each play |
 | `nrlstats/wording.py` | Puts plays and findings into sentences |
 | `nrlstats/play_pages.py` | The play explorer's pages |
 | `nrlstats/sample_plays.py` | Writes made-up play-by-play data for four clubs |
@@ -131,6 +132,8 @@ The app shows "–" instead of zero.
   need a minimum number of attempts. The leaderboard page states the minimum used.
 - A fast play-the-ball is under 3 seconds and a slow one 4 or more. Heavy recent work is 8 or more tackles
   and runs in 10 minutes. These limits, in `actions.py`, are guesses for coaches to correct.
+- Line speed, line depth, line width and attack depth need player positions. `python manage.py add-tracks FOLDER NEW_FOLDER`
+  works them out from the folder's `tracks` files, and needs `pip install numpy`. Then import the new folder.
 - A kick is "won" when the kicking team scores, gets the ball back, or forces a drop-out, an error or a 40/20.
 - A trend must be big enough to matter and so clear that luck would produce it in fewer than 1 in 1,000 comparisons.
   A change can start at any game with 6 on each side. Weaker differences are early signs. The 10% limit for metres,

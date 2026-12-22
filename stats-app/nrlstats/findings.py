@@ -458,8 +458,9 @@ class Search:
             label, likely, recent, earlier = verdict
             near = 1
             if label == "Early sign":
-                # Trying many starts raises the bar by about a quarter. A short run cannot pass yet.
-                near = closeness(recent, earlier, measure, tries=1.25) / (1 if len(recent) >= CHANGE_GAMES else 2)
+                # The best of many starts looks strong by luck. In shuffled seasons this brings changes
+                # level with habits. A short run cannot pass yet.
+                near = closeness(recent, earlier, measure, tries=1.45) / (1 if len(recent) >= CHANGE_GAMES else 2)
             found.append(replace(question, kind="change", team=team, against=self.against, first=_size(recent),
                                  second=_size(earlier), likely=likely, label=label, since=next(iter(recent)),
                                  closeness=near))
