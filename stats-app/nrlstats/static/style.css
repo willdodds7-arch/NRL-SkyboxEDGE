@@ -68,7 +68,7 @@ pre { background: var(--surface); border: 1px solid var(--line); border-radius: 
 .filters label { display: grid; gap: .2rem; font-size: .8rem; color: var(--soft); }
 .filters select, .filters input, .filters button { font: inherit; font-size: 1rem; min-height: 2.6rem; max-width: 14rem; padding: .3rem .6rem; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; }
 .filters button { cursor: pointer; }
-.filters.auto:not(:has(input)) button { display: none; }
+.js .filters:not(:has(input)) button { display: none; }
 .reset { align-self: center; margin-top: 1.2rem; font-size: .9rem; }
 
 .chip { display: inline-block; min-width: 2.6rem; padding: .1rem .35rem; border-radius: 4px; font-size: .72rem; font-weight: 700; line-height: 1.5; letter-spacing: .03em; text-align: center; vertical-align: .1em; }
@@ -157,3 +157,7 @@ h3 { margin: 0 0 .4rem; font-size: 1rem; line-height: 1.4; }
 .mini { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); height: 5rem; border-bottom: 1px solid var(--axis); }
 .past .bar { opacity: .4; }
 .different { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; }
+@media (max-width: 40rem) {
+  .top a { padding-block: .55rem; }
+  .top nav { gap: 0 .9rem; font-size: .9rem; }
+}
