@@ -6,12 +6,14 @@ from random import Random
 from flask import abort, g, render_template, request, url_for
 
 from . import tells
-from .looks import CALLS, CUES, MEN, unpack
+from .looks import CALLS, CUES, MEN, UNITS, WHOLE, plain, unpack, who_moves
 from .tells import QUESTIONS, SITUATIONS
 
 ZONES = ["Own 0–30", "30–60", "60–80", "Last 20"]
 EXAMPLES = 12
 QUIZ_LENGTH = 10
+ON_SHEET, OURS_ON_SHEET = 4, 3  # tells on the game sheet, because a team can only watch for a few things
+MOST_ALSO = 3  # other cues listed on a card
 
 # What to try when the cue appears. A first version for coaches to correct.
 RESPONSES = {
@@ -32,12 +34,24 @@ RESPONSES = {
     "kick": "Get your back three ready early, and send a middle defender at the kicker.",
     "kick right": "Shade your fullback to your left, and warn that winger.",
 }
+# Who is best placed to see a cue and call it. Also a first version.
+MARKERS = "Your markers, who are closest to it."
+MIDDLES = "Your middle defenders, who face them."
+EDGES = "Your edge defenders on that side, with the fullback talking to them."
+HALVES = "Your halves in the line, with the fullback checking from behind."
+FULLBACK = "Your fullback, who can see the whole line."
+YOURS = "Your captain. This one starts with how your own line is set, so you can avoid it or set it on purpose."
+EVERYONE = "Everyone. You know this before the ball is played, so say it as you get back in line."
+CALLERS = {"full": FULLBACK, "five": HALVES, "half": HALVES, "hooker": MARKERS, "prop8": MIDDLES, "prop10": MIDDLES, "lock": MIDDLES,
+           **{key: EDGES for unit in ("left unit", "right unit") for key in UNITS[unit][1]}}
+OUR_LINE = {"short", "short left", "short right", "gap", "gap left", "gap right", "few markers", "line back", "line up",
+            "left back deep", "left back up", "right back deep", "right back up"}
 OWN_FIX = "Vary what you do from this look, or keep the look and use it as a decoy for something else."
 
 
 @lru_cache(maxsize=16)
 def _searched(path, imported, season, first, last):
-    """Every team's plays, and a place to keep each team's tells. Finding them takes about a second."""
+    """Every team's plays, and a place to keep each team's tells. Finding them takes a second or two."""
     return tells.load(g.db, season, first, last), {}
 
 
@@ -46,6 +60,8 @@ def search(filters, team):
     plays, known = _searched(g.db.execute("PRAGMA database_list").fetchone()[2], g.source["imported_at"],
                              filters.season, filters.first_round, filters.last_round)
     if team not in known:
+        known[team] = tells.stored(g.db, filters.season, filters.first_round, filters.last_round, team)
+    if known[team] is None:
         looking = tells.Search(plays)
         known[team] = looking.tells(team), looking.tried, looking.last_early
     return plays, *known[team]
@@ -70,6 +86,7 @@ def add_to(app, read_filters, filter_context, read_choice):
 
     app.add_url_rule("/antistrat", "antistrat", page(antistrat_page))
     app.add_url_rule("/antistrat/tell", "tell", page(tell_page))
+    app.add_url_rule("/antistrat/sheet", "sheet", page(sheet_page))
     app.add_url_rule("/antistrat/quiz", "quiz", page(quiz_page))
     app.jinja_env.globals.update(antistrat_link=antistrat_link, choice_words=choice_words, has_looks=has_looks)
 
@@ -92,11 +109,37 @@ DOES = {"close": "run close to the ruck", "dummy": "run from dummy half", "left"
             "attack": "put up an attacking kick", "territory": "kick for territory", "kick": "kick"}
 
 
+def cue_words(tell):
+    """The cue and where it counts, as the start of a sentence."""
+    cue = CUES[tell.cue]
+    return f"{cue[0].upper()}{cue[1:]} {SITUATIONS[tell.situation][0]}"
+
+
+def caller(cue):
+    """Who on the defending side is best placed to call a cue."""
+    if cue.startswith("their") or plain(cue) in OUR_LINE:
+        return YOURS
+    if cue == "other dummy":
+        return MARKERS
+    if cue.startswith("near "):
+        return MIDDLES
+    if cue in WHOLE and not who_moves(cue):
+        return FULLBACK
+    seen_by = {CALLERS[key] for key in who_moves(cue)}
+    return EVERYONE if not seen_by else seen_by.pop() if len(seen_by) == 1 else FULLBACK
+
+
+def how_often(times):
+    """A number of times a game, in words."""
+    if times >= 1.5:
+        return f"about {times:.0f} times a game"
+    return "about once a game" if times >= 0.75 else f"about once every {max(1 / times, 2):.0f} games"
+
+
 def sentence(tell, name):
-    cue, where = CUES[tell.cue], SITUATIONS[tell.situation][0]
     then = (f"{name} {DOES[tell.choice]} more often than usual" if tell.question == "call"
             else f"a kick from {name} is a {choice_words(tell.choice)} more often than usual")
-    return f"{cue[0].upper()}{cue[1:]} {where}, {then}"
+    return f"{cue_words(tell)}, {then}"
 
 
 def card(filters, plays, tell, us, them, ours):
@@ -105,10 +148,14 @@ def card(filters, plays, tell, us, them, ours):
     others = tells.instead(plays, tell)
     live = tell.label in tells.LIVE
     likely, share = tells.most_likely(plays, tell)
+    times = tell.seen[1] / len({play.match_id for play in plays if play.team == tell.team})
     return {
         "tell": tell, "sentence": sentence(tell, team["name"]), "choice": choice_words(tell.choice),
-        "also": [CUES[cue] for cue in tell.also],
+        "also": [CUES[cue] for cue in tell.also[:MOST_ALSO]],
         "response": (OWN_FIX if ours else RESPONSES[tell.choice]) if live else None,
+        "cue": cue_words(tell), "caller": caller(tell.cue), "often": how_often(times) if live else None,
+        "extra": times * (tell.rate - tell.usual_rate),  # times a game the choice follows, beyond their usual rate
+        "does": DOES[tell.choice] if tell.question == "call" else f"kick, and it is a {choice_words(tell.choice)}",
         "wrong": others[0] if others else None,
         "likely": None if tells.is_choice(likely, tell.choice) else (choice_words(likely), share),
         "person": person(tell, plays) if live else None,
@@ -119,12 +166,14 @@ def card(filters, plays, tell, us, them, ours):
 
 def person(tell, plays):
     """Who the cue is about, when it is about one player, and whether they played the last game."""
-    key = tell.cue.split()[0]
-    if key not in MEN:
+    first, *others = tell.cue.split()
+    keys = others if first in ("carried", "sub") else who_moves(tell.cue)
+    if first == "sub" or len(keys) != 1:
         return None
+    key = keys[0]
     who = {row["match_id"]: row for row in g.db.execute(
         "SELECT match_id, player_id, name FROM player_match_stats JOIN players USING (player_id)"
-        " WHERE team_id = ? AND position = ?", [tell.team, MEN[key][0]])}
+        " WHERE team_id = ? AND jersey = ?", [tell.team, MEN[key][0]])}
     counts = {}
     for play in tells.seen(plays, tell):
         if play.match_id in who:
@@ -138,13 +187,31 @@ def person(tell, plays):
             "missing": last not in who or who[last]["player_id"] != player_id, "role": MEN[key][1]}
 
 
+def live_cards(cards):
+    """The tells to act on: proven ones first, then by how many plays a game they change."""
+    live = [item for item in cards if item["tell"].label in tells.LIVE]
+    return sorted(live, key=lambda item: (tells.LIVE.index(item["tell"].label), -item["extra"]))
+
+
+def sheet_page(filters, us, them, shared):
+    """One page to print: what to watch for, what to do, and what we give away."""
+    sides = []
+    for team in (them, us):
+        plays, known, *_ = search(filters, team)
+        sides.append(live_cards([card(filters, plays, tell, us, them, team == us) for tell in known]))
+    theirs, ours = sides
+    return render_template("sheet.html", us=g.teams[us], them=g.teams[them], theirs=theirs[:ON_SHEET], ours=ours[:OURS_ON_SHEET],
+                           left_out=len(theirs[ON_SHEET:]), usual=tells.usual_plays(plays_of(filters), them), zones=ZONES,
+                           calls=CALLS, rules=tells, **shared)
+
+
 def antistrat_page(filters, us, them, shared):
     found = {}
     for key, team, ours in (("theirs", them, False), ("ours", us, True)):
         plays, known, tried, last_early = search(filters, team)
         cards = [card(filters, plays, tell, us, them, ours) for tell in known]
         found[key] = {"team": g.teams[team], "tried": tried, "looks": sum(play.team == team for play in plays),
-                      "cards": [item for item in cards if item["tell"].label in tells.LIVE],
+                      "cards": live_cards(cards),
                       "stopped": [item for item in cards if item["tell"].label == "Stopped tell"],
                       "possible": [item for item in cards if item["tell"].label == "Possible tell"]}
     return render_template(
@@ -199,14 +266,11 @@ def scene(play, cue=None):
         "SELECT end_x, end_y FROM play_actions WHERE play_id = ? AND team_id = ? AND type IN ('pass', 'kick', 'run')"
         " AND end_y IS NOT NULL ORDER BY type = 'kick' DESC, (type = 'pass' AND kind <> 'Offload') DESC, number DESC LIMIT 1",
         [play.play_id, play.team]).fetchone()
-    key = cue.split()[0] if cue else None
-    marked = g.db.execute(
-        "SELECT jersey FROM player_match_stats WHERE match_id = ? AND team_id = ? AND position = ?",
-        [play.match_id, play.team, MEN[key][0]]).fetchone() if key in MEN else None
+    marked = [MEN[key][0] for key in who_moves(cue or "")]
     # A window on the field, so that a phone can show who is who.
     left = min(max(play.x - 34, -11), 51)
     return {**described(play), **spots, "x": play.x, "y": play.y, "left": left, "after": after, "team": g.teams[play.team],
-            "marked": marked and marked["jersey"]}
+            "marked": marked, "marked_them": [MEN[key][0] for key in (cue or "").split()[1:] if key in MEN] if cue and cue.startswith("their ") else []}
 
 
 def quiz_page(filters, us, them, shared):
@@ -220,7 +284,7 @@ def quiz_page(filters, us, them, shared):
     has_look = {row[0] for row in g.db.execute("SELECT play_id FROM formations WHERE attack IS NOT NULL")}
     pools = [[play for play in theirs if play.play_id in has_look and (play.play_id in showing) == wanted]
              for wanted in (True, False)]
-    half = min(QUIZ_LENGTH // 2, len(pools[0]))
+    half = min(max(QUIZ_LENGTH // 2, QUIZ_LENGTH - len(pools[1])), len(pools[0]))
     asked = rng.sample(pools[0], half) + rng.sample(pools[1], min(QUIZ_LENGTH - half, len(pools[1])))
     rng.shuffle(asked)
     answers = [part for part in request.args.get("answers", "").split(".") if part in CALLS][:len(asked)]

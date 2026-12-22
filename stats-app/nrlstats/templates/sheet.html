@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% from "_parts.html" import filter_bar with context %}
+{% from "_antistrat.html" import tabs, sides, usual_table with context %}
+{% block title %}Game sheet: {{ them.name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='antistrat.css') }}">{% endblock %}
+{% block content %}
+<h1>Game sheet: {{ us.name }} v {{ them.name }}</h1>
+<div class="screen">
+  {{ tabs(filters, us, them) }}
+  <p class="lead">One page for the team room. It holds only tells that are strong enough to act on.</p>
+  {% call filter_bar(filters, season_options, round_options) %}{{ sides(filters, us, them) }}{% endcall %}
+</div>
+<section class="sheet">
+  <h2>When {{ them.name }} have the ball</h2>
+  {% if theirs %}
+  <ol class="calls">{% for card in theirs %}
+    <li>
+      <h3>{{ card.cue }}</h3>
+      <dl>
+        <div><dt>Expect</dt><dd><strong>{{ card.choice|capitalize }}</strong>, {{ card.tell.rate|percent }} of the time. Without it, {{ card.tell.usual_rate|percent }}.{% if card.likely %} {{ card.likely[0]|capitalize }} is still more likely, at {{ card.likely[1]|percent }}.{% endif %}</dd></div>
+        <div><dt>Do</dt><dd>{{ card.response }}</dd></div>
+        <div><dt>Who calls it</dt><dd>{{ card.caller }}</dd></div>
+      </dl>
+      <p class="note">Comes up {{ card.often }}.{% if card.person and card.person.missing %} {{ card.person.name }} is usually the {{ card.person.role }} but did not play there last game.{% endif %}</p>
+    </li>
+  {% endfor %}</ol>
+  {% if left_out %}<p class="note">{{ left_out }} more on <a href="{{ antistrat_link('antistrat', filters, us.team_id, them.team_id) }}">the Tells page</a>. A team can only watch for a few things.</p>{% endif %}
+  {% else %}<p>No clear tells in these rounds. Defend their usual plays, below.</p>{% endif %}
+</section>
+<section class="sheet">
+  <h2>When we have the ball</h2>
+  {% if ours %}
+  <p>Expect {{ them.name }} to have seen these. Vary them, or use them as decoys.</p>
+  <ul>{% for card in ours %}<li><strong>{{ card.cue }}</strong>, we {{ card.does }} {{ card.tell.rate|percent }} of the time. Without it, {{ card.tell.usual_rate|percent }}.</li>{% endfor %}</ul>
+  {% else %}<p>We give away nothing clear in these rounds.</p>{% endif %}
+</section>
+<section class="sheet">
+  <h2>What {{ them.name }} usually do</h2>
+  {{ usual_table(usual, zones, calls, rules) }}
+</section>
+<p class="note">Rounds {{ filters.first_round }} to {{ filters.last_round }}. Left and right are from the side of the team with the ball. What to do and who calls it are first suggestions for coaches to correct.</p>
+<p class="screen"><button class="button" type="button" data-print hidden>Print this sheet</button></p>
+{% endblock %}

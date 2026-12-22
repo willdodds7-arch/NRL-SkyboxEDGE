@@ -2,13 +2,15 @@ import csv
 import re
 import shutil
 import sqlite3
+from contextlib import closing
 from dataclasses import replace
 
 import pytest
 
-from nrlstats import antistrat_pages, create_app, tells
+from nrlstats import antistrat_pages, create_app, looks, tells
 from nrlstats.importer import ImportFailed, import_folder
-from nrlstats.looks import call_of, pack, unpack, usual_dummy_half
+from nrlstats.looks import (CUES, _after, _either, _measures, _places, _position_cues, _usual, call_of, pack, unpack,
+                            usual_dummy_half)
 from nrlstats.sample_plays import SEASON, write_play_sample
 from test_pages import Links
 
@@ -67,13 +69,27 @@ def test_a_tell_that_stops_is_dated_and_ranked_below_live_ones(plays):
         assert order == sorted(order)
 
 
-def test_a_tell_is_named_by_the_narrowest_situation(plays):
-    """With the Raiders' shifts right after the cue left only on tackles 3 and 4."""
-    def only_middle(play):
-        elsewhere = play.team == "raiders" and play.tackle not in (3, 4) and "half more right" in play.cues
-        return replace(play, call="close") if elsewhere and play.call == "right" else play
-    live = [tell for tell in tells.Search([only_middle(play) for play in plays]).tells("raiders") if tell.label in tells.LIVE]
-    assert [tell.key for tell in live if tell.choice == "right"] == [("middle", "half more right", "right")]
+def test_a_tell_is_named_by_the_tackles_it_covers(plays):
+    """The Raiders' cue, made to matter on tackles 2 to 4 only."""
+    def some_tackles(play):
+        if play.team != "raiders" or "half more right" not in play.cues:
+            return play
+        return replace(play, call="right" if play.tackle in (2, 3, 4) else "close")
+    live = [tell for tell in tells.Search([some_tackles(play) for play in plays]).tells("raiders") if tell.label in tells.LIVE]
+    named = [tell for tell in live if tell.choice == "right"]
+    assert [(tell.cue, tells.SITUATIONS[tell.situation][0]) for tell in named] == [("half more right", "on tackles 2 to 4")]
+
+
+def test_a_tell_that_starts_late_is_dated(plays):
+    """The Raiders' cue, made to give nothing away in the first rounds."""
+    def not_yet(play):
+        early = play.team == "raiders" and play.round <= 5 and "half more right" in play.cues
+        return replace(play, call="close") if early and play.call == "right" else play
+    late = [not_yet(play) for play in plays]
+    long = late + [replace(play, play_id=f"{play.play_id}-b", match_id=f"{play.match_id}-b", round=play.round + 12)
+                   for play in plays]
+    tell = next(tell for tell in tells.Search(long).tells("raiders") if tell.cue == "half more right")
+    assert tell.label in tells.LIVE and tell.started in (5, 6, 7)  # it says "about"
 
 
 def test_a_cue_for_both_kinds_of_kick_is_one_tell(plays):
@@ -120,6 +136,73 @@ def test_a_replacement_hooker_is_the_usual_dummy_half_while_on():
     assert usual[20] != "prop"
 
 
+def test_the_usual_place_allows_for_the_ruck_and_ignores_a_common_habit():
+    # A man who follows the ruck half way across, and stands 8 m wider a third of the time.
+    pairs = [(y, 0.5 * y + (8 if y % 3 == 0 else 0)) for y in range(60)]
+    start, slope = _usual(pairs)
+    assert slope == pytest.approx(0.5, abs=0.02) and start == pytest.approx(0, abs=0.5)
+
+
+def test_a_replacement_fills_the_place_he_stands_in():
+    usual = {8: (7, -7), 9: (0, 0), 10: (7, 7)}
+    assert _places({9: [(0, 0)], 14: [(1, 1), (0, 0)], 15: [(7, 6)]}, usual) == {9: 9, 14: 9, 15: 10}
+
+
+def test_cues_from_the_last_play():
+    assert _after("left", 14, -9, 1, True, 3, 7) == {
+        "was left", "big gain", "went left", "broke", "offload", "many tacklers", "back tackled", "carried half", "big gain 8"}
+    assert _after(None, None, None, None, False, None, None) == set()
+
+
+def test_the_defence_is_a_cue_too():
+    attack = {jersey: (40, 5 * jersey) for jersey in range(1, 14)}
+    line = {jersey: (60, 5 * jersey) for jersey in range(3, 14)} | {1: (75, 34), 2: (62, 8)}
+    usual = {key: (value, 0) for key, value in _measures(50, 34, attack, line).items()}
+    assert not {cue for cue in _position_cues(_measures(50, 34, attack, line), 34, usual) if "than usual" in CUES[cue]}
+    moved = line | {1: (75, 50), 11: (75, 55)}
+    cues = _position_cues(_measures(50, 34, attack, moved), 34, usual)
+    assert {"their full right", "short right", "gap right"} <= cues
+
+
+def test_cues_that_ignore_the_side():
+    assert _either({"half more left"}) == {"half more left", "half moved"}
+    assert _either({"slow"}) == {"slow"}
+
+
+def test_players_who_move_together_are_seen_as_a_group():
+    attack = {jersey: (40, 5 * jersey) for jersey in range(1, 14)}
+    usual = {key: (value, 0) for key, value in _measures(50, 34, attack, {}).items()}
+    moved = attack | {jersey: (44, 5 * jersey) for jersey in (8, 10, 13)}
+    cues = _position_cues(_measures(50, 34, moved, {}), 34, usual)
+    assert "middles flat" in cues and "centres flat" not in cues
+
+
+def test_a_tell_that_works_on_either_side_is_told_once(plays):
+    def either(play):
+        if play.team != "tigers" or play.play_id[-1] not in "0123":
+            return play
+        side = "half more left" if play.play_id[-1] in "01" else "half more right"
+        call = "dummy" if play.play_id[-2] in "01234" else play.call
+        return replace(play, cues=play.cues | {side, "half moved"}, call=call)
+    live = [tell for tell in tells.Search([either(play) for play in plays]).tells("tigers") if tell.label in tells.LIVE]
+    assert [(tell.cue, tell.choice) for tell in live] == [("half moved", "dummy")]
+
+
+def test_tells_stored_at_import_are_the_ones_a_search_finds(data, plays):
+    with closing(sqlite3.connect(data / "nrl.db")) as db:
+        for team in ("raiders", "tigers"):
+            search = tells.Search(plays)
+            assert tells.stored(db, SEASON, 1, 12, team) == (search.tells(team), search.tried, search.last_early)
+        assert tells.stored(db, SEASON, 2, 12, "raiders") is None
+
+
+def test_every_cue_and_choice_can_be_put_into_words(plays):
+    assert {cue for play in plays for cue in play.cues} <= set(CUES)
+    for choice in tells.QUESTIONS["call"]:
+        assert choice in antistrat_pages.DOES and choice in antistrat_pages.RESPONSES
+    assert {*tells.KICK_KINDS, *tells.QUESTIONS["side"]} <= set(antistrat_pages.RESPONSES)
+
+
 def test_every_antistrat_page_and_link_works(site):
     waiting, seen = ["/antistrat?us=dragons&them=raiders", "/antistrat/quiz?us=dragons&them=raiders"], set()
     while waiting and len(seen) < 60:
@@ -135,10 +218,11 @@ def test_every_antistrat_page_and_link_works(site):
 
 
 def test_possible_tells_give_no_advice(site):
-    page = site.get("/antistrat?us=dragons&them=raiders").text
+    page = site.get("/antistrat?us=dragons&them=raiders&from=1&to=8").text  # too few games for more than a possible tell
     folded = "".join(re.findall(r'<details class="early">.*?</details>', page, re.S))
     assert "Possible tell" in folded and "What to try" not in folded and "What to change" not in folded
-    assert "What to try" in page and "What to change" in page
+    everything = site.get("/antistrat?us=dragons&them=raiders").text
+    assert "What to try" in everything and "What to change" in everything
     assert "Possible tell" not in re.sub(r'<details class="early">.*?</details>', "", page, flags=re.S).split("What we give away")[0]
 
 
@@ -219,3 +303,28 @@ def test_bad_formations_are_refused(data, tmp_path, column, value):
         writer.writerows(lines)
     with pytest.raises(ImportFailed, match="formations.csv"):
         import_folder(folder, tmp_path / "nrl.db")
+
+
+def test_the_game_sheet_holds_only_tells_to_act_on(site):
+    page = site.get("/antistrat/sheet?us=dragons&them=raiders").text
+    assert "When the halfback stands" in page and "Who calls it" in page and "times a game" in page
+    assert "Possible tell" not in page and "Vary them, or use them as decoys" in page
+    assert "No clear tells in these rounds" in site.get("/antistrat/sheet?us=dragons&them=tigers").text
+
+
+@pytest.mark.parametrize("cue, who", [
+    ("half more right 2", "Your halves"), ("lcentre deep", "Your edge defenders"), ("other dummy", "Your markers"),
+    ("right edge deep", "Your fullback"), ("full half left", "Your fullback"), ("their lrow five gap", "Your captain"),
+    ("gap left", "Your captain"), ("slow 3.6", "Everyone"), ("sub 180", "Everyone"), ("carried hooker", "Everyone")])
+def test_who_calls_a_cue(cue, who):
+    assert antistrat_pages.caller(cue).startswith(who)
+
+
+def test_how_often_in_words():
+    assert [antistrat_pages.how_often(times) for times in (8.2, 1, 0.3)] == [
+        "about 8 times a game", "about once a game", "about once every 3 games"]
+
+
+def test_every_cue_has_someone_to_call_it():
+    assert all(antistrat_pages.caller(cue) for cue in looks.CUES)
+    assert looks.plain("half more right 2") == "half more right" and looks.plain("carried prop8") == "carried prop8"
