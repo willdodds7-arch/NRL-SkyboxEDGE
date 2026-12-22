@@ -14,11 +14,12 @@
 {% set key = change.topic.key %}
 <li class="card insight">
   <div>
-    <h3>{% if change.is_trend %}<span class="place {{ 'good' if change.good else 'poor' }}">{{ change.label }}</span>{% else %}Early sign.{% endif %} {{ club.name }}{% if change.topic.against %}' opponents{% endif %}: {{ change.topic.words }} {{ 'up' if change.after > change.before else 'down' }}</h3>
+    <h3>{% if change.is_trend %}<span class="place {{ 'good' if change.good else 'poor' }}">{{ change.label }}</span>{% else %}Early sign.{% endif %} {{ club.name }}{% if change.topic.against %}' opponents{% endif %}: {{ change.topic.words }} {% if second_group == 'wins' %}{{ 'higher' if change.after > change.before else 'lower' }} in wins{% else %}{{ 'up' if change.after > change.before else 'down' }}{% endif %}</h3>
     <p>{{ show(key, change.after, 'game') }} a game in {{ change.after_games }} {{ second_group }}, against {{ show(key, change.before, 'game') }} in {{ change.before_games }} {{ first_group }}{% if change.topic.stat.scale != 100 and change.percent is not none %} ({{ '%+d'|format(change.percent) }}%){% endif %}.{% if change.others %} Other teams: {{ show(key, change.others[1], 'game') }} in wins and {{ show(key, change.others[0], 'game') }} in losses.{% endif %}</p>
     {% if change.is_trend %}
-    <p class="note">{{ 'Good' if change.good else 'Bad' }} for {{ club.name }}. Likely size of the difference, allowing for opponents: {{ '%+.1f'|format(change.likely[0]) }} to {{ '%+.1f'|format(change.likely[1]) }}{% if change.topic.stat.scale == 100 %} percentage points{% endif %} a game.</p>
-    <p><strong>To play them:</strong> {{ change.advice }}</p>
+    <p class="note">{% if second_group != 'wins' %}{{ 'Good' if change.good else 'Bad' }} for {{ club.name }}. {% endif %}Likely size of the difference, allowing for opponents: {{ '%+.1f'|format(change.likely[0]) }} to {{ '%+.1f'|format(change.likely[1]) }}{% if change.topic.stat.scale == 100 %} percentage points{% endif %} a game.</p>
+    {# The advice is about changes over time, and would read as a reason for winning. #}
+    {% if second_group != 'wins' %}<p><strong>To play them:</strong> {{ change.advice }}</p>{% endif %}
     {% else %}<p class="note">Unproven. It could easily be luck, so do not plan around it.</p>{% endif %}
   </div>
   {{ columns(change) }}
@@ -45,16 +46,16 @@
   <p class="empty">{% if compared %}No trends: nothing has changed by clearly more than luck would.{% else %}Too few games to find a trend. It takes {{ 2 * rules.CHANGE_GAMES }} in the chosen rounds.{% endif %}</p>
   {% endif %}
   {{ listed(changes, 'earlier games', 'recent games') }}
-  <p class="note">{% if compared %}{{ compared }} comparisons were made, so expect about {{ '%.1f'|format(by_chance) if by_chance >= 0.1 else '%.2f'|format(by_chance) }} to pass as trends by luck alone. {% endif %}{% if not filters.team %}Choose a team to see its early signs and what sets its wins apart. {% endif %}Dark columns are the games since the change began and pale ones the games before it. Opponents' strength is allowed for.</p>
+  <p class="note">{% if compared %}{{ compared }} comparisons were made, so expect about {{ '%.1f'|format(by_chance) if by_chance >= 0.1 else '%.2f'|format(by_chance) }} to pass as trends by luck alone. {% endif %}{% if not filters.team %}Choose a team to see its early signs and what happened in its wins. {% endif %}Dark columns are the games since the change began and pale ones the games before it. Opponents' strength is allowed for.</p>
 </section>
 {% if filters.team %}
 <section>
-  <h2>What sets their wins apart</h2>
+  <h2>What happened in their wins</h2>
   {% if not winning|selectattr('is_trend')|list %}
   <p class="empty">No trends: nothing clearly sets their wins and losses apart from other teams'. It takes at least {{ rules.MIN_GAMES }} wins and {{ rules.MIN_GAMES }} losses.</p>
   {% endif %}
   {{ listed(winning, 'losses', 'wins') }}
-  <p class="note">Most teams gain more metres and make fewer errors when they win, so this only lists where the gap between their wins and losses is unlike other teams'. {% if winning %}Dark columns are wins and pale ones losses. {% endif %}It shows what goes with winning, not what causes it: a team that is ahead also plays differently.</p>
+  <p class="note">Most teams gain more metres and make fewer errors when they win, so this only lists where the gap between their wins and losses is unlike other teams'. {% if winning %}Dark columns are wins and pale ones losses. {% endif %}This is what happened in wins, not why they won: a team that is ahead also plays differently.</p>
 </section>
 {% endif %}
 <section>
