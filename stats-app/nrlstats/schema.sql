@@ -183,3 +183,10 @@ CREATE TABLE spells (
     PRIMARY KEY (match_id, player_id, seconds_on),
     CHECK (seconds_off >= seconds_on)
 );
+
+-- What stands out on the main play explorer pages, worked out ahead by saved.py.
+CREATE TABLE saved_findings (
+    page TEXT PRIMARY KEY,
+    compared INTEGER NOT NULL, -- how many comparisons were made
+    found TEXT NOT NULL -- JSON
+);

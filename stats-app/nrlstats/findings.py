@@ -842,25 +842,30 @@ class Search:
         """(kind, situation, tables like _add_shifts needs) for how often something happens."""
         if not (self.chance and self.chance.during):
             return
-        for situation in filter(self.dimensions.__contains__, CHANCE_WHEN):
-            column = place_sql(DIMENSIONS[situation].sql, False)
-            times, chances = defaultdict(dict), defaultdict(dict)
-            for target, condition in ((times, f"a.type = '{self.filters.type}'"), (chances, self.chance.during)):
-                for team, match_id, value, kind, n in self.db.execute(
-                        f"SELECT a.team_id, p.match_id, {column}, a.kind, COUNT(*) {FROM}"
-                        f" WHERE {condition} AND {column} IS NOT NULL GROUP BY 1, 2, 3, 4"):
-                    if match_id not in self.sides:
-                        continue
-                    if target is chances and self.chance.faced:
-                        home, away = self.sides[match_id]
-                        team, value = (away if team == home else home), OTHER_SIDE.get(value, value)
-                    row = target[team, match_id].setdefault(value, defaultdict(int))
-                    row[kind] += n
-            kinds = self.filters.action.kinds if self.chance.kinds is None else self.chance.kinds
+        situations = [name for name in CHANCE_WHEN if name in self.dimensions]
+        columns = ", ".join(place_sql(DIMENSIONS[name].sql, False) for name in situations)
+        # Reading each situation on its own would go through the whole season many times.
+        done, faced = ([row for row in self.db.execute(
+            f"SELECT a.team_id, p.match_id, a.kind, {columns} {FROM} WHERE {condition}") if row[1] in self.sides]
+            for condition in (f"a.type = '{self.filters.type}'", self.chance.during))
+        kinds = self.filters.action.kinds if self.chance.kinds is None else self.chance.kinds
+        for column, situation in enumerate(situations, 3):
+            times = Counter((row[0], row[1], row[column], row[2]) for row in done)
+            chances = defaultdict(dict)
+            for (team, match_id, value), n in Counter((row[0], row[1], row[column]) for row in faced).items():
+                if value is None:
+                    continue
+                if self.chance.faced:
+                    home, away = self.sides[match_id]
+                    team, value = (away if team == home else home), OTHER_SIDE.get(value, value)
+                chances[team, match_id][value] = n
+            every = defaultdict(int)
+            for (team, match_id, value, _), n in times.items():
+                every[team, match_id, value] += n
             for kind in ([None] if self.chance.overall else []) + list(kinds):
-                yield kind, situation, {key: {value: (
-                    sum(done.values()) if kind is None else done.get(kind, 0), sum(faced.values()))
-                    for value, faced in rows.items() for done in [times[key].get(value, {})]} for key, rows in chances.items()}
+                yield kind, situation, {(team, match_id): {value: (
+                    every.get((team, match_id, value), 0) if kind is None else times.get((team, match_id, value, kind), 0), n)
+                    for value, n in rows.items()} for (team, match_id), rows in chances.items()}
 
     def _against_the_rest(self, groups, value):
         rest = {}

@@ -24,6 +24,10 @@ To try the play explorer, run `python manage.py sample-plays` in place of `sampl
 loads made-up plays for four clubs. Their names are real, as placeholders, but every
 player, play and result is invented.
 
+With a full season of plays, run `python manage.py save-findings` after each import. It takes
+a few minutes, and then the main play explorer pages open quickly. Pages with other filters
+still work out what stands out when you open them. Run it again after changing the trend rules.
+
 On a Mac, port 5000 may be taken by AirPlay. Use `python manage.py run --port 5050`.
 
 To share it without a server, save it as a folder of files. The app then runs inside the
@@ -75,6 +79,7 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/findings.py` | Finds what stands out in any set of plays, with the rules at the top |
 | `nrlstats/games.py` | The same for whole sets and games: how sets start and end, tempo, the bench and movement |
 | `nrlstats/tracks.py` | Turns player positions into line speed, line depth and other measures of each play |
+| `nrlstats/saved.py` | Saves the findings of the main pages, so they open quickly |
 | `nrlstats/behind.py` | Shows what is behind a trend: game by game, where on the field and which plays |
 | `nrlstats/advice.py` | Ideas for a coach that go with each trend |
 | `nrlstats/wording.py` | Puts plays and findings into sentences |
