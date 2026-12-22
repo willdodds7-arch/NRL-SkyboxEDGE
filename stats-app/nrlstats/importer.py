@@ -21,6 +21,7 @@ from pathlib import Path
 from .actions import ACTIONS, CONTACT, REASONS, RESULTS, SET_STARTS
 from .looks import add_looks, from_tracks
 from .stats import POSITIONS, RAW_STATS
+from .tells import add_tells
 from .value import add_values
 
 SCHEMA = Path(__file__).with_name("schema.sql")
@@ -411,6 +412,7 @@ def import_folder(folder, db_path, add=False):
             _add_context(db)
             add_values(db)
             add_looks(db)
+            add_tells(db)
         os.replace(temporary, db_path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)

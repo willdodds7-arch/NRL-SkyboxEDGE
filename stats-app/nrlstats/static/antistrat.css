@@ -22,7 +22,7 @@
 .scene .them rect { fill: var(--defence); }
 .scene .us text, .scene .them text { font-size: 1.8px; font-weight: 700; fill: #fff; }
 @media (prefers-color-scheme: dark) { .scene .us text, .scene .them text { fill: #0b100d; } }
-.scene .us .watch { fill: none; stroke: var(--loss); stroke-width: .6; }
+.scene .watch, .scene .us .watch { fill: none; stroke: var(--loss); stroke-width: .6; }
 .scene .ball { fill: #f0b400; stroke: #3d2e00; stroke-width: .2; }
 .scene .went { stroke: var(--ink); stroke-width: .5; stroke-dasharray: 1.4 .9; }
 .scene marker path { fill: var(--ink); }
@@ -50,3 +50,31 @@
 .answers a:hover { border-color: var(--link); }
 .answers .yes { border: 2px solid var(--link); font-weight: 650; }
 .answers .no { border-color: var(--loss); }
+
+.calls { margin: 0; padding: 0; list-style: none; display: grid; gap: .75rem; counter-reset: call; }
+.calls li { padding: 1rem; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; counter-increment: call; break-inside: avoid; }
+.calls h3 { margin: 0 0 .5rem; font-size: 1.1rem; }
+.calls h3::before { content: counter(call) ". "; }
+.calls dl { margin: 0; display: grid; gap: .4rem; }
+.calls dl div { display: grid; grid-template-columns: 7rem 1fr; gap: .75rem; }
+.calls dt { color: var(--soft); }
+.calls dd { margin: 0; }
+.calls .note { margin: .6rem 0 0; }
+.sheet ul { padding-left: 1.2rem; }
+.sheet ul li { margin-block: .4rem; }
+@media print {
+  .top, .skip, .screen, footer { display: none; }
+  body { font-size: 10pt; background: #fff; }
+  h1 { font-size: 16pt; margin: 0 0 .5rem; }
+  .sheet { margin: .75rem 0 0; }
+  .calls { gap: .4rem; }
+  .calls li { padding: .4rem .75rem; }
+  .calls h3 { font-size: 11pt; margin: 0 0 .25rem; }
+  .calls dl { gap: .15rem; }
+  .calls .note { margin: .2rem 0 0; }
+  .sheet h2 { font-size: 12pt; margin: 0 0 .3rem; }
+  .sheet p { margin-block: .3rem; }
+  .sheet .scroll { overflow: visible; break-inside: avoid; }
+  .usual { width: 100%; font-size: 8pt; }
+  .usual th, .usual td { padding: .15rem .4rem; white-space: normal; }
+}

@@ -1,21 +1,22 @@
 {% extends "base.html" %}
 {% from "_parts.html" import chip, filter_bar with context %}
-{% from "_antistrat.html" import tabs, sides, tell_card with context %}
+{% from "_antistrat.html" import tabs, sides, tell_card, usual_table with context %}
 {% block title %}Anti-strat: {{ them.name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='antistrat.css') }}">{% endblock %}
 {% macro group(side, ours) %}
 {% if side.cards %}<ol class="insights">{% for card in side.cards %}{{ tell_card(card, ours) }}{% endfor %}</ol>
-{% else %}<p class="empty">No clear tells for {{ side.team.name }} in these rounds, from {{ '{:,}'.format(side.looks) }} plays. {% if side.looks < 1000 %}There are not many plays to go on.{% elif ours %}That is good: a defence would find you hard to read.{% else %}Defend them on their usual plays, below.{% endif %}</p>{% endif %}
+{% else %}<p class="empty">No clear tells for {{ side.team.name }} in these rounds, from {{ '{:,}'.format(side.looks) }} plays. {% if side.looks < 1000 %}A tell needs at least {{ rules.TELL_GAMES }} games.{% elif ours %}That is good: a defence would find you hard to read.{% else %}Defend them on their usual plays, below.{% endif %}</p>{% endif %}
 {% if side.stopped %}<h3 class="gap">Tells that have stopped</h3><ol class="insights">{% for card in side.stopped %}{{ tell_card(card, ours) }}{% endfor %}</ol>{% endif %}
 {% if side.possible %}<details class="early"><summary>{{ side.possible|length }} possible {{ 'tell' if side.possible|length == 1 else 'tells' }}, not strong enough to act on</summary><ol class="insights">{% for card in side.possible %}{{ tell_card(card, ours) }}{% endfor %}</ol></details>{% endif %}
 {% endmacro %}
 {% block content %}
 <h1>How to read {{ them.name }}</h1>
 {{ tabs(filters, us, them) }}
-<p class="lead">A tell is something your defence can see before the ball moves that gives away what comes next.</p>
+<p class="lead">A tell is something your defence can see before the ball moves that gives away what comes next. Left and right are from the attacking team's side.</p>
 {% call filter_bar(filters, season_options, round_options) %}{{ sides(filters, us, them) }}{% endcall %}
 <section>
   <h2>{{ chip(them) }} Their tells</h2>
+  {% if found.theirs.cards|length > 1 %}<p class="note">Proven tells come first, then those that change the most plays a game.</p>{% endif %}
   {{ group(found.theirs, false) }}
 </section>
 <section>
@@ -24,16 +25,13 @@
 </section>
 <section>
   <h2>What {{ them.name }} usually do</h2>
-  <div class="scroll"><table class="usual">
-    <thead><tr><th>Tackle</th>{% for zone in zones %}<th>{{ zone }} m</th>{% endfor %}</tr></thead>
-    <tbody>{% for tackle in range(1, 7) %}<tr><th scope="row">{{ tackle }}</th>{% for zone in range(4) %}{% set cell = usual.get((tackle, zone)) %}<td>{% if cell and cell[2] >= rules.MIN_PLAYS %}<strong>{{ calls[cell[0]]|capitalize }}</strong> {{ cell[1]|percent }}<small>{% if cell[3] is not none %}others {{ cell[3]|percent }}{% endif %}</small>{% else %}–{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
-  </table></div>
+  {{ usual_table(usual, zones, calls, rules) }}
   <p class="note">The most common play from dummy half in each place, for when there is no tell to go on. Zones run from their own line. A dash means fewer than {{ rules.MIN_PLAYS }} plays.</p>
 </section>
 <details class="rules note">
   <summary>How tells are found</summary>
   <p>For {{ them.name }} this page made {{ '{:,}'.format(found.theirs.tried) }} comparisons of a cue with what followed. Each one compares plays with and without the cue on the same tackle, in the same part of the field. A few plays have nothing to compare with, so the percentages leave them out.</p>
-  <p>A <strong>tell</strong> must shift this team's choice more than other teams', by more than luck would in 1 of 2,000 comparisons. A <strong>proven tell</strong> was found in the rounds up to {{ last_early }} and then held up in the rounds after. A <strong>stopped tell</strong> was a tell, but the cue has since been rare or told little. In tests with teams that were all alike, about {{ false_tells }}.</p>
+  <p>A <strong>tell</strong> must shift this team's choice more than other teams', by more than luck would in 1 of 100,000 comparisons, over at least {{ rules.TELL_GAMES }} games. A <strong>proven tell</strong> was found in the rounds up to {{ last_early }} and then held up in the rounds after. A <strong>stopped tell</strong> was a tell, but the cue has since been rare or told little. In tests with teams that were all alike, {{ false_tells }}. Possible tells are often luck: expect one or two for each team.</p>
   <p>Cues use only what could be seen half a second before the ball left dummy half.{% if not placed %} This data has no player positions, so cues about where players stand are missing.{% endif %}</p>
 </details>
 {% endblock %}
