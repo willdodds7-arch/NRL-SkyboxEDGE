@@ -1,0 +1,16 @@
+{# The path of the ball in one play, with a wide unseen line so that it is easy to point at. #}
+{% macro paths(line, look) %}
+<polyline class="hit" points="{{ line.points }}"/><polyline class="path {{ look }}" points="{{ line.points }}" marker-end="url(#end-{{ look }})"/>
+{% endmacro %}
+
+{# Part of the field, in metres. With `ruck` there is no field, only 10 metre lines either side of the ruck at 0,0. #}
+{% macro canvas(label, window, ruck=false) %}
+<svg class="field fitted" viewBox="{{ '%.1f %.1f %.1f %.1f'|format(window.left, window.top, window.width, window.height) }}" style="--scale:{{ '%.2f'|format(window.width / 122) }}" role="img" aria-label="{{ label }}">
+  <defs>{% for name in ('plain', 'marked') %}<marker id="end-{{ name }}" class="{{ name }}" viewBox="0 0 4 4" refX="3.4" refY="2" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 4 2 0 4z"/></marker>{% endfor %}</defs>
+  {% if ruck %}<rect class="grass" x="-120" y="-80" width="240" height="160"/>
+  <g class="lines">{% for x in range(-120, 121, 10) %}<line x1="{{ x }}" x2="{{ x }}" y1="-80" y2="80"{% if x == 0 %} class="strong"{% endif %}/>{% endfor %}</g>
+  {% else %}<rect class="ingoal" x="-10" y="0" width="120" height="68"/><rect class="grass" x="0" y="0" width="100" height="68"/>
+  <g class="lines">{% for x in range(0, 101, 10) %}<line x1="{{ x }}" x2="{{ x }}" y1="0" y2="68"{% if x in (0, 50, 100) %} class="strong"{% endif %}/>{% if window.left + 2 < x < window.left + window.width - 2 and 0 < x < 100 %}<text x="{{ x }}" y="{{ [window.top + window.height, 68]|min - 1 }}">{{ x if x <= 50 else 100 - x }}</text>{% endif %}{% endfor %}</g>{% endif %}
+  {{ caller() }}
+</svg>
+{% endmacro %}

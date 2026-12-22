@@ -1,5 +1,5 @@
-// The site works without this file. It adds two conveniences:
-// filters that apply as soon as they change, and values shown over the charts.
+// The site works without this file. It adds three conveniences: filters that apply as
+// soon as they change, arrow keys for next and previous, and values shown over the charts.
 // Events are handled on the document, so content added later works too.
 
 document.documentElement.classList.add("js");
@@ -11,6 +11,12 @@ document.addEventListener("change", (event) => {
 // Leave out filters that are not set, to keep addresses short enough to share.
 document.addEventListener("formdata", ({ formData }) => {
   for (const [name, value] of [...formData]) if (!value) formData.delete(name);
+});
+
+// A link with data-key can also be followed by pressing that key.
+document.addEventListener("keydown", (event) => {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.target.closest?.("input, select, textarea, .scroll")) return;
+  document.querySelector(`a[data-key="${event.key}"]`)?.click();
 });
 
 const tip = document.createElement("div");

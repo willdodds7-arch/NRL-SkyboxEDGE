@@ -344,3 +344,7 @@ def match_players(db, match_id):
         """,
         [match_id],
     ).fetchall()
+
+
+def match_of_play(db, play_id):
+    return db.execute("SELECT match_id FROM plays WHERE play_id = ?", [play_id]).fetchone()

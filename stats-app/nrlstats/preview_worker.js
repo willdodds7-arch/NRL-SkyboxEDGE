@@ -72,15 +72,16 @@ function zip(files) {
 async function start() {
   const sizes = await (await plainFetch(`${base}sizes.json`)).json();
   total = Object.values(sizes).reduce((sum, size) => sum + size, 0);
-  const rest = Promise.all([json("app.json"), json("data.json")]);
+  const rest = Promise.all([json("app.json"), json("data.json"), json("motion.json")]);
   const library = URL.createObjectURL(zip(JSON.parse(await json("library.json"))));
   const python = await loadPyodide({ indexURL: base, stdLibURL: library });
   URL.revokeObjectURL(library);
-  const [app, data] = await rest;
+  const [app, data, motion] = await rest;
   python.globals.set("app_json", app);
   python.globals.set("data_json", data);
+  python.globals.set("motion_json", motion);
   python.runPython(`
-import json, sqlite3, sys
+import base64, json, sqlite3, sys
 from pathlib import Path
 
 for name, source in json.loads(app_json).items():
@@ -97,12 +98,20 @@ db.executescript(Path("/app/nrlstats/schema.sql").read_text(encoding="utf-8"))
 unpack(db, json.loads(data_json))
 db.commit()
 db.close()
-del app_json, data_json
+if movement := json.loads(motion_json):
+    Path("/app/nrl-motion.db").write_bytes(base64.b64decode(movement))
+del app_json, data_json, motion_json
 
-client = create_app("/app/nrl.db").test_client()
+site = create_app("/app/nrl.db")
+site.config["PLAYBOOK_FORGETS"] = True
+client = site.test_client()
 
-def visit(address):
-    return client.get(address, follow_redirects=True).text
+def visit(address, form=None):
+    if form is None:
+        return json.dumps({"html": client.get(address, follow_redirects=True).text})
+    kind = "application/x-www-form-urlencoded"
+    page = client.post(address, data=form, content_type=kind, follow_redirects=True)
+    return json.dumps({"html": page.text, "moved": page.request.full_path.rstrip("?")})
 `);
   return python.globals.get("visit");
 }
@@ -110,9 +119,9 @@ def visit(address):
 const visit = start();
 visit.then(() => postMessage({ ready: true }), (error) => postMessage({ failed: String(error) }));
 
-self.onmessage = async ({ data: { turn, address } }) => {
+self.onmessage = async ({ data: { turn, address, form } }) => {
   try {
-    postMessage({ turn, html: (await visit)(address) });
+    postMessage({ turn, ...JSON.parse((await visit)(address, form)) });
   } catch (error) {
     postMessage({ turn, failed: String(error) });
   }

@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% from "_playbook.html" import forgets with context %}
+{% block title %}Playbook{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='search.css') }}">{% endblock %}
+{% block content %}
+<h1>Playbook</h1>
+<p class="lead">Plays your club has saved to study, train against or copy.</p>
+{{ forgets() }}
+{% if not total %}
+<p class="empty">Nothing saved yet. <a href="{{ url_for('search') }}">Search for a play</a>, then choose “Save to playbook”.</p>
+{% else %}
+<nav class="types" aria-label="Folders">
+  <a href="{{ url_for('playbook') }}"{% if not chosen %} aria-current="page"{% endif %}>All <span>{{ total }}</span></a>
+  {% for folder, items in folders.items() %}<a href="{{ url_for('playbook', folder=folder) }}"{% if folder == chosen %} aria-current="page"{% endif %}>{{ folder }} <span>{{ items|length }}</span></a>{% endfor %}
+</nav>
+{% for folder, items in folders.items() if not chosen or folder == chosen %}
+<section>
+  <h2>{{ folder }}</h2>
+  <ul class="results saved">{% for item in items %}<li>
+    <a href="{{ url_for('saved_play', number=item.id) }}"><strong>{{ item.title }}</strong><span>{{ item.copy.team }} v {{ item.copy.opponent }}, round {{ item.copy.round }}, {{ item.copy.season }}</span>{% if item.notes %}<span>{{ item.notes|truncate(120) }}</span>{% endif %}</a>
+  </li>{% endfor %}</ul>
+</section>
+{% endfor %}
+{% endif %}
+{% endblock %}

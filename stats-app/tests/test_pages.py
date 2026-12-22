@@ -32,7 +32,7 @@ def test_every_kind_of_page_and_its_links_work(client):
         assert response.status_code == 200, address
         assert "Sample data." in response.text, address
         waiting.extend(sorted(Links(response.text).found))
-    assert set(kinds) == {"/", "/leaderboards", "/players", "/players/*", "/teams", "/teams/*", "/matches/*", "/matchup", "/insights", "/plays", "/analysis", "/antistrat"}
+    assert set(kinds) == {"/", "/leaderboards", "/players", "/players/*", "/teams", "/teams/*", "/matches/*", "/matchup", "/insights", "/plays", "/analysis", "/antistrat", "/search", "/playbook"}
 
 
 @pytest.mark.parametrize("stat", STATS)
