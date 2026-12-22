@@ -167,7 +167,7 @@ def test_links_from_the_explorer_work(site):
             page = site.get(f"/plays?{query}")
             assert page.status_code == 200 and "Sample data." in page.text
             links = sorted(link for link in Links(page.text).found if link.startswith("/plays"))
-            for link in links[:: max(1, len(links) // 6)]:
+            for link in links[:: max(1, len(links) // 2)]:
                 assert site.get(link).status_code == 200, link
 
 

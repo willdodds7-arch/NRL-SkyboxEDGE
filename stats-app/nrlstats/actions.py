@@ -65,7 +65,7 @@ ACTIONS = {action.key: action for action in [
            "a.kind IN ('Ruck infringement', 'Holding down')", "were in the ruck", "In the ruck", False,
            "Player penalised"),
     # Kept apart from kicks, so they do not blur how well a team kicks in general play.
-    Action("restart", "Restarts", "restart", ["Kick-off", "Drop-out"], KICK_OUTCOMES, WON,
+    Action("restart", "Restarts", "restart", ["Kick-off", "Drop-out", "Touch finder"], KICK_OUTCOMES, WON,
            "won back", "Won back", True, "Kicker", "Caught by", "end", ("length",)),
     Action("goal", "Shots at goal", "shot at goal", ["Conversion", "Penalty goal", "Field goal"], ["Goal", "Missed"],
            "a.outcome = 'Goal'", "successful", "Successful", True, "Kicker", slices=("length",)),
@@ -104,7 +104,7 @@ DIMENSIONS = {
     "outcome": Dimension("Outcome", "a.outcome"),
     "side": Dimension("Side", _bands("{Y}", (68 / 3, 136 / 3), SIDES), SIDES),
     "area": Dimension("Area", _bands("{X}", (20, 40, 60, 80, 100), AREAS), AREAS),
-    "tackle": Dimension("Tackle", "CAST(p.tackle AS TEXT)", list("123456")),
+    "tackle": Dimension("Tackle", "CAST(p.tackle AS TEXT)", list("0123456")),
     "start": Dimension("Set started from", "p.set_start", SET_STARTS),
     "ended": Dimension("Play ended in", "p.result", RESULTS),
     "period": Dimension("Time in match", _bands("p.clock", (1200, 2400, 3600), PERIODS), PERIODS, tendency=False),
