@@ -7,6 +7,8 @@ const encode = (address) => [...new TextEncoder().encode(address)]
     : `-${byte.toString(16).padStart(2, "0")}`)).join("");
 const decode = (name) => decodeURIComponent(name.replace(/-([0-9a-f]{2})/g, "%$1"));
 
+const STATIC = /^(\/real)?\/static\//; // these files sit beside this one
+
 const main = document.getElementById("main");
 const status = document.createElement("p");
 status.className = "note";
@@ -50,6 +52,15 @@ let shown = address();
 const worker = new Worker("preview_worker.js", { type: "module" });
 worker.onerror = () => fail();
 worker.onmessage = ({ data }) => {
+  if (saves.has(data.turn)) {
+    const { done, failed } = saves.get(data.turn);
+    saves.delete(data.turn);
+    forgetReal();
+    if (data.failed || data.refused) failed(new Error(data.refused || "the app could not read it"));
+    else store(data.tagged).then(done, failed);
+    return;
+  }
+  if (data.tagged) store(data.tagged).catch(() => { tell("This change could not be kept, so it will be lost when you leave. Reload the page and try again."); });
   if (data.progress !== undefined && !ready) {
     tell(data.progress < 1 ? "Loading the app. The first visit takes longest." : "Starting the app.", data.progress);
   } else if (data.ready) {
@@ -68,6 +79,58 @@ worker.onmessage = ({ data }) => {
     }
   }
 };
+
+// Tagged matches are kept in the page's own database, one document for each, because the app
+// inside the browser forgets everything. Nothing is written until what is already there has been read.
+let shelf = null;
+let saveCount = 0;
+const saves = new Map(); // saves from the tagging page that wait for the worker
+const owed = new Map(); // changes that the database does not have yet: a match, or null once it is deleted
+let writing = Promise.resolve(); // writes go one after another
+
+(async () => {
+  let docs = [], waiting = true;
+  const read = async () => {
+    const kept = (await window.claude?.use("db"))?.collection("tagged");
+    while (kept && waiting) {
+      const found = await kept.get();
+      docs = found.docs.map((each) => each.data());
+      if (!found.metadata?.fromCache) return kept;
+      // Only a copy from an earlier visit, which can be out of date. Show it, but never write over the real one.
+      await new Promise((done) => { setTimeout(done, 1000); });
+    }
+    return null;
+  };
+  try {
+    shelf = await Promise.race([read(),
+      new Promise((_, late) => { setTimeout(() => late(new Error("The database did not answer")), 15000); })]);
+  } catch (problem) { console.error(problem); }
+  waiting = false;
+  worker.postMessage({ docs: JSON.stringify(docs), lasting: Boolean(shelf) });
+})();
+
+function store(changes) {
+  if (!shelf) return Promise.resolve(); // the tagging pages say that nothing can be kept
+  for (const [name, doc] of Object.entries(changes)) owed.set(name, doc);
+  const written = writing.then(async () => {
+    for (const [name, doc] of [...owed]) {
+      await (doc ? shelf.doc(name).set(doc) : shelf.doc(name).delete());
+      if (owed.get(name) === doc) owed.delete(name);
+    }
+  });
+  writing = written.catch(() => {});
+  return written;
+}
+
+// The tagging page calls this to save. It is done once the database has the match.
+window.saveTagged = (target, doc) => new Promise((done, failed) => {
+  saveCount += 1;
+  const name = `save ${saveCount}`;
+  saves.set(name, { done, failed });
+  forgetReal();
+  worker.postMessage({ turn: name, address: target, form: JSON.stringify(doc), kind: "application/json" });
+});
+const forgetReal = () => { for (const name of [...seen.keys()]) if (name.startsWith("/real")) seen.delete(name); };
 
 function fail() {
   main.style.opacity = "";
@@ -117,7 +180,7 @@ function draw(html) {
   main.replaceChildren(...page.getElementById("main").childNodes);
   document.querySelector(".top nav").replaceChildren(...page.querySelector(".top nav").childNodes);
   const sheets = [...page.querySelectorAll("link[rel=stylesheet]")]
-    .map((link) => link.getAttribute("href").replace("/static/", ""));
+    .map((link) => link.getAttribute("href").replace(STATIC, ""));
   for (const name of sheets) {
     if (!document.querySelector(`link[href="${name}"]`)) {
       const link = document.createElement("link");
@@ -131,7 +194,7 @@ function draw(html) {
   }
   // Scripts that only some pages need. Each is loaded once, and told of later pages by the event.
   for (const script of page.querySelectorAll("head script[src]")) {
-    const name = script.getAttribute("src").replace("/static/", "");
+    const name = script.getAttribute("src").replace(STATIC, "");
     if (document.querySelector(`script[src="${name}"]`)) continue;
     const copy = document.createElement("script");
     copy.async = false;

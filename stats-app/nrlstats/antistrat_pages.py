@@ -90,11 +90,16 @@ def add_to(app, read_filters, filter_context, read_choice):
     app.add_url_rule("/antistrat/quiz", "quiz", page(quiz_page))
     app.add_url_rule("/antistrat/practice", "practice", page(practice_pages.ten_page))
     app.add_url_rule("/plays/<play_id>/practice", "practice_play", practice_pages.one_page)
-    app.jinja_env.globals.update(antistrat_link=antistrat_link, choice_words=choice_words, has_looks=has_looks)
+    app.jinja_env.globals.update(antistrat_link=antistrat_link, choice_words=choice_words, has_looks=has_looks, has_places=has_places)
 
 
 def has_looks():
     return g.db.execute("SELECT 1 FROM looks LIMIT 1").fetchone() is not None
+
+
+def has_places(play_id):
+    """Whether it is known where the players stood, which practice mode needs."""
+    return g.db.execute("SELECT 1 FROM formations WHERE play_id = ? AND attack IS NOT NULL", [play_id]).fetchone() is not None
 
 
 def antistrat_link(endpoint, filters, us, them, **more):

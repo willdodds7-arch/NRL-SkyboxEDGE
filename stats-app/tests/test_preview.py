@@ -45,6 +45,16 @@ def test_the_preview_holds_the_app_and_all_its_data(sample, engine, tmp_path):
     assert (out / "barlow-400.woff2").read_bytes().startswith(b"wOF2")
 
 
+def test_a_preview_can_tag_matches_and_fill_in_the_form(sample, engine, tmp_path):
+    preview.write_preview(sample["db"], engine, tmp_path / "without")
+    assert 'href="/real/tag"' in (tmp_path / "without" / "index.html").read_text()
+    assert "real/fixtures.csv" not in json.loads((tmp_path / "without" / "app.json").read_text())
+    (tmp_path / "fixtures.csv").write_text("results")
+    preview.write_preview(sample["db"], engine, tmp_path / "with", tmp_path / "fixtures.csv")
+    app = json.loads((tmp_path / "with" / "app.json").read_text())
+    assert app["real/fixtures.csv"] == "results" and "nrlstats/templates/tag_match.html" in app
+
+
 def test_recorded_movement_goes_with_the_preview(sample, engine, tmp_path):
     db = tmp_path / "nrl.db"
     shutil.copyfile(sample["db"], db)

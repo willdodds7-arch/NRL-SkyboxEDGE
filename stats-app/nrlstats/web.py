@@ -5,12 +5,16 @@ import sqlite3
 from pathlib import Path
 
 from flask import Flask, abort, g, render_template, request, url_for
+from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
-from . import analysis_pages, antistrat_pages, insights, matchup, play_pages, playbook_pages, queries, search_pages
+from . import analysis_pages, antistrat_pages, insights, matchup, play_pages, playbook_pages, queries, search_pages, tag_pages
+from .importer import ImportFailed
 from .queries import Filters
 from .stats import MODES, POSITIONS, STATS, format_value
+from .tagged import Store
 
 PAGE_SIZE = 50
+REAL_MATCHES = "/real/tag"  # where the side for real matches starts
 MIN_GAMES = [1, 3, 5, 10, 15, 20]
 
 HEADLINE_BOARDS = [("tries", "total"), ("run_metres", "game"), ("tackles", "game"), ("try_assists", "total")]
@@ -27,14 +31,33 @@ RANKINGS = {"players": "Players", "teams": "Teams", "conceded": "Teams, by what 
 CHARTABLE = [key for key, stat in STATS.items() if not stat.is_rate]
 
 
-def create_app(db_path):
+def create_site(db_path, real):
+    """The whole site: the app on the data in `db_path`, and the same app again under /real, on the
+    matches tagged in the folder `real`. Each has its own database, so the two never mix."""
+    site, store = create_app(db_path), Store(real)
+    site.config["REAL_MATCHES"] = REAL_MATCHES
+    tagged = site.extensions["tagged"] = create_app(store.db_path, store)
+    site.wsgi_app = DispatcherMiddleware(site.wsgi_app, {"/real": tagged.wsgi_app})
+    return site
+
+
+def create_app(db_path, store=None):
+    """The app on one database. With a `store` of tagged matches, it also has the tagging pages."""
     app = Flask(__name__)
     db_path = Path(db_path)
+    if store:
+        app.extensions["store"] = store
+        tag_pages.add_to(app, store)
 
     @app.before_request
     def open_database():
-        if request.endpoint == "static":
+        if request.endpoint in ("static", *tag_pages.ENDPOINTS):
             return None
+        if store:
+            try:
+                store.refresh()
+            except ImportFailed as problem:
+                return render_template("no_data.html", problems=problem.errors[:10]), 500
         if not db_path.exists():
             return render_template("no_data.html"), 503
         g.db = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
@@ -52,7 +75,8 @@ def create_app(db_path):
 
     @app.context_processor
     def shared():
-        return {"positions": POSITIONS, "stats": STATS, "modes": MODES}
+        return {"positions": POSITIONS, "stats": STATS, "modes": MODES, "tagged": store,
+                "real_matches": app.config.get("REAL_MATCHES")}
 
     app.jinja_env.filters["ink"] = readable_ink
     app.jinja_env.globals.update(show=show, page_link=page_link, team_rows=team_rows)

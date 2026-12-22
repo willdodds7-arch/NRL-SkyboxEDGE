@@ -18,6 +18,11 @@
   <header class="top">
     <a class="brand" href="{{ url_for('home') }}">NRL stats</a>
     <nav aria-label="Main">
+      {% if tagged %}
+      <div role="group" aria-label="Real matches">
+        <a href="{{ url_for('tagging') }}"{% if request.endpoint in ('tagging', 'tag_match') %} aria-current="page"{% endif %}>Tag matches</a>
+      </div>
+      {% endif %}
       {% for name, links in [
         ('Prepare', [('antistrat', 'Anti-strat', ['antistrat', 'tell', 'sheet', 'quiz', 'practice']), ('matchup', 'Match-up', ['matchup']), ('insights', 'Insights', ['insights'])]),
         ('Plays', [('plays', 'Plays', ['plays', 'play']), ('search', 'Search', ['search', 'similar']), ('playbook', 'Playbook', ['playbook', 'saved_play']), ('analysis_value', 'Analysis', analysis_tabs|map(attribute=0)|list)]),
@@ -30,10 +35,14 @@
       </div>
       {% endfor %}
     </nav>
+    {% if tagged %}<a class="side-switch" href="/">Made-up season</a>{% elif real_matches %}<a class="side-switch" href="{{ real_matches }}">Real matches</a>{% endif %}
     <button class="theme" type="button" data-theme-switch hidden>Dark mode</button>
   </header>
   {% if g.source and g.source.is_sample %}
   <p class="sample"><span class="wrap"><strong>Sample data.</strong> Every player, play and result on this site is made up. Where a real club is named, it is only a placeholder.</span></p>
+  {% endif %}
+  {% if tagged and g.source %}
+  <p class="sample real"><span class="wrap"><strong>Real matches, tagged by you.</strong> {% for doc in tagged_so_far() %}{{ doc.words }}{{ '. ' if loop.last else '; ' }}{% endfor %}Trends need several matches before they mean much.</span></p>
   {% endif %}
   <main id="main" class="wrap">{% block content %}{% endblock %}</main>
   {% if g.source %}

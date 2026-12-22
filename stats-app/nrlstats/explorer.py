@@ -65,7 +65,7 @@ class PlayFilters:
             clauses.append(f"{self.strip_sql} = ?")
             values.append(self.strip)
         if self.marked and not touches:
-            clauses.append(f"({self.action.marked}) = {1 if self.marked == 'yes' else 0}")
+            clauses.append(f"COALESCE(({self.action.marked}), 0) = {1 if self.marked == 'yes' else 0}")
         for key, value in self.chosen:
             if not (touches and key in ABOUT_THE_ERROR):
                 clauses.append(f"{self.dimension_sql(key)} = ?")
@@ -178,7 +178,7 @@ def play_list(db, filters, limit, offset=0):
     """Newest first."""
     where, values = filters.where()
     return db.execute(
-        f"SELECT {PLAY_COLUMNS}, ({filters.action.marked}) AS marked {FROM}{PEOPLE} WHERE {where}"
+        f"SELECT {PLAY_COLUMNS}, COALESCE(({filters.action.marked}), 0) AS marked {FROM}{PEOPLE} WHERE {where}"
         " ORDER BY m.season DESC, m.round DESC, m.match_id, p.number, a.number LIMIT ? OFFSET ?",
         [*values, limit, offset]).fetchall()
 

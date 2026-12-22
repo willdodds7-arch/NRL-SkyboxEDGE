@@ -15,7 +15,8 @@
   {% if play.score_for is not none %}<span>Score {{ play.score_for }}–{{ play.score_against }}</span>{% endif %}
   {% if play.tackle %}<span>Tackle {{ play.tackle }}</span>{% endif %}
   {% if play.set_start %}<span>Set started from: {{ play.set_start|lower }}</span>{% endif %}
-  {% if play.result %}<span>Ended in: {{ play.result|lower }}</span>{% endif %}</p>
+  {% if play.result %}<span>Ended in: {{ play.result|lower }}</span>{% endif %}
+  {% if tagged and play.clip_start is not none %}<a href="{{ url_for('tag_match', match_id=play.match_id, at=play.clip_start) }}">Watch it, or correct the tags</a>{% endif %}</p>
     </header>
     <section>
       <h2>The set</h2>
@@ -34,7 +35,7 @@
     {% if place + 1 < set_plays|length %}<a href="{{ url_for('play', play_id=set_plays[place + 1].play_id) }}" data-key="ArrowRight">Next</a>{% endif %}
   </nav>
   {{ save_button([play.play_id], ball.name ~ " play, tackle " ~ (play.tackle or "–")) }}
-  {% if has_look(play.play_id) %}<p><a class="more" href="{{ url_for('similar', play_id=play.play_id) }}">Find similar plays</a> &nbsp; <a class="more" href="{{ url_for('practice_play', play_id=play.play_id) }}">Defend this play</a></p>{% endif %}
+  {% if has_look(play.play_id) %}<p><a class="more" href="{{ url_for('similar', play_id=play.play_id) }}">Find similar plays</a>{% if has_places(play.play_id) %} &nbsp; <a class="more" href="{{ url_for('practice_play', play_id=play.play_id) }}">Defend this play</a>{% endif %}</p>{% endif %}
 </section>
 {% for found in evidence %}
 <section class="card">
