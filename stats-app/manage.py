@@ -34,7 +34,8 @@ def main():
     importing.add_argument("folder", type=Path)
     importing.add_argument("--add", action="store_true",
                            help="keep the current data and add this folder to it, such as a new round")
-    commands.add_parser("preview", help="save the site as plain files in data/preview")
+    previewing = commands.add_parser("preview", help="save the site as files that run without a server, in data/preview")
+    previewing.add_argument("engine", type=Path, help="the unpacked npm package pyodide, see README.md")
     running = commands.add_parser("run", help="start the site on this computer")
     running.add_argument("--port", type=int, default=5000)
     running.add_argument("--debug", action="store_true", help="reload when code changes")
@@ -47,8 +48,11 @@ def main():
         write_play_sample(DATA / "sample-plays")
         load(DATA / "sample-plays")
     elif args.command == "preview":
-        count = write_preview(DATABASE, DATA / "preview")
-        print(f"Saved {count:,} pages in {DATA / 'preview'}")
+        try:
+            size = write_preview(DATABASE, args.engine, DATA / "preview")
+        except (OSError, ValueError) as problem:
+            sys.exit(str(problem))
+        print(f"Saved {size / 1e6:.0f} MB in {DATA / 'preview'}")
     elif args.command == "import":
         load(args.folder, args.add)
     else:

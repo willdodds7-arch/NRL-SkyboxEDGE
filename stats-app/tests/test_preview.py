@@ -1,38 +1,57 @@
 import json
-import re
+import sqlite3
+import zipfile
+from contextlib import closing
 
 import pytest
 
 from nrlstats import preview
-from nrlstats.preview import page_name, write_preview
+from nrlstats.importer import SCHEMA
 
 
-@pytest.mark.parametrize("address, name", [
-    ("/", "home"),
-    ("/teams/cbc?season=2026&from=1&to=27", "teams-cbc"),
-    ("/leaderboards?season=2026&stat=run_metres&mode=game&min=5", "leaderboards"),
-    ("/leaderboards?stat=tries&by=conceded&mode=total&position=Second+row", "leaderboards-tries-conceded-total-Second-row"),
-    ("/players?team=pin&position=&page=2", "players-pin-2"),
-    ("/matchup?them=lon&us=cbc", "matchup-cbc-lon"),
-])
-def test_page_names(address, name):
-    assert page_name(address) == name
+@pytest.fixture
+def engine(tmp_path):
+    """Stands in for the npm package, which is too big to keep in the tests."""
+    folder = tmp_path / "package"
+    folder.mkdir()
+    for name in preview.ENGINE:
+        (folder / name).write_text("{}")
+    with zipfile.ZipFile(folder / "python_stdlib.zip", "w") as archive:
+        for name in ("json/__init__.py", "unittest/case.py", "encodings/utf_8.py", "encodings/cp850.py"):
+            archive.writestr(name, "# source")
+    return folder
 
 
-def test_every_link_in_the_preview_leads_to_a_saved_page(sample, tmp_path, monkeypatch):
-    def fewer(_client):
-        yield from ("/", "/teams", "/insights", "/players", "/players?team=pin",
-                    "/leaderboards", "/matchup", "/matchup?us=ash&them=bnk", "/teams/ash")
-    monkeypatch.setattr(preview, "addresses", fewer)
-    write_preview(sample["db"], tmp_path / "out")
-    where = json.loads((tmp_path / "out" / "where.json").read_text())
-    pages = {}
-    for path in (tmp_path / "out").glob("pages-*.json"):
-        pages.update(json.loads(path.read_text()))
-    assert set(where) == set(pages) and "players-p001" in pages
-    everything = [page["html"] for page in pages.values()] + [(tmp_path / "out" / "index.html").read_text()]
-    for html in everything:
-        assert set(re.findall(r'href="#([^"]+)"', html)) - {"main"} <= set(pages)
-        assert 'href="/' not in html and 'src="/' not in html
-    assert '<select name="team" disabled>' not in pages["players-pin"]["html"]
-    assert '<select name="position" disabled>' in pages["players-p001"]["html"]
+def test_the_preview_holds_the_app_and_all_its_data(sample, engine, tmp_path):
+    out = tmp_path / "out"
+    size = preview.write_preview(sample["db"], engine, out)
+    assert size == sum(path.stat().st_size for path in out.iterdir())
+    assert set(json.loads((out / "library.json").read_text())) == {"json/__init__.py", "encodings/utf_8.py"}
+    app = json.loads((out / "app.json").read_text())
+    assert {"nrlstats/web.py", "nrlstats/schema.sql", "nrlstats/templates/base.html", "flask/app.py"} <= set(app)
+
+    # Built the way preview_worker.js builds it.
+    with closing(sqlite3.connect(sample["db"])) as original, closing(sqlite3.connect(":memory:")) as copy:
+        copy.executescript(SCHEMA.read_text())
+        for table, rows in json.loads((out / "data.json").read_text()).items():
+            if rows:
+                copy.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * len(rows[0]))})", rows)
+        assert sorted(copy.iterdump()) == sorted(original.iterdump())
+
+    page = (out / "index.html").read_text()
+    assert "/static/" not in page and 'src="preview.js"' in page
+    assert ":root[data-theme=dark]" in (out / "style.css").read_text()
+
+
+def test_real_data_is_never_put_in_a_preview(sample, engine, tmp_path):
+    with closing(sqlite3.connect(sample["db"])) as original, closing(sqlite3.connect(tmp_path / "real.db")) as real, real:
+        original.backup(real)
+        real.execute("UPDATE source SET is_sample = 0")
+    with pytest.raises(ValueError, match="only made from sample data"):
+        preview.write_preview(tmp_path / "real.db", engine, tmp_path / "out")
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_wrong_engine_folder_is_explained(sample, tmp_path):
+    with pytest.raises(FileNotFoundError, match="not the pyodide package"):
+        preview.write_preview(sample["db"], tmp_path, tmp_path / "out")
