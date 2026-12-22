@@ -73,6 +73,27 @@ ACTIONS = {action.key: action for action in [
 
 
 @dataclass(frozen=True)
+class Chance:
+    """What gives an action the chance to happen, so teams can be compared on how often
+    they do it. Shares alone hide a team that simply does more of something."""
+    label: str  # finishes "3.1 penalties per 100 ..."
+    sql: str  # one row per chance, with team_id and match_id
+    faced: bool = False  # the chances are the other team's plays
+    overall: bool = True  # compare all of these actions together
+    kinds: tuple | None = ()  # and these kinds; None means every kind
+
+
+_ACTIONS_OF = "SELECT a.team_id, p.match_id FROM play_actions a JOIN plays p USING (play_id) WHERE a.type IN "
+CHANCES = {
+    "kick": Chance("sets", "SELECT DISTINCT team_id, match_id, set_number FROM plays WHERE set_start IS NOT NULL"),
+    "pass": Chance("runs", f"{_ACTIONS_OF} ('run')", overall=False, kinds=("Offload",)),
+    "penalty": Chance("play-the-balls faced", f"{_ACTIONS_OF} ('ruck')", faced=True, kinds=None),
+    # All errors together are already counted per run and pass.
+    "error": Chance("runs and passes", f"{_ACTIONS_OF} ('run', 'pass')", overall=False, kinds=None),
+}
+
+
+@dataclass(frozen=True)
 class Dimension:
     """A way to split actions. `sql` gives the value, and NULL where it is not recorded."""
     label: str

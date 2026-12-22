@@ -237,7 +237,7 @@ def test_the_size_that_matters_shrinks_smoothly_with_the_rate():
     assert big_enough(0.09, 0.05) and big_enough(0.14, 0.08)
     assert not big_enough(0.14, 0.10)
     assert not big_enough(0.35, 0.30)
-    assert big_enough(3.7, 3.4 - 1e-9, seconds=True)
+    assert big_enough(3.7, 3.4 - 1e-9, measure="seconds")
     needed = [smallest_gap(rate / 1000) for rate in range(1001)]
     assert all(0 <= after - before < 0.001 for before, after in zip(needed, needed[1:]))
 
@@ -325,20 +325,22 @@ def season(rates, plays=40):
 
 def test_a_change_is_dated_from_the_game_it_began():
     wobble = [0.03, -0.03, 0, 0.03, -0.03, 0]
-    games = season([0.2 + w for w in wobble * 2] + [0.5 + w for w in wobble[:5]])
-    label, _, recent, earlier = judge_change(games)
-    assert (len(recent), len(earlier)) == (5, 12)
-    assert label == "Trend"  # four games ago there was too little to find
-    longer = season([0.2 + w for w in wobble * 2] + [0.5 + w for w in wobble] + [0.5, 0.52, 0.48, 0.5])
-    assert judge_change(longer)[0] == "Strong trend"
+    before, after = [0.2 + w for w in wobble * 2], [0.5 + w for w in wobble]
+    label, _, recent, earlier = judge_change(season(before + after))
+    assert (label, len(recent), len(earlier)) == ("Trend", 6, 12)
+    # With four more games it was already there before them.
+    label, _, recent, earlier = judge_change(season(before + after + [0.5, 0.52, 0.48, 0.5]))
+    assert (label, len(recent), len(earlier)) == ("Strong trend", 10, 12)
+    # A change can be older than the last few games.
+    label, _, recent, earlier = judge_change(season(before[:8] + after * 3))
+    assert (label, len(recent), len(earlier)) == ("Strong trend", 18, 8)
 
 
-def test_a_change_leaves_enough_games_on_both_sides():
-    assert judge_change(season([0.1] * 4 + [0.9] * 3)) is None
-    recent = judge_change(season([0.1, 0.12, 0.08, 0.1] + [0.9] * 4))[2]
-    assert len(recent) == 4
-    # A change 12 games ago is too old to be dated, so at most 10 games count as recent.
-    assert len(judge_change(season([0.1] * 8 + [0.9] * 12))[2]) <= 10
+def test_a_newer_change_is_only_an_early_sign():
+    assert judge_change(season([0.1] * 14 + [0.9] * 3))[0] == "Early sign"
+    label, _, recent, _ = judge_change(season([0.1, 0.12, 0.08, 0.1] + [0.9] * 4))
+    assert (label, len(recent)) == ("Early sign", 4)
+    assert judge_change(season([0.1] * 3 + [0.9] * 4)) is None
 
 
 def test_trying_every_start_does_not_make_luck_a_trend():
@@ -363,5 +365,53 @@ def test_how_sets_start_counts_each_set_once(db):
 
 def test_the_set_start_card_hides_when_a_player_is_chosen(db, plays):
     player = rows(plays, "players")[0]["player_id"]
-    assert Search(db, PlayFilters("restart", 2026, 1, 12, team="raiders", at="end")).counts_every_set
-    assert not Search(db, PlayFilters("restart", 2026, 1, 12, team="raiders", player=player, at="end")).counts_every_set
+    assert Search(db, PlayFilters("restart", 2026, 1, 12, team="raiders", at="end")).follows_whole_games
+    assert not Search(db, PlayFilters("restart", 2026, 1, 12, team="raiders", player=player, at="end")).follows_whole_games
+
+
+def test_how_often_counts_the_chances(db):
+    search = Search(db, PlayFilters("penalty", 2026, 1, 12, team="raiders", at="start"))
+    counts = {
+        value: (sum(times for times, _ in ours.values()), sum(chances for _, chances in ours.values()))
+        for value, (ours, _) in search._how_often(lambda team, _: team == "raiders", lambda team, _: False)}
+    given, faced = [db.execute(sql).fetchone()[0] for sql in (
+        "SELECT COUNT(*) FROM play_actions WHERE type = 'penalty' AND team_id = 'raiders'",
+        "SELECT COUNT(*) FROM play_actions a JOIN plays p USING (play_id) JOIN matches m USING (match_id)"
+        " WHERE a.type = 'ruck' AND a.team_id <> 'raiders' AND 'raiders' IN (m.home_team_id, m.away_team_id)")]
+    assert counts[None] == (given, faced)
+    assert sum(times for value, (times, _) in counts.items() if value) == given
+
+
+def test_doing_more_of_something_is_noticed(folder, tmp_path):
+    """Three times the Eels' penalties of every kind leaves the share of each kind as it was."""
+    def more(rows):
+        extra = []
+        for row in rows:
+            if row["type"] == "penalty" and row["team_id"] == "eels":
+                last = max(int(r["number"]) for r in by_play[row["play_id"]])
+                for step in (1, 2):
+                    copy = {**row, "number": last + step}
+                    by_play[row["play_id"]].append(copy)
+                    extra.append(copy)
+        rows.extend(extra)
+    by_play = {}
+    with (folder / "play_actions.csv").open(newline="") as handle:
+        for row in csv.DictReader(handle):
+            by_play.setdefault(row["play_id"], []).append(row)
+    edit(folder, "play_actions", more)
+    import_folder(folder, tmp_path / "more.db")
+    with sqlite3.connect(tmp_path / "more.db") as changed:
+        changed.row_factory = sqlite3.Row
+        found = Search(changed, PlayFilters("penalty", 2026, 1, 12, team="eels", at="start")).habits("eels")
+    more_often = next(f for f in found if f.per)
+    assert more_often.gap > 0 and more_often.label != "Early sign"
+    assert "per 100 play-the-balls faced" in finding_sentence(more_often, "penalty", "Eels")
+
+
+def test_findings_about_the_same_plays_are_shown_once(db):
+    for kind in ACTIONS:
+        for team in ("raiders", "dragons", "eels", "tigers"):
+            search = Search(db, PlayFilters(kind, 2026, 1, 12, team=team, at=ACTIONS[kind].place))
+            for found in (search.habits(team), search.splits(), search.changes(team)):
+                for place, finding in enumerate(found):
+                    assert not search._already_told(finding, found[:place])

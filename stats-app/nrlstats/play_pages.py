@@ -159,7 +159,7 @@ def find(filters):
     splits = search.splits()
     # Sets are not one type of play, so this one card sits with the restarts, and only when nothing narrows them.
     starts = []
-    if filters.type == "restart" and search.counts_every_set:
+    if filters.type == "restart" and search.follows_whole_games:
         starts = search.set_starts(subject) if subject else [
             f for team in g.teams for f in search.set_starts(team, trends_only=True)][:findings.SHOWN]
 
@@ -174,7 +174,7 @@ def find(filters):
             "here": play_link(filters, **here), "rest": play_link(filters, **rest),
         }
     lists = [("What stands out from other teams", habits), ("When it goes better or worse", splits),
-             ("What has changed lately", changes), ("How their sets start" if subject else "How sets start", starts)]
+             ("What has changed this season", changes), ("How their sets start" if subject else "How sets start", starts)]
     def cards(early):
         chosen = [(heading, [f for f in found if (f.label == "Early sign") == early]) for heading, found in lists]
         return [(heading, [card(f) for f in found]) for heading, found in chosen if found]
