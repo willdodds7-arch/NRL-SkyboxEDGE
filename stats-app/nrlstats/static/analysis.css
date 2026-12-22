@@ -1,7 +1,6 @@
 :root { --second: light-dark(#f47230, #e76624); --third: light-dark(#00b894, #00a888); }
 .lead { max-width: 46rem; margin: 0 0 1.25rem; }
 .split td { white-space: normal; }
-.bare { border: 0; border-radius: 0; background: none; box-shadow: none; }
 .picked-row { background: color-mix(in srgb, var(--link) 12%, transparent); }
 
 /* What each situation is worth: blue above zero, red below, stronger further from it. */

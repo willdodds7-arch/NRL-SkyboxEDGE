@@ -202,7 +202,7 @@ def player(player_id):
         ratings = queries.position_ratings(g.db, filters, position, PROFILE, needed)
         profile, group_size = ratings.get(player_id, {}), len(ratings)
     return render_template(
-        "player.html", person=person, log=log, position=position, profile=profile,
+        "player.html", person=person, map=play_pages.field_map(filters, player=player_id), log=log, position=position, profile=profile,
         group_size=group_size, needed=needed, chart_stat=chart_stat, chartable=CHARTABLE,
         tiles=PLAYER_TILES, totals=queries.summary(g.db, filters, PLAYER_TILES, player_id=player_id),
         history=queries.player_seasons(g.db, player_id),
@@ -240,7 +240,7 @@ def team(team_id):
     squad_filters = Filters(filters.season, filters.first_round, filters.last_round, team_id, filters.position)
     squad, _ = queries.player_list(g.db, squad_filters, limit=200)
     return render_template(
-        "team.html", club=club, results=results, margins=margins, top=top, place=place,
+        "team.html", club=club, map=play_pages.field_map(filters, team=team_id), results=results, margins=margins, top=top, place=place,
         record=table[place - 1] if place else None, squad=squad, tiles=TEAM_TILES,
         ranks=queries.team_ranks(g.db, filters, team_id, SCOUTING),
         by_position=[
@@ -269,17 +269,13 @@ def insights_page():
     filters = read_filters(position=False)
     season = insights.Season(g.db, filters)
     chosen = [filters.team] if filters.team else list(season.games)
-    # Early signs would swamp the page for the whole league, so they need a team.
-    trends = [change for team_id in chosen
-              for change in season.recent_changes(team_id, trends_only=not filters.team)]
-    trends.sort(key=lambda change: (not change.is_trend, -change.strength))
-    compared = sum(
-        len(insights.TOPICS) for team_id in chosen
-        if len(season.games.get(team_id, [])) >= insights.RECENT + insights.MIN_GAMES)
+    changes = sorted((change for team_id in chosen for change in season.changes(team_id)), key=lambda change: change.order)
+    enough = [team_id for team_id in chosen if len(season.games.get(team_id, [])) >= 2 * insights.CHANGE_GAMES]
+    compared = len(insights.TOPICS) * len(enough)
     return render_template(
-        "insights.html", trends=trends, compared=compared, by_chance=compared * insights.CHANCE,
-        winning=season.winning_pattern(filters.team) if filters.team else [],
-        recent=insights.RECENT, min_games=insights.MIN_GAMES, **filter_context(filters))
+        "insights.html", changes=changes, compared=compared, by_chance=compared * insights.CHANCE,
+        winning=season.winning_pattern(filters.team) if filters.team else [], rules=insights,
+        **filter_context(filters))
 
 
 def matchup_page():

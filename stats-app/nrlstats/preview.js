@@ -22,9 +22,11 @@ status.classList.add("wrap");
 
 let ready = false;
 let turn = 0;
+let asked; // the address of the latest turn
 let keepPlace = false;
 let slow; // timer for pages that take a while
 const places = new Map(); // how far down each address was scrolled
+const seen = new Map(); // the latest pages, so that Back does not work them out again
 
 function tell(text, fraction) {
   status.hidden = false;
@@ -60,7 +62,10 @@ worker.onmessage = ({ data }) => {
     console.error(data.failed);
   } else if (data.turn === turn) {
     if (data.moved && data.moved !== address()) go(data.moved);
-    else draw(data.html);
+    else {
+      keep(asked, data.html);
+      draw(data.html);
+    }
   }
 };
 
@@ -80,16 +85,29 @@ function settle() {
 function send(target, form) {
   if (!ready) return;
   turn += 1;
+  asked = address();
+  seen.clear(); // a saved form can change any page
   worker.postMessage({ turn, address: target, form });
+}
+
+function keep(name, html) {
+  seen.delete(name);
+  seen.set(name, html);
+  if (seen.size > 20) seen.delete(seen.keys().next().value);
 }
 
 function ask() {
   turn += 1;
+  asked = address();
+  if (seen.has(asked)) {
+    draw(seen.get(asked));
+    return;
+  }
   main.style.opacity = ".5";
   if (!ready) return;
   clearTimeout(slow);
   slow = setTimeout(() => { tell("Working it out…"); float(true); }, 500);
-  worker.postMessage({ turn, address: address() });
+  worker.postMessage({ turn, address: asked });
 }
 
 function draw(html) {

@@ -5,8 +5,11 @@ import math
 from flask import abort, g, render_template, request, url_for
 
 from . import explorer, findings, wording
+from .advice import advise
+from .behind import look_behind
 from .actions import ACTIONS, DIMENSIONS, dimensions_for
 from .explorer import PlayFilters
+from .saved import search_for
 
 LIST_SIZE = 25
 MAIN_FILTERS = ["kind", "outcome", "side", "area", "tackle"]  # the rest sit under "More filters"
@@ -24,9 +27,24 @@ def add_to(app, read_filters, filter_context, read_page):
         return render_template("plays.html", **explorer_page(filters, read_page()), **{
             **filter_context(rounds), "filters": filters})
 
+    def whole_games():
+        rounds = read_filters(team=True, position=False)
+        if not explorer.has_plays(g.db):
+            return render_template("no_plays.html", filters=rounds)
+        vs = request.args.get("vs")
+        filters = PlayFilters("run", rounds.season, rounds.first_round, rounds.last_round, team=rounds.team,
+                              vs=vs if vs in g.teams and not rounds.team else None, at="start")
+        counts = explorer.type_counts(g.db, filters)
+        return render_template("games.html", **{
+            **filter_context(rounds), "filters": filters, "findings": find(filters, whole_games=True),
+            "actions": shown_types(filters, counts), "counts": counts,
+            "title": title(filters, None).replace(filters.action.label, "Sets and bench"),
+            "team_options": [(team["team_id"], team["name"]) for team in g.teams.values()]})
+
     app.add_url_rule("/plays", "plays", plays)
+    app.add_url_rule("/plays/sets-and-bench", "whole_games", whole_games)
     app.add_url_rule("/plays/<play_id>", "play", play)
-    app.jinja_env.globals.update(play_link=play_link, has_plays=lambda: explorer.has_plays(g.db))
+    app.jinja_env.globals.update(play_link=play_link, this_page=this_page, has_plays=lambda: explorer.has_plays(g.db))
     app.jinja_env.filters.update(clock=wording.clock, sentence=wording.action_sentence, percent=wording.percent)
 
 
@@ -65,6 +83,12 @@ def options_for(action, key):
     return {"kind": action.kinds, "outcome": action.outcomes}.get(key) or DIMENSIONS[key].values or []
 
 
+def shown_types(filters, counts):
+    """Restarts and shots at goal are only shown when the source has them."""
+    return {key: value for key, value in ACTIONS.items()
+            if counts[key] or key == filters.type or key not in ("restart", "goal")}
+
+
 def explorer_page(filters, page):
     action, counts = filters.action, explorer.type_counts(g.db, filters)
     total = explorer.summary(g.db, filters)
@@ -78,9 +102,7 @@ def explorer_page(filters, page):
     match = next((row for row in explorer.match_options(g.db, filters) if row["match_id"] == filters.match), None)
     return {
         "action": action,
-        # Restarts and shots at goal are only shown when the source has them.
-        "actions": {key: value for key, value in ACTIONS.items()
-                    if counts[key] or key == filters.type or key not in ("restart", "goal")}, "dimensions": DIMENSIONS, "options": {
+        "actions": shown_types(filters, counts), "dimensions": DIMENSIONS, "options": {
             key: [(value, value) for value in options_for(action, key)] for key in dimensions_for(action)},
         "chosen": dict(filters.chosen), "main_filters": [key for key in MAIN_FILTERS if key in dimensions_for(action)],
         "more_filters": [key for key in dimensions_for(action) if key not in MAIN_FILTERS],
@@ -101,6 +123,43 @@ def explorer_page(filters, page):
         "page": page, "page_size": LIST_SIZE,
         "other_name": explorer.player_name(g.db, filters.other) if filters.other else None,
     }
+
+
+# What the field on a team's or player's page can show: (label, type of action, only the picked-out ones).
+MAPS = {"breaks": ("Breaks and tries", "run", True), "kicks": ("Kicks", "kick", False),
+        "errors": ("Errors", "error", False), "missed": ("Missed tackles", "tackle", True)}
+PAGE_CHOICES = ("season", "from", "to", "position", "stat", "map", "by")
+MAP_MARKS = 120  # more than this and marks hide each other, so zones are counted
+
+
+def field_map(rounds, team=None, player=None):
+    """Where a team or a player did something, or where others did it against the team."""
+    if not explorer.has_plays(g.db):
+        return None
+    key = request.args.get("map") if request.args.get("map") in MAPS else "breaks"
+    against = bool(team) and request.args.get("by") == "them"
+    label, kind, only_marked = MAPS[key]
+    action = ACTIONS[kind]
+    filters = PlayFilters(
+        type=kind, season=rounds.season, first_round=rounds.first_round, last_round=rounds.last_round,
+        team=None if against else team, vs=team if against else None, player=player, at=action.place,
+        marked="yes" if only_marked else None)
+    total = explorer.summary(g.db, filters)
+    few = total["n"] <= MAP_MARKS
+    name = g.teams[team]["name"] if team else explorer.player_name(g.db, player)
+    return {
+        "key": key, "title": f"{label} {'against' if against else 'by'} {name}", "action": action, "filters": filters,
+        "choices": [(each, words) for each, (words, *_) in MAPS.items()],
+        "sides": [("us", f"By {name}"), ("them", "Against them")] if team else [], "side": "them" if against else "us",
+        "n": total["n"], "games": total["games"],
+        "marks": explorer.play_list(g.db, filters, MAP_MARKS) if few else [], "zones": [] if few else zone_cells(filters),
+    }
+
+
+def this_page(**changes):
+    """The address of this page with some of its choices changed."""
+    kept = {name: request.args[name] for name in PAGE_CHOICES if name in request.args}
+    return url_for(request.endpoint, **{**kept, **changes, **request.view_args})
 
 
 def title(filters, match):
@@ -145,42 +204,43 @@ def zone_cells(filters):
              "n": row["n"], "marked": row["marked"] or 0, "weight": row["n"] / most} for row in rows]
 
 
-def find(filters):
-    """Findings for these filters, in words and with links to the plays."""
-    search = findings.Search(g.db, filters)
-    subject = search.subject
-    if subject:
-        habits, changes = search.habits(subject), search.changes(subject)
-    else:
-        # Early signs for every team at once would swamp the page.
-        habits = [f for team in g.teams for f in search.habits(team, trends_only=True)]
-        habits.sort(key=lambda f: (findings.LABELS.index(f.label), -abs(f.gap)))
-        habits, changes = habits[:findings.SHOWN], []
-    splits = search.splits()
-    # Sets are not one type of play, so this one card sits with the restarts, and only when nothing narrows them.
-    starts = []
-    if filters.type == "restart" and search.follows_whole_games:
-        starts = search.set_starts(subject) if subject else [
-            f for team in g.teams for f in search.set_starts(team, trends_only=True)][:findings.SHOWN]
+def find(filters, whole_games=False):
+    """Findings for these filters, in words and with links to the plays. With `whole_games`
+    they are about whole sets and games."""
+    return as_cards(*search_for(g.db, filters, whole_games))
 
-    def card(finding):
+
+def as_cards(search, lists):
+    """Strong trends first, then trends under their headings. Of the early signs, the
+    closest few come next and the rest are folded away."""
+    filters = search.filters
+    names = dict(g.db.execute("SELECT player_id, name FROM players").fetchall())
+    strong = [f for _, found in lists for f in found if f.label == "Strong trend"]
+    unproven = [f for _, found in lists for f in found if f.label == "Early sign"] if search.subject else []
+    closest = sorted(unproven, key=lambda f: -f.closeness)[:findings.CLOSEST_SHOWN]
+
+    def card(finding, lead=False):
         name = g.teams[finding.team]["name"] if finding.team else None
         since = search.round_of(finding) if finding.since else None
         here, rest = search.links(finding)
         return {
-            "finding": finding, "sentence": wording.finding_sentence(finding, filters.type, name, since),
-            "evidence": wording.evidence(finding, filters.type), "clues": search.clues(finding),
-            "next_step": search.next_step(finding),
-            "here": play_link(filters, **here), "rest": play_link(filters, **rest),
+            "finding": finding,
+            "sentence": wording.finding_sentence(finding, filters.type, name, since, names.get(finding.player)),
+            "evidence": wording.evidence(finding, filters.type, search.starts_of(finding)), "clues": search.clues(finding),
+            "advice": advise(finding, filters.type), "also": [card(other) for other in finding.also],
+            "behind": look_behind(search, finding) if finding.label != "Early sign" and lead else None,
+            "here": here and play_link(filters, **here), "rest": rest and play_link(filters, **rest),
         }
-    lists = [("What stands out from other teams", habits), ("When it goes better or worse", splits),
-             ("What has changed this season", changes), ("How their sets start" if subject else "How sets start", starts)]
-    def cards(early):
-        chosen = [(heading, [f for f in found if (f.label == "Early sign") == early]) for heading, found in lists]
-        return [(heading, [card(f) for f in found]) for heading, found in chosen if found]
-    return {"lists": cards(early=False), "early": cards(early=True),
-            "compared": search.compared, "by_chance": search.by_chance, "subject": subject,
-            "limits": findings}
+
+    def cards(label):
+        chosen = [(heading, [f for f in found if f.label == label and not any(f is other for other in closest)])
+                  for heading, found in lists]
+        return [(heading, [card(f, lead=True) for f in found]) for heading, found in chosen if found]
+    return {"lists": ([("Strong trends", [card(f, lead=True) for f in strong])] if strong else []) + cards("Trend"),
+            "early": cards("Early sign") if search.subject else [],
+            "closest": [("Closest to being a trend, but not proven", [card(f) for f in closest])] if closest else [],
+            "compared": search.compared, "by_chance": search.compared * findings.CHANCE, "subject": search.subject,
+            "limits": findings, "averages": search.averages}
 
 
 def through_chart(filters):

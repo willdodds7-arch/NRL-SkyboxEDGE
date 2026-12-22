@@ -31,8 +31,7 @@
 .usual small { margin-left: .5rem; color: var(--soft); }
 .stage .usual td { white-space: normal; }
 .gap { margin-top: 1.2rem; }
-.bare, .card .usual-plays { border: 0; border-radius: 0; background: none; box-shadow: none; }
-.stepper { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .6rem .3rem 0; font-variant-numeric: tabular-nums; }
+.card .usual-plays { border: 0; border-radius: 0; background: none; box-shadow: none; }
 
 .window { overflow: hidden; border-radius: 9px; }
 .scene { max-width: none; }
@@ -53,8 +52,8 @@
 .side { white-space: nowrap; margin-right: 1rem; }
 .side .key { display: inline-block; margin: 0 .5rem 0 0; }
 
-.games { display: flex; gap: 2px; list-style: none; margin: 0; padding: .3rem 0; min-width: max-content; }
-.games li { flex: 1; min-width: 1.5rem; text-align: center; font-size: .75rem; color: var(--soft); font-variant-numeric: tabular-nums; }
+.rounds { display: flex; gap: 2px; list-style: none; margin: 0; padding: .3rem 0; min-width: max-content; }
+.rounds li { flex: 1; min-width: 1.5rem; text-align: center; font-size: .75rem; color: var(--soft); font-variant-numeric: tabular-nums; }
 .bars { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; height: 6.5rem; border-bottom: 1px solid var(--axis); }
 .bars i { display: block; width: 1rem; border-radius: 4px; }
 .bars .right, .key.right { background: linear-gradient(to top, var(--bar), var(--bar-end)); }

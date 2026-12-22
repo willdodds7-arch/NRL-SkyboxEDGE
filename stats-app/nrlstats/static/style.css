@@ -99,6 +99,7 @@ h1 .chip { font-size: 1rem; vertical-align: .35em; }
 small { display: inline-block; min-width: 3rem; font-size: .8rem; }
 
 .scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--hair); border-radius: var(--radius); box-shadow: var(--raised); }
+.bare { border: 0; border-radius: 0; background: none; box-shadow: none; }
 table { width: 100%; border-collapse: collapse; font-size: .925rem; }
 th { font-size: .8rem; font-weight: 600; color: var(--soft); text-align: left; vertical-align: bottom; }
 th, td { padding: .5rem .75rem; border-bottom: 1px solid var(--line); }
@@ -170,6 +171,8 @@ tbody th { color: inherit; font-size: inherit; vertical-align: top; }
 
 h3 { margin: 0 0 .4rem; font-size: 1rem; line-height: 1.4; }
 .insights { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
+.insights + h3, .insights + details { margin-top: 1rem; }
+.insights + details .insights { margin-top: .75rem; }
 .insight { display: grid; gap: 1rem 1.5rem; align-items: end; }
 .insight p { margin: .3rem 0 0; max-width: 42rem; }
 @media (min-width: 48rem) { .insight { grid-template-columns: 1fr 20rem; } }
@@ -206,6 +209,19 @@ main:has(> .stage) { max-width: none; padding-bottom: 1.5rem; }
 .stage .filters select { width: 100%; }
 .stage .filters button { grid-column: span 4; }
 .stage .reset { grid-column: span 2; margin: 0; }
+.stage .filters details { grid-column: 1 / -1; }
+.stage .filters .filters label { grid-column: span 3; }
+.stage .heading .filters { display: block; }
+.stage .tiles { grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: .8rem; }
+.stage .steps { font-size: .9rem; }
+.stage .under { flex-direction: column; margin: 0; }
+.stage .profile li { grid-template-columns: 6.5rem 3rem 1fr 1.6rem; gap: .5rem; }
+.stage > div:last-child :is(th, td) { padding-inline: .25rem; font-size: .8125rem; white-space: normal; }
+.stage > div:last-child th { font-size: .75rem; }
+.stage > div:last-child .place { min-width: 1.5rem; padding-inline: .2rem; }
+.stage > div:last-child small { min-width: 0; }
+.links { display: grid; gap: .3rem; margin: 0; padding: 0; list-style: none; }
+.of-field .stepper { display: flex; flex-wrap: wrap; gap: .25rem 1rem; margin: .6rem .3rem; font-variant-numeric: tabular-nums; }
 .of-field { padding: .65rem; }
 .of-field .heading { padding: .1rem .3rem .5rem; }
 .of-field h1, .of-field h2 { margin: 0; font-size: 1.25rem; line-height: 1.25; }
@@ -234,6 +250,7 @@ main:has(> .stage) { max-width: none; padding-bottom: 1.5rem; }
   .stage { grid-template-columns: minmax(0, 1fr); gap: .9rem; }
   .stage > div { display: contents; }
   .stage > div > * { order: 4; }
+  .stage > div:first-child > * { order: 5; }
   .stage > div > .top-line { order: 0; }
   .stage > div > .filters { order: 1; }
   .stage > div > .choices { order: 2; }

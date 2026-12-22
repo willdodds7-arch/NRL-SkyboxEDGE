@@ -1,20 +1,26 @@
 {% extends "base.html" %}
 {% from "_parts.html" import chip, team_link, filter_bar, tiles as stat_tiles with context %}
+{% from "_map.html" import map_card with context %}
 {% set log_columns = ['points', 'tries', 'try_assists', 'line_breaks', 'run_metres', 'tackles', 'missed_tackles', 'errors'] %}
 {% block title %}{{ person.name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
 {% block content %}
-<h1>{{ person.name }}</h1>
-{% if log %}
-<p class="under">{{ team_link(g.teams[log[-1].team_id], filters.season) }} <span>{{ position }}</span></p>
-{% endif %}
+<div class="stage">
+  <div>
+    <header class="top-line">
+      <h1>{{ person.name }}</h1>
+      {% if log %}<p class="under">{{ team_link(g.teams[log[-1].team_id], filters.season) }} <span>{{ position }}</span></p>{% endif %}
+    </header>
 {% call filter_bar(filters, season_options, round_options, none, positions) %}
+  {% for name in ('map', 'by') if request.args.get(name) %}<input type="hidden" name="{{ name }}" value="{{ request.args[name] }}">{% endfor %}
   <label>Chart
     <select name="stat">{% for key in chartable %}<option value="{{ key }}"{% if key == chart_stat.key %} selected{% endif %}>{{ stats[key].label }}</option>{% endfor %}</select>
   </label>
 {% endcall %}
+  </div>
+  <div class="middle">
 {% if log %}
-{{ stat_tiles(tiles, totals) }}
-<div class="split wide-left">
+{% if map %}{{ map_card(map, person.name) }}{% endif %}
   <section class="card">
     <h2>{{ chart_stat.label }} by round</h2>
     <div class="chart" style="--columns:{{ chart.columns|length }}">
@@ -31,6 +37,35 @@
     </div>
     <p class="note">A gap is a round without a game for this player. Select a column to open the match.</p>
   </section>
+<section class="card">
+  <h2>Match log</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th class="n">Round</th><th>Opponent</th><th>Position</th><th class="n">Mins</th>{% if chart_stat.key not in log_columns %}<th class="n">{{ chart_stat.label }}</th>{% endif %}<th class="n">Points</th><th class="n">Tries</th><th class="n">Try assists</th><th class="n">Line breaks</th><th class="n">Run metres</th><th class="n">Tackles</th><th class="n">Missed</th><th class="n">Errors</th></tr></thead>
+    <tbody>
+    {% for row in log|reverse %}
+      <tr><td class="n"><a href="{{ url_for('match', match_id=row.match_id) }}">{{ row.round }}</a></td><td>{{ 'v' if row.at_home else 'at' }} {{ chip(g.teams[row.opponent_id]) }}</td><td>{{ row.position }}</td><td class="n">{{ show('tries', row.minutes) }}</td>{% if chart_stat.key not in log_columns %}<td class="n">{{ show(chart_stat.key, row[chart_stat.key]) }}</td>{% endif %}{% for key in log_columns %}<td class="n">{{ show(key, row[key]) }}</td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% else %}
+<p class="empty">{{ person.name }} has no games with these filters.</p>
+{% endif %}
+<section class="card">
+  <h2>By season</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th>Season</th><th>Team</th><th class="n">Games</th><th class="n">Points</th><th class="n">Tries</th><th class="n">Try assists</th><th class="n">Run metres per game</th><th class="n">Tackles per game</th><th class="n">Tackle efficiency</th></tr></thead>
+    <tbody>
+    {% for row in history %}
+      <tr><td><a href="{{ url_for('player', player_id=person.player_id, season=row.season) }}">{{ row.season }}</a></td><td>{% for team in team_rows(row.team_ids) %}{{ chip(team) }} {% endfor %}</td><td class="n">{{ row.games }}</td><td class="n">{{ show('points', row.points) }}</td><td class="n">{{ show('tries', row.tries) }}</td><td class="n">{{ show('try_assists', row.try_assists) }}</td><td class="n">{{ show('run_metres', row.run_metres, 'game') }}</td><td class="n">{{ show('tackles', row.tackles, 'game') }}</td><td class="n">{{ show('tackle_efficiency', row.tackle_efficiency) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+  </div>
+  <div>
+{% if log %}
+{{ stat_tiles(tiles, totals) }}
   <section class="card">
     <h2>Compared with others at {{ position|lower }}</h2>
     {% if profile %}
@@ -44,30 +79,7 @@
     <p class="empty">Not enough games at this position to compare.</p>
     {% endif %}
   </section>
-</div>
-<section>
-  <h2>Match log</h2>
-  <div class="scroll"><table>
-    <thead><tr><th class="n">Round</th><th>Opponent</th><th>Position</th><th class="n">Mins</th>{% if chart_stat.key not in log_columns %}<th class="n">{{ chart_stat.label }}</th>{% endif %}<th class="n">Points</th><th class="n">Tries</th><th class="n">Try assists</th><th class="n">Line breaks</th><th class="n">Run metres</th><th class="n">Tackles</th><th class="n">Missed</th><th class="n">Errors</th></tr></thead>
-    <tbody>
-    {% for row in log|reverse %}
-      <tr><td class="n"><a href="{{ url_for('match', match_id=row.match_id) }}">{{ row.round }}</a></td><td>{{ 'v' if row.at_home else 'at' }} {{ chip(g.teams[row.opponent_id]) }}</td><td>{{ row.position }}</td><td class="n">{{ show('tries', row.minutes) }}</td>{% if chart_stat.key not in log_columns %}<td class="n">{{ show(chart_stat.key, row[chart_stat.key]) }}</td>{% endif %}{% for key in log_columns %}<td class="n">{{ show(key, row[key]) }}</td>{% endfor %}</tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
-</section>
-{% else %}
-<p class="empty">{{ person.name }} has no games with these filters.</p>
 {% endif %}
-<section>
-  <h2>By season</h2>
-  <div class="scroll"><table>
-    <thead><tr><th>Season</th><th>Team</th><th class="n">Games</th><th class="n">Points</th><th class="n">Tries</th><th class="n">Try assists</th><th class="n">Run metres per game</th><th class="n">Tackles per game</th><th class="n">Tackle efficiency</th></tr></thead>
-    <tbody>
-    {% for row in history %}
-      <tr><td><a href="{{ url_for('player', player_id=person.player_id, season=row.season) }}">{{ row.season }}</a></td><td>{% for team in team_rows(row.team_ids) %}{{ chip(team) }} {% endfor %}</td><td class="n">{{ row.games }}</td><td class="n">{{ show('points', row.points) }}</td><td class="n">{{ show('tries', row.tries) }}</td><td class="n">{{ show('try_assists', row.try_assists) }}</td><td class="n">{{ show('run_metres', row.run_metres, 'game') }}</td><td class="n">{{ show('tackles', row.tackles, 'game') }}</td><td class="n">{{ show('tackle_efficiency', row.tackle_efficiency) }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
-</section>
+  </div>
+</div>
 {% endblock %}
