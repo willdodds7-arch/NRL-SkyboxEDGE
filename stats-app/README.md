@@ -22,8 +22,15 @@ python manage.py run             # then open http://127.0.0.1:5000
 
 On a Mac, port 5000 may be taken by AirPlay. Use `python manage.py run --port 5050`.
 
-To share it without a server, `python manage.py preview` saves the newest season as plain
-files in `data/preview`. Season and round filters do not work in that copy.
+To share it without a server, save it as a folder of files. The app then runs inside the
+visitor's browser, using [Pyodide](https://pyodide.org), and every filter works:
+
+```sh
+npm pack pyodide@314.0.8 && tar xzf pyodide-314.0.8.tgz
+python manage.py preview package     # writes data/preview
+```
+
+The folder holds the whole database, so the command refuses real data.
 
 Run the tests with `pip install -r requirements-dev.txt` and then `pytest`.
 
@@ -60,7 +67,7 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/insights.py` | Finds trends, winning patterns and unusual games, with the rules at the top |
 | `nrlstats/matchup.py` | Finds player mismatches between two teams |
 | `nrlstats/web.py` | Filters and pages |
-| `nrlstats/preview.py` | Saves the site as plain files, with `preview.js` standing in for the server |
+| `nrlstats/preview.py` | Saves the site as files that run in a browser, with `preview.js` and `preview_worker.js` |
 
 ## Add a real data source
 

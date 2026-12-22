@@ -1,155 +1,105 @@
-"""Saves the site as plain files, for a preview that needs no server.
+"""Saves the site as a folder of files that runs without a server.
 
-The pages are the real ones, rendered in advance for the newest season. Filters
-work where every combination has been saved, and are switched off elsewhere.
-Each page gets a short name such as `team-cbc`, which is also its address after
-the `#`, so the back button and links work.
+The visitor's browser runs this same Python app, using Pyodide (Python built
+for browsers). So every page and filter works, with nothing written twice.
+`preview.js` shows the pages and `preview_worker.js` runs the app behind them.
+Everything the visitor can open is in the folder, including the whole database,
+so never share a preview of private data.
 """
 
+import importlib.util
 import json
 import re
 import shutil
-from html import escape, unescape
+import sqlite3
+import zipfile
+from contextlib import closing
 from pathlib import Path
-from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from . import create_app
-from .stats import POSITIONS, STATS
 
-STATIC = Path(__file__).with_name("static")
-PAGES_PER_FILE = 64
-
-# The filters that work in the preview, in the order they appear in a page's name.
-CHOICES = {
-    "insights": ["team"],
-    "leaderboards": ["stat", "by", "mode", "position", "team"],
-    "players": ["team", "position", "page"],
-    "matchup": ["us", "them"],
-}
-DEFAULTS = {"stat": "run_metres", "by": "players", "mode": "game", "page": "1"}
+HERE = Path(__file__).parent
+PACKAGES = ["flask", "werkzeug", "jinja2", "markupsafe", "click", "blinker", "itsdangerous"]
+ENGINE = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "pyodide-lock.json"]
+UNUSED = ("unittest/", "xmlrpc/", "doctest.py", "pydoc.py", "imaplib.py", "mailbox.py")
+ENCODINGS = {"__init__", "aliases", "ascii", "utf_8", "utf_8_sig", "latin_1", "idna", "punycode", "cp437",
+             "cp1252", "unicode_escape", "raw_unicode_escape", "utf_16", "utf_32"}
+DESCRIPTION = (
+    "Rugby league statistics web app with made-up sample data. Browse team insights, plays on a field map, "
+    "leaderboards, player and team pages, match pages and a two-team match-up, all with working filters."
+)
 
 
-def page_name(address):
-    """`/leaderboards?stat=tries` becomes `leaderboards-tries`. preview.js does the same."""
-    parts = urlsplit(address)
-    route, _, item = parts.path.strip("/").partition("/")
-    route = route or "home"
-    if item:
-        return f"{route}-{item}"
-    values = dict(parse_qsl(parts.query))
-    words = [route] + [values[key] for key in CHOICES.get(route, [])
-                       if values.get(key) and values[key] != DEFAULTS.get(key)]
-    return re.sub(r"[^A-Za-z0-9]+", "-", "-".join(words))
-
-
-def addresses(client):
-    """Every address to save, with the ids found from the pages themselves."""
-    teams = re.findall(r'<option value="(\w+)"', re.search(
-        r'<select name="team">.*?</select>', client.get("/players").text, re.S)[0])
-    yield from ("/", "/teams", "/insights", "/matchup")
-    for team in teams:
-        yield f"/teams/{team}"
-        yield f"/insights?team={team}"
-        yield from (f"/matchup?us={team}&them={other}" for other in teams if other != team)
-    for stat in STATS:
-        for by in ("players", "teams", "conceded"):
-            for mode in ("game", "total"):
-                for position in ("", *POSITIONS):
-                    yield "/leaderboards?" + urlencode(
-                        {"stat": stat, "by": by, "mode": mode, "position": position})
-        yield from (f"/leaderboards?stat={stat}&mode={mode}&team={team}"
-                    for team in teams for mode in ("game", "total"))
-    for team in ("", *teams):
-        for position in ("", *POSITIONS):
-            query = urlencode({"team": team, "position": position})
-            total = int(re.search(r'class="note">(\d+) player', client.get(f"/players?{query}").text)[1])
-            yield from (f"/players?{query}&page={page}" for page in range(1, max(1, -(-total // 50)) + 1))
-
-
-def write_preview(db_path, folder):
-    client = create_app(db_path).test_client()
-    folder = Path(folder)
+def write_preview(db_path, engine, folder):
+    """`engine` is an unpacked copy of the npm package `pyodide`. Returns the size in bytes."""
+    engine, folder = Path(engine), Path(folder)
+    missing = [name for name in [*ENGINE, "python_stdlib.zip"] if not (engine / name).is_file()]
+    if missing:
+        raise FileNotFoundError(f"{engine} is not the pyodide package: it has no {', '.join(missing)}")
+    with closing(sqlite3.connect(db_path)) as db:
+        if not db.execute("SELECT is_sample FROM source").fetchone()[0]:
+            raise ValueError("A preview holds the whole database, so it is only made from sample data")
+        data = _data(db)
     if folder.exists():
         shutil.rmtree(folder)
     folder.mkdir(parents=True)
 
-    pages, waiting = {}, list(addresses(client))
-    names = {page_name(address) for address in waiting}
-    waiting_items = set()
-    while waiting:
-        address = waiting.pop(0)
-        name = page_name(address)
-        if name in pages:
-            continue
-        html = client.get(address).text
-        # Players and matches are saved when a saved page links to them.
-        for link in map(unescape, re.findall(r'href="(/(?:players|matches|teams)/[^"]+)"', html)):
-            path = urlsplit(link).path
-            if path not in waiting_items:
-                waiting_items.add(path)
-                names.add(page_name(path))
-                waiting.append(path)
-        pages[name] = html
-    newest = re.search(r"<h1>Season (\d+)", pages["home"])[1]
+    for name in ENGINE:
+        shutil.copyfile(engine / name, folder / name)
+    for script in ("preview.js", "preview_worker.js"):
+        shutil.copyfile(HERE / script, folder / script)
+    for path in (HERE / "static").iterdir():
+        text = path.read_text(encoding="utf-8")
+        (folder / path.name).write_text(_themed(text) if path.suffix == ".css" else text, encoding="utf-8")
+    # Plain text, not archives: some hosts refuse those, and text can be read by whoever checks it.
+    for name, content in (("library.json", _library(engine)), ("app.json", _app()), ("data.json", data)):
+        (folder / name).write_text(json.dumps(content, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    sizes = {path.name: path.stat().st_size for path in folder.iterdir() if path.suffix in (".json", ".wasm")}
+    (folder / "sizes.json").write_text(json.dumps(sizes), encoding="utf-8")
 
-    saved = {name: {"title": unescape(re.search(r"<title>(.*?)</title>", html, re.S)[1]),
-                    "html": _main(name, html, names, newest)} for name, html in pages.items()}
-    where, numbers = {}, sorted(saved)
-    for number, start in enumerate(range(0, len(numbers), PAGES_PER_FILE)):
-        chunk = numbers[start:start + PAGES_PER_FILE]
-        where.update(dict.fromkeys(chunk, number))
-        _write_json(folder / f"pages-{number}.json", {name: saved[name] for name in chunk})
-    _write_json(folder / "where.json", where)
-
-    home = _links(pages["home"], names, newest)
-    home = home.replace("/static/", "")
-    home = re.sub(r'<main id="main" class="wrap">.*?</main>',
-                  lambda _: f'<main id="main" class="wrap">{saved["home"]["html"]}</main>', home, flags=re.S)
-    home = re.sub(r"<title>.*?</title>", '<title>NRL stats preview</title>\n  <meta name="claude:search" content="'
-                  "Rugby league statistics web app with made-up sample data. Browse team insights, leaderboards, "
-                  'player and team pages, match pages and a two-team match-up.">', home, flags=re.S)
-    home = home.replace("Every club, player and result on this site is made up.",
-                        "Every club, player and result is made up. This is a saved preview, so greyed-out filters do not work here.")
-    home = home.replace("</head>", '  <script src="preview.js" defer></script>\n</head>')
-    (folder / "index.html").write_text(home, encoding="utf-8")
-    shutil.copy(STATIC / "app.js", folder)
-    shutil.copy(Path(__file__).with_name("preview.js"), folder)
-    (folder / "style.css").write_text(_themed((STATIC / "style.css").read_text(encoding="utf-8")), encoding="utf-8")
-    return len(saved)
+    html = create_app(db_path).test_client().get("/").text.replace("/static/", "")
+    html = html.replace("<title>", f'<meta name="claude:search" content="{DESCRIPTION}">\n  <title>', 1)
+    html = re.sub(r"<title>.*?</title>", "<title>NRL stats preview</title>", html, flags=re.S)
+    html = html.replace("</head>", '  <script src="preview.js" defer></script>\n</head>')
+    (folder / "index.html").write_text(html, encoding="utf-8")
+    return sum(path.stat().st_size for path in folder.iterdir())
 
 
-def _write_json(path, data):
-    path.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+def _library(engine):
+    """Python's own library as {path: source}, without the parts a web app never uses."""
+    with zipfile.ZipFile(engine / "python_stdlib.zip") as archive:
+        return {name: archive.read(name).decode("utf-8") for name in archive.namelist()
+                if name.endswith((".py", ".txt")) and not name.startswith(UNUSED)
+                and not (name.startswith("encodings/") and Path(name).stem not in ENCODINGS)}
 
 
-def _main(name, html, names, newest):
-    main = re.search(r'<main id="main" class="wrap">(.*?)</main>', html, re.S)[1]
-    main = re.sub(r">\s+<", "> <", re.sub(r"\s+", " ", main)).strip()
-    route = name.split("-")[0]
-    # Item pages share a first word with their list, but have no filters that work.
-    allowed = [] if re.match(r"players-p\d|teams-", name) else CHOICES.get(route, [])
-    main = main.replace('<form class="filters"', f'<form class="filters" data-route="{route}"')
-    main = re.sub(r'<(select|input type="search") name="(\w+)"', lambda tag: tag[0] + (
-        "" if tag[2] in allowed else " disabled"), main)
-    main = re.sub(r'<a class="reset".*?</a>', "", main)
-    return _links(main, names, newest)
+def _app():
+    """This app and the packages it needs, as {path: source}."""
+    files = {}
+    for name in [__package__, *PACKAGES]:
+        root = Path(importlib.util.find_spec(name).origin).parent
+        for path in sorted(root.rglob("*")):
+            if path.suffix in (".py", ".html", ".sql"):
+                files[(Path(name) / path.relative_to(root)).as_posix()] = path.read_text(encoding="utf-8")
+    # Werkzeug and Flask look up their own versions.
+    for name in PACKAGES:
+        packages = Path(importlib.util.find_spec(name).origin).parent.parent
+        for path in packages.glob(f"{name}-*.dist-info/METADATA"):
+            files[f"{path.parent.name}/METADATA"] = path.read_text(encoding="utf-8")
+    return files
 
 
-def _links(html, names, newest):
-    """Points links at saved pages. A link to anything else becomes plain text."""
-    def swap(match):
-        before, address, after, inside = match[1], unescape(match[2]), match[3], match[4]
-        name = page_name(address)
-        season = dict(parse_qsl(urlsplit(address).query)).get("season", newest)
-        if name in names and season == newest:
-            return f'<a{before} href="#{escape(name)}"{after}>{inside}</a>'
-        return f"<span>{inside}</span>"
-    return re.sub(r'<a([^>]*?) href="(/[^"]*)"([^>]*)>(.*?)</a>', swap, html, flags=re.S)
+def _data(db):
+    """Every table as {name: rows}. Tables are in the order schema.sql makes them."""
+    names = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY rowid")]
+    return {name: db.execute(f"SELECT * FROM {name}").fetchall() for name in names}
 
 
 def _themed(css):
-    """The preview's viewer can force light or dark, so repeat the colours for it."""
-    light = re.search(r":root \{(.*?)\n\}", css, re.S)[1].replace("color-scheme: light dark;", "color-scheme: light;")
-    dark = re.search(r"prefers-color-scheme: dark\) \{\s*:root \{(.*?)\n  \}", css, re.S)[1]
-    return (f"{css}\n:root[data-theme=light] {{{light}\n}}\n"
-            f":root[data-theme=dark] {{\n  color-scheme: dark;{dark}\n}}\n")
+    """The preview's viewer can force light or dark, so repeat the colours for each."""
+    light = re.search(r"^:root \{(.*?)\}", css, re.S | re.M)
+    dark = re.search(r"@media \(prefers-color-scheme: dark\) \{\s*:root \{(.*?)\}\s*\}", css, re.S)
+    if not (light and dark):
+        return css
+    return (f"{css}\n:root[data-theme=light] {{{light[1].replace('light dark', 'light')}}}\n"
+            f":root[data-theme=dark] {{ color-scheme: dark; {dark[1]}}}\n")
