@@ -94,13 +94,15 @@ FILES = {
         "match_id": _text, "season": _integer, "round": _integer,
         "stage": _one_of(["regular", "finals"]), "date": _date,
         "home_team_id": _text, "away_team_id": _text,
-        "home_score": _integer, "away_score": _integer,
+        "home_score": _integer, "away_score": _integer, "weather": _optional(_one_of(["Dry", "Wet"])),
     },
     "byes": {"season": _integer, "round": _integer, "team_id": _text},
     "player_match_stats": {
         "match_id": _text, "player_id": _text, "team_id": _text,
         "position": _one_of(POSITIONS), "jersey": _optional_integer,
         **{stat: _optional_integer for stat in RAW_STATS},
+        "distance": _decimal(0, 30_000), "high_speed_metres": _decimal(0, 10_000), "sprints": _optional_integer,
+        "top_speed": _decimal(0, 15),
     },
     "plays": {
         "play_id": _text, "match_id": _text, "number": _integer, "team_id": _text, "clock": _integer,
@@ -109,6 +111,8 @@ FILES = {
         "x": ALONG, "y": ACROSS, "end_x": ALONG, "end_y": ACROSS,
         "result": _optional(_one_of(RESULTS)), "line_break": _optional(_one_of(["0", "1"])),
         "clip_start": _decimal(0, 100_000), "clip_end": _decimal(0, 100_000),
+        "line_back": _decimal(-20, 60), "line_width": _decimal(0, 80), "line_speed": _decimal(-10, 12),
+        "attack_back": _decimal(-20, 60),
     },
     "play_actions": {
         "play_id": _text, "number": _integer, "type": _one_of(list(ACTIONS)), "kind": _optional(_text),
@@ -117,6 +121,8 @@ FILES = {
         "outcome": _optional(_text), "clock": _decimal(0, 10_000), "seconds": _decimal(0, 60), "defenders": _optional_integer,
         "contact": _optional(_one_of(CONTACT)), "reason": _optional(_one_of(REASONS)),
         "reason_by": _optional(_one_of(["tagger", "app"])),
+        "closest": _decimal(0, 150), "closest_player_id": _optional(_text),
+        "contact_x": ALONG, "contested": _optional(_one_of(["0", "1"])), "restart": _optional(_one_of(["0", "1"])),
     },
     "spells": {
         "match_id": _text, "player_id": _text, "seconds_on": _integer, "seconds_off": _integer,
@@ -126,7 +132,9 @@ PLAY_FILES = {"plays", "play_actions", "spells"}  # a source without play-by-pla
 OPTIONAL_COLUMNS = {
     "jersey", *RAW_STATS, "score_for", "score_against", "set_start", "tackle", "x", "y", "end_x", "end_y",
     "result", "line_break", "clip_start", "clip_end", "kind", "other_player_id", "outcome", "seconds", "defenders",
-    "contact", "reason", "reason_by",
+    "contact", "reason", "reason_by", "closest", "closest_player_id",
+    "weather", "contact_x", "contested", "restart", "line_back", "line_width", "line_speed", "attack_back",
+    "distance", "high_speed_metres", "sprints", "top_speed",
 }
 KEYS = {
     "teams": ["team_id"], "players": ["player_id"], "matches": ["match_id"],
@@ -267,7 +275,7 @@ def _check_plays(data, matches, players, errors):
             errors.append(f"{row['_where']}: unknown play_id {row['play_id']!r}")
         elif play["match_id"] in matches and row["team_id"] not in sides(matches[play["match_id"]]):
             errors.append(f"{row['_where']}: team {row['team_id']!r} did not play in this match")
-        for column in ("player_id", "other_player_id"):
+        for column in ("player_id", "other_player_id", "closest_player_id"):
             if row[column] is not None and row[column] not in players:
                 errors.append(f"{row['_where']}: unknown {column} {row[column]!r}")
         for column, options in (("kind", action.kinds), ("outcome", action.outcomes)):
@@ -318,8 +326,15 @@ def _merge_existing(db_path, source, data, errors):
 
 
 def _add_context(db):
-    """Work out what each action needs to explain it: the play-the-ball before it
-    and how hard and how long its player had been working."""
+    """Work out what each action needs to explain it: the play-the-ball before it, the
+    positions of its players, and how hard and how long its player had been working."""
+    for ours, player in (("position", "player_id"), ("other_position", "other_player_id")):
+        db.execute(
+            f"UPDATE play_actions SET {ours} = (SELECT s.position FROM player_match_stats s JOIN plays p"
+            f" ON p.match_id = s.match_id WHERE p.play_id = play_actions.play_id AND s.player_id = play_actions.{player})")
+    # A source that marks set restarts leaves the other penalties blank.
+    if db.execute("SELECT 1 FROM play_actions WHERE restart = 1 LIMIT 1").fetchone():
+        db.execute("UPDATE play_actions SET restart = 0 WHERE type = 'penalty' AND restart IS NULL")
     db.execute("""
         UPDATE plays SET ruck_before = (
             SELECT a.seconds FROM plays b JOIN play_actions a ON a.play_id = b.play_id

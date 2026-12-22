@@ -150,37 +150,49 @@ def find(filters):
     search = findings.Search(g.db, filters)
     subject = search.subject
     if subject:
-        habits, changes = search.habits(subject), search.changes(subject)
+        habits, splits, changes = search.together(subject)
+        players = search.players(subject)
+        # This is about whole games, so it sits with the runs, and only when nothing narrows them.
+        moves = search.movement(subject) if filters.type == "run" and search.follows_whole_games and filters.team else []
     else:
         # Early signs for every team at once would swamp the page.
         habits = [f for team in g.teams for f in search.habits(team, trends_only=True)]
         habits.sort(key=lambda f: (findings.LABELS.index(f.label), -abs(f.gap)))
-        habits, changes = habits[:findings.SHOWN], []
-    splits = search.splits()
+        habits, splits, changes, players, moves = habits[:findings.SHOWN], search.splits(), [], [], []
     # Sets are not one type of play, so this one card sits with the restarts, and only when nothing narrows them.
     starts = []
     if filters.type == "restart" and search.follows_whole_games:
         starts = search.set_starts(subject) if subject else [
             f for team in g.teams for f in search.set_starts(team, trends_only=True)][:findings.SHOWN]
 
+    names = dict(g.db.execute("SELECT player_id, name FROM players").fetchall())
+    lists = [("What stands out from other teams", habits), ("When it goes better or worse", splits),
+             ("What has changed this season", changes),
+             ("Players who stand out", players), ("How far and fast they move", moves),
+             ("How their sets start" if subject else "How sets start", starts)]
+    unproven = [f for _, found in lists for f in found if f.label == "Early sign"]
+    closest = sorted(unproven, key=lambda f: -f.closeness)[:findings.CLOSEST_SHOWN] if subject else []
+
     def card(finding):
         name = g.teams[finding.team]["name"] if finding.team else None
         since = search.round_of(finding) if finding.since else None
         here, rest = search.links(finding)
         return {
-            "finding": finding, "sentence": wording.finding_sentence(finding, filters.type, name, since),
+            "finding": finding,
+            "sentence": wording.finding_sentence(finding, filters.type, name, since, names.get(finding.player)),
             "evidence": wording.evidence(finding, filters.type), "clues": search.clues(finding),
             "next_step": search.next_step(finding),
             "here": play_link(filters, **here), "rest": play_link(filters, **rest),
         }
-    lists = [("What stands out from other teams", habits), ("When it goes better or worse", splits),
-             ("What has changed this season", changes), ("How their sets start" if subject else "How sets start", starts)]
+
     def cards(early):
-        chosen = [(heading, [f for f in found if (f.label == "Early sign") == early]) for heading, found in lists]
+        chosen = [(heading, [f for f in found if (f.label == "Early sign") == early
+                             and not any(f is other for other in closest)]) for heading, found in lists]
         return [(heading, [card(f) for f in found]) for heading, found in chosen if found]
     return {"lists": cards(early=False), "early": cards(early=True),
+            "closest": [("Closest to being a trend, but not proven", [card(f) for f in closest])] if closest else [],
             "compared": search.compared, "by_chance": search.by_chance, "subject": subject,
-            "limits": findings}
+            "limits": findings, "averages": search.averages}
 
 
 def through_chart(filters):

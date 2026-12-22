@@ -7,6 +7,8 @@ summaries and findings from ACTIONS and DIMENSIONS.
 
 from dataclasses import dataclass, field
 
+from .stats import POSITIONS
+
 SET_STARTS = ["Kick-off", "Kick return", "Handover", "Error", "Penalty", "Drop-out",
               "20 m tap", "Scrum", "40/20", "Set restart"]
 RESULTS = ["Tackle", "Try", "Error", "Penalty", "Kick", "Touch"]
@@ -41,12 +43,12 @@ WON = "a.outcome IN ('Regathered', 'Try', 'Forced drop-out', 'Knocked on by them
 ACTIONS = {action.key: action for action in [
     Action("kick", "Kicks", "kick",
            ["Bomb", "Grubber", "Crossfield", "Chip", "Clearing", "40/20 attempt"], KICK_OUTCOMES, WON,
-           "won", "Won", True, "Kicker", "Caught by", "end", ("length",)),
+           "won", "Won", True, "Kicker", "Caught by", "end", ("length", "origin", "contested", "receiver")),
     Action("pass", "Passes", "pass",
            ["Dummy half", "Short", "Long", "Cut-out", "Offload"],
            ["Caught", "Dropped", "Forward", "Intercepted"],
            "a.outcome IN ('Dropped', 'Forward', 'Intercepted')",
-           "went wrong", "Went wrong", False, "Passer", "Receiver", "start", ("length",)),
+           "went wrong", "Went wrong", False, "Passer", "Receiver", "start", ("length", "receiver")),
     Action("run", "Runs", "run", ["Hit-up", "Edge run", "Dummy-half run", "Kick return", "Support run"],
            ["Tackled", "Line break", "Try", "Passed", "Error", "Penalty", "Touch"],
            "a.outcome IN ('Line break', 'Try')",
@@ -63,10 +65,10 @@ ACTIONS = {action.key: action for action in [
     Action("penalty", "Penalties", "penalty",
            ["Ruck infringement", "Offside", "High tackle", "Holding down", "Dissent", "Other"], [],
            "a.kind IN ('Ruck infringement', 'Holding down')", "were in the ruck", "In the ruck", False,
-           "Player penalised"),
+           "Player penalised", slices=("given",)),
     # Kept apart from kicks, so they do not blur how well a team kicks in general play.
     Action("restart", "Restarts", "restart", ["Kick-off", "Drop-out", "Touch finder"], KICK_OUTCOMES, WON,
-           "won back", "Won back", True, "Kicker", "Caught by", "end", ("length",)),
+           "won back", "Won back", True, "Kicker", "Caught by", "end", ("length", "contested")),
     Action("goal", "Shots at goal", "shot at goal", ["Conversion", "Penalty goal", "Field goal"], ["Goal", "Missed"],
            "a.outcome = 'Goal'", "successful", "Successful", True, "Kicker", slices=("length",)),
 ]}
@@ -91,6 +93,60 @@ CHANCES = {
     # All errors together are already counted per run and pass.
     "error": Chance("runs and passes", f"{_ACTIONS_OF} ('run', 'pass')", overall=False, kinds=None),
 }
+
+
+@dataclass(frozen=True)
+class Average:
+    """Something measured for each action, compared as an average."""
+    key: str
+    words: str  # finishes "3.1 ..."
+    sql: str
+    least: float  # the smallest gap that matters; first guesses, like the other limits
+    unit: str  # for the likely range
+    family: str = ""  # averages that largely move together, so only one is told
+    overall: bool = True  # False when it depends so much on the kind that a new mix would change it
+    of_player: bool = True  # False when it measures the whole line, not the player
+    counted: str = ""  # what the evidence counts, when that is not the plays
+
+
+_LENGTH = "sqrt((a.end_x - a.x) * (a.end_x - a.x) + (a.end_y - a.y) * (a.end_y - a.y))"
+AVERAGES = {
+    "run": [
+        Average("gained", "m gained a run", "a.end_x - a.x", 1.5, "metres", "run"),
+        Average("after", "m after contact a run", "a.end_x - a.contact_x", 0.75, "metres", "run"),
+        Average("before", "m before contact a run", "a.contact_x - a.x", 1, "metres", "run"),
+    ],
+    "kick": [
+        Average("far", "m a kick", _LENGTH, 5, "metres", overall=False),
+        Average("hang", "s in the air a kick", "a.seconds", 0.3, "seconds", overall=False),
+        Average("room", "m from the nearest defender a kick", "a.closest", 0.75, "metres"),
+    ],
+    "restart": [
+        Average("far", "m a kick", _LENGTH, 5, "metres", overall=False),
+        Average("hang", "s in the air a kick", "a.seconds", 0.3, "seconds", overall=False),
+    ],
+    "pass": [
+        Average("far", "m a pass", _LENGTH, 2, "metres", overall=False),
+        Average("room", "m from the nearest defender a pass", "a.closest", 0.75, "metres"),
+        Average("depth", "m behind the ball for the attack", "p.attack_back", 1, "metres", of_player=False),
+    ],
+    "tackle": [
+        Average("held", "s to complete a tackle", "a.seconds", 0.3, "seconds"),
+        Average("line_speed", "m a second of line speed", "p.line_speed", 0.3, "metres a second", of_player=False),
+        Average("line_back", "m back for the defensive line", "p.line_back", 1, "metres", of_player=False),
+        Average("line_width", "m wide for the defensive line", "p.line_width", 4, "metres", of_player=False),
+    ],
+}
+# From player_match_stats, so these are for whole games. `sql` is (total, what it is divided by).
+MOVEMENT = [
+    Average("distance", "m covered a minute", ("distance", "minutes"), 4, "metres", counted="player minutes"),
+    Average("high_speed", "m at high speed a minute", ("high_speed_metres", "minutes"), 1, "metres",
+            counted="player minutes"),
+    Average("sprints", "sprints every 10 minutes", ("sprints * 10.0", "minutes"), 0.3, "sprints",
+            counted="player minutes"),
+    Average("top_speed", "m a second at top speed", ("top_speed", "1"), 0.3, "metres a second",
+            counted="player games"),
+]
 
 
 @dataclass(frozen=True)
@@ -139,13 +195,23 @@ DIMENSIONS = {
                            " ELSE CAST(a.defenders AS TEXT) END", DEFENDERS),
     "contact": Dimension("In contact with", "a.contact", CONTACT),
     "reason": Dimension("Tagged reason", "a.reason", REASONS),
+    "venue": Dimension("Home or away", "CASE WHEN a.team_id = m.home_team_id THEN 'Home' ELSE 'Away' END",
+                       ["Home", "Away"], tendency=False),
+    "weather": Dimension("Weather", "m.weather", ["Dry", "Wet"], tendency=False),
+    "position": Dimension("Player's position", "a.position", POSITIONS),
+    "receiver": Dimension("Received by", "a.other_position", POSITIONS),
+    "origin": Dimension("Kicked from", _bands("a.x", (20, 40, 60, 80, 100), AREAS), AREAS),
+    "contested": Dimension("Contested", "CASE a.contested WHEN 1 THEN 'Contested' WHEN 0 THEN 'Not contested' END",
+                           ["Contested", "Not contested"]),
+    "given": Dimension("Given as", "CASE a.restart WHEN 1 THEN 'Set restart' WHEN 0 THEN 'Penalty' END",
+                       ["Set restart", "Penalty"]),
     "length": Dimension("Distance", _bands(LENGTH_SQUARED, (100, 400, 1600), LENGTHS), LENGTHS),
 }
 
 
 def dimensions_for(action):
     """The dimensions that make sense for this type of action."""
-    skip = {"length", "contact", "reason"} - set(action.slices)
+    skip = {"length", "contact", "reason", "receiver", "origin", "contested", "given"} - set(action.slices)
     if not action.kinds:
         skip.add("kind")
     if not action.outcomes:

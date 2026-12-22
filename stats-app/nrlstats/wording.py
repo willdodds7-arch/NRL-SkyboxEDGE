@@ -42,30 +42,49 @@ def situation(dimension, value):
             value, "with two or more defenders in contact"),
         "reason": lambda: f"tagged “{low}”",
         "length": lambda: f"of {low}",
+        "position": lambda: f"by {_people(low)}",
+        "receiver": lambda: f"to {_people(low)}",
+        "origin": lambda: f"from {AREAS[value]}",
+        "contested": lambda: low,
+        "venue": lambda: "at home" if value == "Home" else "away from home",
+        "weather": lambda: f"in the {low}",
+        "given": lambda: f"given as a {low}",
     }[dimension]()
+
+
+def _people(position):
+    """'wingers' for 'winger', but 'the interchange' and 'halfback' as 'halfbacks'."""
+    return {"interchange": "interchange players", "second row": "second rowers"}.get(position, position + "s")
 
 
 def percent(rate):
     return f"{100 * rate:.1f}%" if rate < 0.1 else f"{100 * rate:.0f}%"
 
 
-def _measure(kind, rate):
-    """How a group of plays went, as (number, words that follow it)."""
+def _measure(kind, rate, which=""):
+    """How a group of plays went, as (number, words that follow it). `which` narrows the plays."""
     action = ACTIONS[kind]
     if kind == "ruck":
-        return f"{rate:.1f} s", "a play-the-ball"
+        return f"{rate:.1f} s", f"a play-the-ball{which}"
     if kind == "error":
-        return f"{100 * rate:.1f}", "errors per 100 runs and passes"
-    return percent(rate), f"of {action.label.lower()} {action.marked_label}"
+        return f"{100 * rate:.1f}", f"errors per 100 runs and passes{which}"
+    return percent(rate), f"of {action.label.lower()}{which} {action.marked_label}"
 
 
-def finding_sentence(finding, kind, team_name, since=None):
+def _narrowed(dimension, value):
+    """A situation as words straight after the name of the plays: ' on tackle 4'."""
+    words = situation(dimension, value)
+    return f" that were {words}" if dimension in ("contested", "kind") and not words.startswith("for ") else f" {words}"
+
+
+def finding_sentence(finding, kind, team_name, since=None, player=None):
     """One sentence that says what happened, with both numbers. It never says why.
-    `since` is the round a change starts from."""
+    `since` is the round a change starts from, and `player` a name."""
     here, rest = finding.rates
-    if finding.metres:
-        first, second = f"{here:.0f} m", f"{rest:.0f} m"
-        words = f"a kick, for {situation('kind', finding.value)}"
+    within = _narrowed(*finding.within) if finding.within and not finding.player else ""
+    if finding.average:
+        first, second = f"{here:.1f}", f"{rest:.1f}"
+        words = finding.average.words + within.replace(" that were ", " for ")
     elif finding.per:
         first, second = f"{100 * here:.1f}", f"{100 * rest:.1f}"
         name = ACTIONS[kind].label.lower()
@@ -77,19 +96,25 @@ def finding_sentence(finding, kind, team_name, since=None):
         first, second = percent(here), percent(rest)
         joined = situation(finding.dimension, finding.value)
         linking = "" if finding.dimension in ("outcome", "reason") or joined.startswith("for ") else "were "
-        words = f"of {ACTIONS[kind].label.lower()} {linking}{joined}"
+        words = f"of {ACTIONS[kind].label.lower()}{within} {linking}{joined}"
+        if finding.within and finding.within[0] == "kind" and not within.startswith(" for "):
+            words = f"of {KINDS.get(finding.within[1], finding.within[1].lower() + 's')} {linking}{joined}"
         if finding.of_sets:
             words = f"of sets started from: {finding.value[0].lower()}{finding.value[1:]}"
     else:
-        (first, words), (second, _) = _measure(kind, here), _measure(kind, rest)
-        if finding.dimension:
-            words += f" {situation(finding.dimension, finding.value)}" if finding.dimension != "kind" else \
-                f", for {situation('kind', finding.value)}"
+        which = _narrowed(finding.dimension, finding.value) if finding.dimension else within
+        (first, words), (second, _) = _measure(kind, here, which), _measure(kind, rest)
     versus = {"habit": "in games between other teams" if finding.against else "for the other teams",
               "split": "the rest of the time",
               "change": "in the earlier games"}[finding.kind]
     if finding.kind == "change":
-        words += f" in the last {finding.first[2]} games" + (f", since round {since}" if since else "")
+        words += f", in the last {finding.first[2]} games" + (f", since round {since}" if since else "")
+    if finding.player:
+        place = finding.within and finding.within[1].lower()
+        versus = f"for other teams’ {_people(place)}" if place else versus
+        team_name = f"{player or 'One player'} ({team_name}{', ' + place if place else ''})"
+    elif finding.within and finding.kind == "habit" and not finding.against:
+        versus = "for the other teams there" if finding.within[0] in ("area", "side", "origin") else "for the other teams"
     who = "All teams" if not team_name else f"Against {team_name}" if finding.against else team_name
     return f"{who}: {first} {words}, against {second} {versus}."
 
@@ -101,16 +126,16 @@ def evidence(finding, kind):
             return f"{plays:,} play-the-balls in {games} games"
         if kind == "error" and not finding.is_share:
             return f"{total:,} errors from {plays:,} runs and passes in {games} games"
-        if finding.metres:
-            return f"{plays:,} kicks in {games} games"
+        if finding.average:
+            return f"{plays:,.0f} {finding.average.counted or ACTIONS[kind].label.lower()} in {games} games"
         if finding.per:
             return f"{total:,} from {plays:,} {finding.per} in {games} games"
         return f"{total:,} of {plays:,} in {games} games"
     seconds = kind == "ruck" and not finding.is_share
     scale, unit = (1, "seconds") if seconds else (100, f"per 100 {finding.per}" if finding.per else "points")
-    if finding.metres:
-        scale, unit = 1, "metres"
-    places = 2 if seconds else 1 if finding.metres else 1 if max(finding.rates) < 0.1 else 0
+    if finding.average:
+        scale, unit = 1, finding.average.unit
+    places = 2 if seconds or finding.average else 1 if max(finding.rates) < 0.1 else 0
     low, high = (f"{scale * end:+.{places}f}" for end in finding.likely)
     words = f"{group(*finding.first)}, against {group(*finding.second)}. Likely gap: {low} to {high} {unit}."
     if finding.others:

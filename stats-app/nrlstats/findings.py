@@ -31,8 +31,15 @@ A run of 4 or 5 games can only be an early sign.
 
 A habit or change is about a share of plays ("27% of kicks were bombs") or about how
 often something happens for each chance to do it ("5 penalties per 100 play-the-balls
-faced"). See CHANCES in actions.py. How far kicks go is compared as an average within each
-kind of kick, so that a new mix of kicks does not look like longer or shorter kicking.
+faced"). See CHANCES in actions.py. Or it is about an average, such as metres after contact
+(AVERAGES), or about how plays went. With a team chosen, each is also compared in one
+situation at a time, such as one kind of play, area, position or time. How far kicks go is only compared
+within each kind, so that a new mix of kicks does not look like longer kicking.
+
+A player is compared with the other teams' players in the same position, and with their own
+earlier games.
+
+Early signs are ranked by how close they are to being a trend.
 
 Each fact is told once. How sets start is compared by counting sets, not plays. What the
 tacklers' side of a play already shows for the runners, or the other way round, is listed
@@ -47,10 +54,10 @@ differ between the two groups. They are places to look, not causes.
 
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from math import hypot, sqrt
+from math import sqrt
 from random import Random
 
-from .actions import CHANCES, DIMENSIONS, dimensions_for
+from .actions import AVERAGES, CHANCES, DIMENSIONS, MOVEMENT, dimensions_for
 from .explorer import ABOUT_THE_ERROR, FROM, PlayFilters
 from .insights import MIN_GAMES, RESAMPLES, needed_t
 
@@ -59,7 +66,6 @@ MIN_PLAYS, TREND_PLAYS, LATER_GAMES = 20, 40, 4
 CHANCE, Z_FOR_CHANCE = 0.001, 3.2905
 MIN_POINTS = 0.10  # smallest gap that matters between two rates
 MIN_SECONDS = 0.3  # and between two play-the-ball speeds
-MIN_METRES = 5  # and between two average distances
 # 10 points would hide everything about uncommon things, such as errors. There the gap
 # must be PART_OF_RATE of the higher rate, and never under FEWEST_POINTS. The two rules
 # meet at 30%, so no rate falls between them.
@@ -78,31 +84,41 @@ SHUFFLES = 5000
 LABELS = ["Strong trend", "Trend", "Early sign"]
 SHOWN = 6
 
-# Left out because the answer is built in, or because another finding already says it.
-# For example a clearing kick is never "won", and a tackle in-goal is a try.
-SKIP_SPLITS = {
-    "kick": {"kind", "length", "area"}, "penalty": {"kind"}, "restart": {"length", "area"}, "tackle": {"area", "ended"},
-    "run": {"ended", "outcome"}, "error": {"ended"} | ABOUT_THE_ERROR,
+# What these say about how a play went is built in: it is the result, or part of it.
+RESULTS = {"outcome", "ended"}
+SKIP_SPLITS = {"penalty": {"kind"}, "error": ABOUT_THE_ERROR}
+# So is this for some values. A clearing kick is never "won", and a tackle in-goal is a try.
+BUILT_IN = {
+    ("kick", "kind"): {"Clearing", "40/20 attempt"}, ("kick", "area"): {"In-goal"}, ("restart", "area"): {"In-goal"},
+    ("run", "area"): {"In-goal"}, ("tackle", "area"): {"In-goal"}, ("error", "area"): {"In-goal"},
+    ("restart", "kind"): {"Touch finder"}, ("kick", "receiver"): set(DIMENSIONS["receiver"].values),
 }
 SKIP_HABITS = {
     "kick": {"ended", "ruck", "length"}, "pass": {"ruck"}, "run": {"ended", "ruck"}, "ruck": {"ended", "ruck"},
     # These happen wherever the ball is, so their place follows from the runs and passes.
     "error": {"ended", "ruck", "contact", "side", "area", "tackle"},
-    "penalty": {"ended", "ruck", "side", "area", "tackle"},
-    "goal": {"ended", "ruck", "side", "area", "tackle", "length"},
+    "penalty": {"ended", "ruck", "side", "tackle"},
+    "goal": {"ended", "ruck", "side", "area", "tackle", "length", "position"},
     # The same plays as the other team's runs.
     "tackle": {"ended", "ruck", "side", "area", "tackle", "defenders", "outcome"},
-    "restart": {"ended", "length"},
+    "restart": {"ended", "length", "position"},
 }
-HOW_FAR = {"kick", "restart"}  # compared by average distance
+# Each kind of play is compared on these, and each average within them.
+PLACES = ("side", "area", "tackle", "position", "receiver", "origin")
+AVERAGE_WITHIN = ("kind", "area", "position", "tackle", "period", "score")
+# Players are compared on these, besides how their plays went and the averages. Props, second
+# rowers and wide players keep to one side by their jersey, so that says little about them.
+PLAYERS_ON = {"kick": ("side", "kind"), "run": ("side",), "pass": ("side", "length")}
+FREE_TO_ROAM = {"Fullback", "Five-eighth", "Halfback", "Hooker", "Lock"}
+CLOSEST_SHOWN = 3  # early signs shown before the rest are folded away
 # With no other filter on, the errors page already covers these. (Going wrong is one of the outcomes.)
 IN_ERRORS = {"pass": {"Caught", "Dropped", "Forward"}, "run": {"Error"}}
-IN_ERRORS_SPLITS = {"pass": {"side", "area", "tackle", "start", "period", "score", "ruck", "work", "spell"}}
+IN_ERRORS_SPLITS = {"pass": {"side", "area", "tackle", "start", "period", "score", "ruck", "work", "spell",
+                             "position", "venue", "weather"}}
 
 NEXT_STEPS = {  # (type, kind of finding, dimension): only shown when it happens more
     ("kick", "habit", "kind"): "Practise defusing this kick in the week before you play them.",
     ("kick", "habit", "side"): "Have your back three ready on that side for the last tackle.",
-    ("kick", "habit", "metres"): "Set your back three deeper for this kick.",
     ("pass", "habit", "side"): "Number up early on that side, and rehearse it against their shape.",
     ("run", "habit", "side"): "Number up early on that side, and rehearse it against their shape.",
     ("run", "habit", "kind"): "Set your defensive line for this kind of run first.",
@@ -125,21 +141,25 @@ CLUES = [
 
 @dataclass(frozen=True)
 class Finding:
-    kind: str  # habit, split or change
-    dimension: str | None  # None means the overall result, not a choice
-    value: str | None
-    team: str | None  # whose plays these are
-    against: bool  # True when `team` is the side these were done to
-    first: tuple  # (total, plays, games) for the group of interest
-    second: tuple  # the same for the group it is compared with
-    likely: tuple  # 90% range of the gap
-    label: str
-    is_share: bool  # a share of plays, rather than how those plays went
+    """A question about two groups of plays and, once it has been judged, the answer."""
+    kind: str = ""  # habit, split or change
+    dimension: str | None = None  # None means the overall result, not a choice
+    value: str | None = None
+    team: str | None = None  # whose plays these are
+    against: bool = False  # True when `team` is the side these were done to
+    first: tuple = ()  # (total, plays, games) for the group of interest
+    second: tuple = ()  # the same for the group it is compared with
+    likely: tuple = ()  # 90% range of the gap
+    label: str = ""
+    is_share: bool = False  # a share of plays, rather than how those plays went
     others: tuple | None = None  # for a split, the other teams' two rates
     since: str | None = None  # for a change, the first game of the recent ones
     of_sets: bool = False  # counts sets, not plays
     per: str | None = None  # counts how often, for each of these
-    metres: bool = False  # an average distance
+    average: object = None  # the Average that is compared
+    within: tuple | None = None  # (dimension, value): only plays in this situation
+    player: str | None = None  # one player, against others in `within`'s position
+    closeness: float = 1  # how near an early sign is to being a trend; 1 is there
 
     @property
     def rates(self):
@@ -156,9 +176,12 @@ def _rate(games):
 
 
 def smallest_gap(highest, measure="share"):
-    """The smallest gap that matters when the highest rate involved is `highest`."""
-    if measure in ("seconds", "metres"):
-        return MIN_SECONDS if measure == "seconds" else MIN_METRES
+    """The smallest gap that matters when the highest rate involved is `highest`.
+    `measure` is "share", "often", "seconds", or a number for an average."""
+    if measure == "seconds":
+        return MIN_SECONDS
+    if not isinstance(measure, str):
+        return measure  # the least gap that matters for this average
     return min(MIN_POINTS, max(FEWEST_PER_CHANCE if measure == "often" else FEWEST_POINTS, PART_OF_RATE * highest))
 
 
@@ -171,7 +194,11 @@ def big_enough(first, second, measure="share"):
 
 
 def beats_luck(first, second, others=None):
-    """Whether the gap is too big for luck, with the spread between games as the yardstick.
+    return evidence_for(first, second, others) >= 1
+
+
+def evidence_for(first, second, others=None):
+    """1 or more when the gap is too big for luck, with the spread between games as the yardstick.
 
     With `others`, a pair of groups like the first two, it asks this about how far
     the gap is from theirs.
@@ -185,11 +212,11 @@ def beats_luck(first, second, others=None):
     games = len(parts)
     error = sqrt(sum(part * part for part in parts.values()) * games / (games - 1))
     if error == 0:
-        return True
+        return float("inf")
     gap = sum(sign * _rate(group.values()) for group, sign in groups)
     shared = first.keys() & second.keys()
     freedom = min(len(first), len(second)) - 1 if shared else games - 2
-    return abs(gap) / error >= needed_t(freedom, Z_FOR_CHANCE)
+    return abs(gap) / error / needed_t(freedom, Z_FOR_CHANCE)
 
 
 def likely_range(first, second):
@@ -260,7 +287,7 @@ def _includes_zero(likely):
 
 def _is_solid(first, second, measure, luck=beats_luck):
     """Every test for a trend except the 90% range, which takes much longer to work out."""
-    if measure not in ("seconds", "metres"):
+    if measure in ("share", "often"):
         groups = first.values(), second.values()
         events = sum(total for group in groups for total, _ in group)
         plays = [sum(n for _, n in group) for group in groups]
@@ -270,6 +297,19 @@ def _is_solid(first, second, measure, luck=beats_luck):
             return False
     return (enough(first, second, TREND_PLAYS) and _holds_without_any_one_game(first, second)
             and luck(first, second))
+
+
+def closeness(first, second, measure, others=None, tries=1):
+    """How near an early sign is to being a trend, from 0 to 1: its weakest test.
+    `tries` lowers the evidence for a gap that was picked as the best of many."""
+    plays = [sum(n for _, n in group.values()) for group in (first, second)]
+    tests = [evidence_for(first, second) / tries, min(plays) / TREND_PLAYS]
+    if others and enough(*others):
+        tests.append(evidence_for(first, second, others))
+    if measure in ("share", "often"):
+        events = sum(total for group in (first, second) for total, _ in group.values())
+        tests.append(min(plays) * min(events, sum(plays) - events) / sum(plays) / MIN_EXPECTED)
+    return max(0, min(1, *tests))
 
 
 def compare_with_others(label, first, second, others, measure="share"):
@@ -380,24 +420,24 @@ class Search:
         if filters.strip is not None:
             skip |= {"side", "area"}
         self.dimensions = [key for key in dimensions_for(filters.action) if key not in skip]
-        self._cache, self._rows, self._often, self._kicks = {}, {}, None, None
+        self._cache, self._rows, self._often = {}, {}, None
+        self.averages = AVERAGES.get(filters.type, [])
+        db.create_function("sqrt", 1, sqrt, deterministic=True)  # not every build of SQLite has it
         self.chance = CHANCES.get(filters.type) if self.follows_whole_games else None
 
-    def _tables(self, dimension, how_it_went):
-        """{(team, match): {value: (total, plays)}} for the wide search."""
-        key = dimension, how_it_went
-        if key in self._cache:
-            return self._cache[key]
-        rows = self._gather(self.touches and how_it_went)
-        total, plays = ("total", "plays") if how_it_went else ("plays", "plays")
-        column = f"by_{dimension}" if dimension else "''"
-        tables = defaultdict(dict)
-        for team, match_id, value, amount, n in self.db.execute(
-                f"SELECT team_id, match_id, {column} AS value, SUM({total}), SUM({plays}) FROM {rows}"
-                f" WHERE {column} IS NOT NULL GROUP BY 1, 2, 3"):
-            tables[team, match_id][value] = (amount or 0, n)
-        self._cache[key] = tables
-        return tables
+    def _tables(self, dimension, total, within=None, plays="plays", touches=False):
+        """{within value: {(team, match): {value: (sum of `total`, sum of `plays`)}}} for the wide search."""
+        key = dimension, total, within, touches
+        if key not in self._cache:
+            column, situation = (f"by_{name}" if name else "''" for name in (dimension, within))
+            found = defaultdict(lambda: defaultdict(dict))
+            for team, match_id, value, where, amount, n in self.db.execute(
+                    f"SELECT team_id, match_id, {column}, {situation}, SUM({total}), SUM({plays})"
+                    f" FROM {self._gather(touches)}"
+                    f" WHERE {column} IS NOT NULL AND {situation} IS NOT NULL AND {total} IS NOT NULL GROUP BY 1, 2, 3, 4"):
+                found[where][team, match_id][value] = (amount, n)
+            self._cache[key] = found
+        return self._cache[key]
 
     def _gather(self, touches):
         """Puts every play the search needs in a temporary table, one column for each
@@ -414,15 +454,16 @@ class Search:
                     extra.append(value)
             total = f"CASE WHEN {counted} THEN 1 ELSE 0 END"
         elif self.seconds:
-            total, plays = "a.seconds", "CASE WHEN a.seconds IS NULL THEN 0 ELSE 1 END"
+            total, plays = "a.seconds", "1"
         else:
             total, plays = f"CASE WHEN {self.filters.action.marked} THEN 1 ELSE 0 END", "1"
         name = f"search_{'touches' if touches else 'plays'}"
         columns = "".join(f", {self.filters.dimension_sql(key)} AS by_{key}" for key in self.dimensions)
+        columns += "".join(f", {average.sql} AS avg_{average.key}" for average in self.averages if not touches)
         self.db.execute(f"DROP TABLE IF EXISTS temp.{name}")
         self.db.execute(
-            f"CREATE TEMPORARY TABLE {name} AS SELECT a.team_id, p.match_id, {total} AS total, {plays} AS plays"
-            f"{columns} {FROM} WHERE {where}", [*extra, *values])
+            f"CREATE TEMPORARY TABLE {name} AS SELECT a.team_id, p.match_id, a.player_id AS by_player,"
+            f" {total} AS total, {plays} AS plays{columns} {FROM} WHERE {where}", [*extra, *values])
         self._rows[touches] = name
         return name
 
@@ -431,14 +472,13 @@ class Search:
             return team != subject and subject in self.sides[match_id]
         return team == subject
 
-    def _add(self, found, kind, dimension, value, team, first, second, is_share, others=None, per=None,
-             metres=False):
+    def _add(self, found, kind, team, question, first, second, others=None):
         first = {k: v for k, v in first.items() if v[1]}
         second = {k: v for k, v in second.items() if v[1]}
         if not enough(first, second):
             return
         self.compared += 1
-        measure = self._measure(is_share, per, metres)
+        measure = self._measure(question)
         verdict = judge(first, second, measure, self.order, self.trends_only)
         if verdict:
             label, likely = verdict
@@ -450,26 +490,33 @@ class Search:
                     return
                 if enough(*others):
                     usual = _rate(others[0].values()), _rate(others[1].values())
-            found.append(Finding(kind, dimension, value, team, self.against, _size(first), _size(second),
-                                 likely, label, is_share, usual, per=per, metres=metres))
+            near = closeness(first, second, measure, others) if label == "Early sign" else 1
+            found.append(replace(question, kind=kind, team=team, against=self.against, first=_size(first),
+                                 second=_size(second), likely=likely, label=label, others=usual, closeness=near))
 
-    def _add_change(self, found, dimension, value, team, games, is_share, per=None, metres=False):
+    def _add_change(self, found, team, question, games):
         games = {match_id: games[match_id] for match_id in self.order if games.get(match_id, (0, 0))[1]}
         if len(games) < MIN_GAMES + min(SHORT_RUNS):
             return
         self.compared += 1
-        verdict = judge_change(games, self._measure(is_share, per, metres))
+        measure = self._measure(question)
+        verdict = judge_change(games, measure)
         if verdict:
             label, likely, recent, earlier = verdict
-            found.append(Finding("change", dimension, value, team, self.against, _size(recent), _size(earlier),
-                                 likely, label, is_share, since=next(iter(recent)), per=per, metres=metres))
+            near = 1
+            if label == "Early sign":
+                # Trying many starts raises the bar by about a quarter. A short run cannot pass yet.
+                near = closeness(recent, earlier, measure, tries=1.25) / (1 if len(recent) >= CHANGE_GAMES else 2)
+            found.append(replace(question, kind="change", team=team, against=self.against, first=_size(recent),
+                                 second=_size(earlier), likely=likely, label=label, since=next(iter(recent)),
+                                 closeness=near))
 
-    def _measure(self, is_share, per, metres=False):
-        if metres:
-            return "metres"
-        if per or (self.touches and not is_share):
+    def _measure(self, question):
+        if question.average:
+            return question.average.least
+        if question.per or (self.touches and not question.is_share):
             return "often"
-        return "seconds" if self.seconds and not is_share else "share"
+        return "seconds" if self.seconds and not question.is_share else "share"
 
     @staticmethod
     def _merge(target, match_id, amount):
@@ -493,13 +540,66 @@ class Search:
                 self._merge(groups.setdefault(value, ({}, {}))[place], match_id, (row.get(value, (0, 0))[1], everything))
         return groups
 
-    def _overall(self, in_first, in_second):
-        first, second = {}, {}
-        for (team, match_id), row in self._tables(None, True).items():
-            target = first if in_first(team, match_id) else second if in_second(team, match_id) else None
-            if target is not None:
-                self._merge(target, match_id, row[""])
-        return first, second
+    def _results(self, tables, in_first, in_second):
+        """For each value, how those plays went in each group."""
+        groups = {}
+        for (team, match_id), row in tables.items():
+            place = 0 if in_first(team, match_id) else 1 if in_second(team, match_id) else None
+            if place is not None:
+                for value, amount in row.items():
+                    self._merge(groups.setdefault(value, ({}, {}))[place], match_id, amount)
+        return groups
+
+    def _questions(self, in_first, in_second, closely):
+        """Everything to compare, as (unanswered finding, two groups of {match: (total, plays)}).
+        `closely` adds each situation on its own, which would swamp a page about every team."""
+        def outcomes(dimension):
+            return self._results(self._tables(dimension, "total", touches=self.touches)[""], in_first, in_second).items()
+        if self._has_overall:
+            for _, groups in outcomes(None):
+                yield Finding(), groups
+        for value, groups in self._how_often(in_first, in_second):
+            yield Finding(dimension=value and "kind", value=value, per=self.chance.label), groups
+        for dimension in self._tendencies():
+            for value, groups in self._shares(self._tables(dimension, "plays")[""], in_first, in_second).items():
+                if not self._is_told_elsewhere(dimension, value):
+                    yield Finding(dimension=dimension, value=value, is_share=True), groups
+        for average in self.averages:
+            column = f"avg_{average.key}"
+            if average.overall:
+                for _, groups in self._results(self._tables(None, column)[""], in_first, in_second).items():
+                    yield Finding(average=average), groups
+            for dimension in self._average_within(average) if closely else ("kind",):
+                if dimension in self.dimensions:
+                    for value, groups in self._results(self._tables(dimension, column)[""], in_first, in_second).items():
+                        yield Finding(average=average, within=(dimension, value)), groups
+        if not closely:
+            return
+        for dimension in PLACES if "kind" in self.dimensions else ():
+            if dimension in self._tendencies():
+                for kind, tables in self._tables(dimension, "plays", within="kind").items():
+                    for value, groups in self._shares(tables, in_first, in_second).items():
+                        yield Finding(dimension=dimension, value=value, is_share=True, within=("kind", kind)), groups
+        if self._has_overall:
+            for dimension in self._situations():
+                for value, groups in outcomes(dimension):
+                    if not self._is_built_in(dimension, value):
+                        yield Finding(within=(dimension, value)), groups
+
+    def _average_within(self, average):
+        if not average.overall:
+            return ["kind"] if "kind" in self.dimensions else []
+        return [key for key in AVERAGE_WITHIN if key in self.dimensions and (average.of_player or key != "position")]
+
+    def _situations(self):
+        """Dimensions that can say when plays go better or worse."""
+        skip = SKIP_SPLITS.get(self.filters.type, set()) | RESULTS
+        if self.follows_whole_games:
+            skip = skip | IN_ERRORS_SPLITS.get(self.filters.type, set())
+        return [key for key in self.dimensions if key not in skip]
+
+    def _is_built_in(self, dimension, value):
+        return value in BUILT_IN.get((self.filters.type, dimension), ())
 
     def habits(self, team, trends_only=False):
         found, self.trends_only = [], trends_only
@@ -509,16 +609,8 @@ class Search:
 
         def theirs(who, match_id):
             return not ours(who, match_id)
-        if self._has_overall:
-            self._add(found, "habit", None, None, team, *self._overall(ours, theirs), False)
-        for value, groups in self._how_often(ours, theirs):
-            self._add(found, "habit", value and "kind", value, team, *groups, False, per=self.chance.label)
-        for dimension in self._tendencies():
-            for value, groups in self._shares(self._tables(dimension, False), ours, theirs).items():
-                if not self._is_told_elsewhere(dimension, value):
-                    self._add(found, "habit", dimension, value, team, *groups, True)
-        for value, groups in self._distances(ours, theirs).items():
-            self._add(found, "habit", "kind", value, team, *groups, False, metres=True)
+        for question, groups in self._questions(ours, theirs, closely=not trends_only):
+            self._add(found, "habit", team, question, *groups)
         self.trends_only = False
         return self._sorted(found)
 
@@ -528,16 +620,82 @@ class Search:
 
         def ours(who, match_id):
             return self._is_subject(who, match_id, team)
+        for question, groups in self._questions(ours, self._nobody, closely=True):
+            self._add_change(found, team, question, groups[0])
+        return self._sorted(found)
+
+    def players(self, team):
+        """Each of the team's players against the other teams' players in the same position,
+        and against their own earlier games."""
+        found = []
+        if self.against or self.filters.player or "position" not in self.dimensions:
+            return found
+        tests = [(Finding(average=average), f"avg_{average.key}", None, False) for average in self.averages
+                 if average.overall and average.of_player]
         if self._has_overall:
-            self._add_change(found, None, None, team, self._overall(ours, self._nobody)[0], False)
-        for value, (games, _) in self._how_often(ours, self._nobody):
-            self._add_change(found, value and "kind", value, team, games, False, per=self.chance.label)
-        for dimension in self._tendencies():
-            for value, (games, _) in self._shares(self._tables(dimension, False), ours, self._nobody).items():
-                if not self._is_told_elsewhere(dimension, value):
-                    self._add_change(found, dimension, value, team, games, True)
-        for value, (games, _) in self._distances(ours, self._nobody).items():
-            self._add_change(found, "kind", value, team, games, False, metres=True)
+            tests.append((Finding(), "total", None, self.touches))
+        tests += [(Finding(is_share=True), "plays", dimension, False) for dimension in PLAYERS_ON.get(self.filters.type, ())
+                  if dimension in self.dimensions]
+        for question, total, dimension, touches in tests:
+            rows = self._gather(touches)
+            column = f"by_{dimension}" if dimension else "''"
+            ours, theirs = defaultdict(lambda: defaultdict(dict)), defaultdict(lambda: defaultdict(dict))
+            for who, match_id, player, position, value, amount, n in self.db.execute(
+                    f"SELECT team_id, match_id, CASE WHEN team_id = ? THEN by_player END AS player, by_position, {column},"
+                    f" SUM({total}), SUM(plays) FROM {rows} WHERE by_position IS NOT NULL AND {total} IS NOT NULL"
+                    f" AND {column} IS NOT NULL GROUP BY 1, 2, 3, 4, 5", [team]):
+                group = ours[position, player] if who == team else theirs[position]
+                group[who, match_id][value] = (amount, n)
+            for (position, player), tables in ours.items():
+                if player is None:
+                    continue
+                if dimension and position not in FREE_TO_ROAM:
+                    continue
+                self._add_player(found, team, replace(question, dimension=dimension, player=player), position,
+                                 {**theirs[position], **tables}, self._shares if dimension else self._results)
+            if not dimension:
+                games = defaultdict(dict)
+                for (_, player), tables in ours.items():
+                    for (_, match_id), row in tables.items():
+                        self._merge(games[player], match_id, row[""])
+                for player in games.keys() - {None}:
+                    self._add_change(found, team, replace(question, player=player), games[player])
+        return self._sorted(found)
+
+    def _add_player(self, found, team, question, position, tables, group_by):
+        if position == "Interchange":
+            return  # the bench holds every position, so there is nobody to compare like with like
+        groups = group_by(tables, lambda who, _: who == team, lambda who, _: who != team)
+        for value, pair in groups.items():
+            self._add(found, "habit", team, replace(
+                question, value=value if question.dimension else None, within=("position", position)), *pair)
+
+    def movement(self, team):
+        """How far and fast the team and its players move in a game, from GPS or tracking."""
+        found = []
+        for average in MOVEMENT:
+            total, per = average.sql
+            everyone, places = defaultdict(dict), defaultdict(lambda: defaultdict(dict))
+            players = defaultdict(lambda: defaultdict(dict))
+            for who, match_id, player, position, amount, n in self.db.execute(
+                    f"SELECT team_id, match_id, player_id, position, {total}, {per} FROM player_match_stats"
+                    f" WHERE {total} IS NOT NULL AND minutes > 0"):
+                if match_id not in self.sides:
+                    continue
+                self._merge(everyone[who, match_id], "", (amount, n))
+                self._merge((players[player, position] if who == team else places[position])[who, match_id], "", (amount, n))
+            question = Finding(average=average)
+            for _, groups in self._results(everyone, lambda who, _: who == team, lambda who, _: who != team).items():
+                self._add(found, "habit", team, question, *groups)
+                self._add_change(found, team, question, groups[0])
+            games = defaultdict(dict)
+            for (player, position), tables in players.items():
+                self._add_player(found, team, replace(question, player=player), position,
+                                 {**places[position], **tables}, self._results)
+                for (_, match_id), row in tables.items():
+                    self._merge(games[player], match_id, row[""])
+            for player, played in games.items():
+                self._add_change(found, team, replace(question, player=player), played)
         return self._sorted(found)
 
     @property
@@ -554,23 +712,6 @@ class Search:
                 return True
         kinds = self.chance.kinds if self.chance else ()
         return dimension == "kind" and (kinds is None or value in kinds)
-
-    def _distances(self, in_first, in_second):
-        """For each kind of kick, two groups of {match: (total metres, kicks)}."""
-        groups = {}
-        if self.filters.type not in HOW_FAR or "kind" not in self.dimensions:
-            return groups
-        if self._kicks is None:
-            where, values = self.wide.where()
-            self._kicks = self.db.execute(
-                f"SELECT a.team_id, p.match_id, a.kind, a.x, a.y, a.end_x, a.end_y {FROM} WHERE {where}"
-                " AND a.x IS NOT NULL AND a.y IS NOT NULL AND a.end_x IS NOT NULL AND a.end_y IS NOT NULL",
-                values).fetchall()
-        for team, match_id, kind, x, y, end_x, end_y in self._kicks:
-            place = 0 if in_first(team, match_id) else 1 if in_second(team, match_id) else None
-            if place is not None:
-                self._merge(groups.setdefault(kind, ({}, {}))[place], match_id, (hypot(end_x - x, end_y - y), 1))
-        return groups
 
     def _how_often(self, in_first, in_second):
         """(kind or None for all kinds, two groups of {match: (times, chances)})."""
@@ -624,31 +765,35 @@ class Search:
         def theirs(who, match_id):
             return not ours(who, match_id)
         for value, groups in self._shares(tables, ours, theirs).items():
-            self._add(found, "habit", "start", value, team, *groups, True)
+            question = Finding(dimension="start", value=value, is_share=True, of_sets=True)
+            self._add(found, "habit", team, question, *groups)
             if not trends_only:
-                self._add_change(found, "start", value, team, groups[0], True)
+                self._add_change(found, team, question, groups[0])
         self.trends_only = False
-        return [replace(finding, of_sets=True) for kind in ("habit", "change")
-                for finding in self._sorted([f for f in found if f.kind == kind])]
+        return [finding for kind in ("habit", "change") for finding in self._sorted([f for f in found if f.kind == kind])]
 
     def splits(self):
         """When it goes better or worse, for the chosen team or for everyone."""
         found = []
         if self.filters.marked is not None:
             return found
-        skip = SKIP_SPLITS.get(self.filters.type, set()) | {"outcome", "ended"}
-        if self.follows_whole_games:
-            skip |= IN_ERRORS_SPLITS.get(self.filters.type, set())
-        for dimension in self.dimensions:
-            if dimension in skip:
-                continue
+        tests = [(dimension, None, self._tables(dimension, "total", touches=self.touches)[""])
+                 for dimension in self._situations()]
+        if self.subject:
+            tests += [(dimension, average, self._tables(dimension, f"avg_{average.key}")[""])
+                      for average in self.averages if average.overall for dimension in self._average_within(average)]
+        for dimension, average, tables in tests:
             ours, theirs = {}, {}
-            for (team, match_id), row in self._tables(dimension, True).items():
+            for (team, match_id), row in tables.items():
                 mine = not self.subject or self._is_subject(team, match_id, self.subject)
                 for value, amount in row.items():
-                    self._merge((ours if mine else theirs).setdefault(value, {}), match_id, amount)
+                    if average or not self._is_built_in(dimension, value):
+                        self._merge((ours if mine else theirs).setdefault(value, {}), match_id, amount)
             for value in ours:
-                self._add(found, "split", dimension, value, self.subject, *self._against_the_rest(ours, value), False,
+                question = Finding(average=average, within=(dimension, value)) if average else \
+                    Finding(dimension=dimension, value=value)
+                self._add(found, "split", self.subject, question,
+                          *self._against_the_rest(ours, value),
                           self._against_the_rest(theirs, value) if self.subject else None)
         return self._sorted(found)
 
@@ -661,18 +806,20 @@ class Search:
         return groups.get(value, {}), rest
 
     def _sorted(self, found):
-        """Surest first, then by size of gap times how often it comes up in a game.
+        """Trends by size of gap times how often it comes up in a game, then early signs by
+        how close they are to being a trend.
 
         More kicks to the left means fewer to the right, so of two findings about one
         dimension that point opposite ways, only the first is shown. The same goes for
         two findings about mostly the same plays.
         """
         def weight(finding):
-            return abs(finding.gap) * finding.first[1] / finding.first[2]
-        found.sort(key=lambda f: (LABELS.index(f.label), -weight(f)))
+            size = abs(finding.gap) / smallest_gap(max(finding.rates), self._measure(finding))
+            return size * finding.first[1] / finding.first[2]
+        found.sort(key=lambda f: (LABELS.index(f.label), -f.closeness, -weight(f)))
         seen, kept = defaultdict(list), []
         for finding in found:
-            told = seen[finding.dimension, finding.team] if not finding.metres else []
+            told = seen[finding.dimension, finding.within, finding.player, finding.team] if finding.dimension else []
             if told and (len(told) > 1 or (told[0].gap > 0) != (finding.gap > 0)):
                 continue
             if self._already_told(finding, kept):
@@ -683,16 +830,43 @@ class Search:
                 break
         return kept
 
+    def together(self, team):
+        """Habits, splits and changes, with each fact in only one of the lists. "They miss more
+        after 60 minutes than others do" and "than they usually do" are the same fact."""
+        habits, splits, changes = self.habits(team), self.splits(), self.changes(team)
+
+        def told(finding, others, place):
+            return any(place(other) == place(finding) and (other.gap > 0) == (finding.gap > 0)
+                       and LABELS.index(other.label) <= LABELS.index(finding.label) for other in others)
+
+        def place(finding):
+            if finding.kind == "split" and not finding.average:
+                return None, (finding.dimension, finding.value)
+            return (finding.average, finding.within) if finding.within and not finding.dimension else object()
+        kept = [finding for finding in habits if not told(finding, splits, place)]
+        return kept, [finding for finding in splits if not told(finding, kept, place)], changes
+
     def _already_told(self, finding, kept):
         """Whether a finding above this one is about mostly the same plays, or all the others."""
-        if finding.metres:
-            return False  # how far one kind of kick goes says nothing else on the page
-        kept = [other for other in kept if not other.metres]
-        if self._counts_how_often(finding):
+        # The same thing for all plays and in one situation, or for one player and their position.
+        about = self._about(finding)
+        same = [other for other in kept if self._about(other) == about and other.team == finding.team
+                and (other.gap > 0) == (finding.gap > 0)]
+        if any(self._holds(other.within, finding.within) for other in same):
+            return True
+        if finding.player:
+            return False
+        if finding.within:
+            kept = same
+        elif finding.average:
+            return False
+        else:
+            kept = [other for other in kept if not (other.average or other.within or other.player)]
+        if self._counts_how_often(finding) and not finding.within:
             # All of something together, and one kind of it.
             return any(self._counts_how_often(other) and other.team == finding.team and (other.gap > 0) == (finding.gap > 0)
                        and None in (other.dimension, finding.dimension) for other in kept)
-        touches = self.touches and finding.kind == "split"
+        touches = self.touches and not finding.is_share
         others = [(other, self._which_plays(other, touches)) for other in kept if other.team == finding.team]
         others = [(other, which) for other, which in others if which]
         mine = self._which_plays(finding, touches)
@@ -722,11 +896,23 @@ class Search:
                 return True
         return False
 
+    def _about(self, finding):
+        """What a finding measures, whichever plays it is about."""
+        measured = finding.average and (finding.average.family or finding.average.key)
+        return measured, finding.kind, finding.player, finding.per, finding.dimension, finding.value
+
+    @staticmethod
+    def _holds(one, other):
+        """Whether one situation contains the other."""
+        return one is None or other is None or one == other
+
     def _counts_how_often(self, finding):
-        return finding.kind != "split" and self._measure(finding.is_share, finding.per, finding.metres) == "often"
+        return finding.kind != "split" and self._measure(finding) == "often"
 
     def _which_plays(self, finding, touches):
         """SQL and values that pick the plays a finding is about, or None if it is about all of them."""
+        if finding.within:
+            return f"by_{finding.within[0]} = ?", [finding.within[1]]
         if finding.dimension in self.dimensions:
             return f"by_{finding.dimension} = ?", [finding.value]
         if finding.dimension is None and not (finding.per or self.seconds or self.touches):
@@ -750,9 +936,15 @@ class Search:
         pick = {finding.dimension: finding.value} if finding.dimension else {}
         if finding.of_sets:
             pick["type"] = "run"  # the list shows plays, and nearly every set has a run
+        if finding.within:
+            pick[finding.within[0]] = finding.within[1]
+        if finding.player:
+            focus["player"] = finding.player
         if finding.kind == "change":
             cut = self.round_of(finding)
             return {**focus, **pick, "from": cut}, {**focus, **pick, "to": cut - 1}
+        if finding.player:
+            return {**focus, **pick}, {"team": None, **pick}
         if finding.kind == "habit":
             return {**focus, **pick}, {"vs" if self.against else "team": None, **pick}
         return {**focus, **pick}, focus
@@ -763,7 +955,7 @@ class Search:
 
     def clues(self, finding):
         """Other things that differ between the two groups of a split."""
-        if finding.kind != "split":
+        if finding.kind != "split" or finding.average:
             return []
         filters = self.filters
         sql = filters.dimension_sql(finding.dimension)
@@ -786,6 +978,8 @@ class Search:
     def next_step(self, finding):
         if finding.label == "Early sign" or not finding.team or self.against or finding.gap <= 0:
             return None
-        dimension = "" if finding.kind == "split" else "metres" if finding.metres else finding.dimension
+        if finding.average or finding.within or finding.player:
+            return None
+        dimension = "" if finding.kind == "split" else finding.dimension
         return NEXT_STEPS.get((self.filters.type, finding.kind, dimension))
 
