@@ -85,6 +85,9 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/looks.py` | Notes what could be seen just before each ball left dummy half, as part of an import |
 | `nrlstats/tells.py` | Finds the cues that give away what a team does next, with the rules at the top |
 | `nrlstats/antistrat_pages.py` | The Anti-strat pages and quiz, and what to try against each tell |
+| `nrlstats/search.py` | Finds plays from plain words, with the list of words it knows |
+| `nrlstats/similar.py` | Finds the plays that unfolded most like one play |
+| `nrlstats/search_pages.py` | The search and similar-plays pages |
 | `nrlstats/web.py` | Filters and pages |
 | `nrlstats/preview.py` | Saves the site as files that run in a browser, with `preview.js` and `preview_worker.js` |
 | `nrlstats/packing.py` | Shrinks the database into text for the preview, and unpacks it in the browser |
@@ -164,6 +167,10 @@ The app shows "–" instead of zero.
   false tell, and none a proven one. It does not yet allow for the score or time left.
 - A shift is any play with a pass beyond the first receiver, or one pass of 12 m or more. The usual dummy half is whoever
   did it most in the ten plays either side. Both are first guesses for coaches to correct.
+- In a search, "then" means the very next play of the same set. A shift, and a run close to the ruck, mean what they mean
+  for tells. Words that are not understood are listed on the page and left out.
+- Similar plays have the same call, from a ruck within 20 m up or down the field and 12 m across. They are ranked by the path
+  of the ball and where the attackers stood. No coach has yet checked that the ranking matches what they would call alike.
 - The response shown for each tell is a first version for coaches to correct. Nothing has tested whether it works.
 - A mismatch is a strong runner facing a poor tackler in the same position. The exact rule is at the
   top of `matchup.py` and is a guess until coaches have said what matters to them.

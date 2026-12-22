@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip, filter_bar, pager with context %}
+{% from "_field.html" import mark with context %}
+{% from "_paths.html" import canvas, paths with context %}
+{% block title %}{{ text or 'Search plays' }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='search.css') }}">{% endblock %}
+{% block content %}
+<h1>Search plays</h1>
+<form class="searching" method="get" role="search">
+  <label for="q">Describe the play. Use “then” for the next play in the set.</label>
+  <div><input id="q" type="search" name="q" value="{{ text }}" maxlength="200" autocomplete="off" placeholder="{{ examples[0] }}"><button class="button">Search</button></div>
+  {% for name in ('season', 'from', 'to', 'view', 'place') if request.args.get(name) %}<input type="hidden" name="{{ name }}" value="{{ request.args[name] }}">{% endfor %}
+</form>
+{% if query.unknown %}<p class="empty" role="status"><strong>Not understood, so left out:</strong> {{ query.unknown|join(', ') }}.{% if query.suggestion %} Did you mean <a href="{{ search_link(q=query.suggestion) }}">{{ query.suggestion }}</a>?{% endif %}{% for hint in query.hints %} {{ hint }}{% endfor %}</p>
+{% elif query.hints %}<p class="empty" role="status">{{ query.hints|join(' ') }}</p>{% endif %}
+{% if query.is_empty %}
+<section>
+  <h2>Try one of these</h2>
+  <ul class="tries">{% for words in examples %}<li><a href="{{ search_link(q=words) }}">{{ words }}</a></li>{% endfor %}</ul>
+</section>
+<section>
+  <h2>What it understands</h2>
+  <dl class="vocabulary">
+    <dt>Who</dt><dd>A team, “against” a team, a player's name, or a position such as halfback</dd>
+    <dt>What</dt><dd>Shift left or right, hit-up, dummy-half run, pass, offload, cut-out, bomb, grubber, crossfield, chip, clearing kick, 40/20, missed tackle</dd>
+    <dt>How it ended</dt><dd>Try, line break, error, knock-on, penalty, into touch, regathered, forced drop-out, gained 10 m</dd>
+    <dt>Where</dt><dd>Own half, their half, inside 20, 30 m out, near the line, from the left</dd>
+    <dt>When</dt><dd>Tackle 5, last tackle, second half, last 10 minutes, round 4, leading by 6, trailing, after a fast play-the-ball, from a scrum</dd>
+    <dt>Leaving out</dt><dd>“No” or “without”, such as: last tackle no kick</dd>
+  </dl>
+</section>
+{% else %}
+<p class="read-as"><span>Read as</span> {% for terms in read_as %}{% if not loop.first %}<strong>then</strong> {% endif %}{% for words in terms %}<span class="term">{{ words }}</span> {% endfor %}{% endfor %}</p>
+{% call filter_bar(filters, season_options, round_options) %}<input type="hidden" name="q" value="{{ text }}">{% for name in ('view', 'place') if request.args.get(name) %}<input type="hidden" name="{{ name }}" value="{{ request.args[name] }}">{% endfor %}{% endcall %}
+{% if not total %}
+<p class="empty">No plays match in these rounds. Take a word out to widen the search.{% if query.steps|length > 1 %} “Then” means the very next play, with the same team still in the same set.{% endif %}</p>
+{% else %}
+{% set steps = query.steps|length %}
+<p class="count"><strong>{{ '{:,}'.format(total) }}</strong> {{ 'match' if total == 1 else 'matches' }}{% if follow %}. The last part followed {{ (follow[0] / follow[1])|percent }} of the {{ '{:,}'.format(follow[1]) }} times the team had another play in the set.{% endif %}</p>
+<section class="card good" id="show">
+  <div class="heading">
+    <p class="switch">{% for key, label in views.items() %}<a href="{{ search_link(view=key, n=none) }}"{% if key == view %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</p>
+    {% if view == 'one' %}
+    <nav class="stepper" aria-label="Results">
+      {% if number > 1 %}<a href="{{ search_link(n=number - 1) }}" data-key="ArrowLeft">Previous</a>{% endif %}
+      <span>{{ '{:,}'.format(number) }} of {{ '{:,}'.format(total) }}</span>
+      {% if number < total %}<a href="{{ search_link(n=number + 1) }}" data-key="ArrowRight">Next</a>{% endif %}
+    </nav>
+    {% else %}
+    <p class="switch">{% for key, label in places.items() %}<a href="{{ search_link(place=key) }}"{% if key == place %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</p>
+    {% endif %}
+  </div>
+  {% if view == 'one' %}
+  {% set row = current.row %}
+  <h2>{{ chip(g.teams[row.team_id]) }} Round {{ row.round }} against {{ g.teams[row.opponent_id].name }}, {{ row.clock|clock }}</h2>
+  {% call canvas('The plays found, drawn on the field. The steps are listed below.', current.window) %}
+  {% for part in current.plays %}{% set last = loop.last %}
+    {% for action in part.actions if action.type in ('pass', 'run', 'kick', 'error', 'penalty') %}<g data-value="{{ action|sentence }}" data-label="Tackle {{ part.play.tackle or '–' }}">{{ mark(action, last, action.type in ('pass', 'run', 'kick')) }}</g>{% endfor %}
+    {% if steps > 1 and part.play.x is not none and part.play.y is not none %}<g class="step"><circle cx="{{ part.play.x }}" cy="{{ part.play.y }}" r="{{ 1.7 * current.window.width / 122 }}"/><text x="{{ part.play.x }}" y="{{ part.play.y + 0.75 * current.window.width / 122 }}">{{ loop.index }}</text></g>{% endif %}
+  {% endfor %}
+  {% endcall %}
+  <p class="legend"><span class="key stroke pass"></span>Pass <span class="key stroke run"></span>Run <span class="key stroke kick"></span>Kick. The team with the ball attacks to the right.</p>
+  {% for part in current.plays %}
+  <h3>{% if steps > 1 %}{{ loop.index }}. {% endif %}Tackle {{ part.play.tackle or '–' }}{% if part.play.result %}, ended in: {{ part.play.result|lower }}{% endif %}</h3>
+  <ol class="steps">{% for action in part.actions %}<li>{{ action|sentence }}</li>{% endfor %}</ol>
+  <p class="note"><a href="{{ url_for('play', play_id=part.play.play_id) }}">Open this play</a>{% if has_look(part.play.play_id) %} · <a href="{{ url_for('similar', play_id=part.play.play_id) }}">Find similar plays</a>{% endif %}</p>
+  {% endfor %}
+  {% else %}
+  {% if steps > 1 %}<p class="switch">{% for number in range(1, steps + 1) %}<a href="{{ search_link(step=number) }}"{% if number == step %} aria-current="true"{% endif %}>Play {{ number }}</a>{% endfor %}</p>{% endif %}
+  {% call canvas('The path of the ball in each play found', window, place == 'ruck') %}
+  {% for line in lines %}<a href="{{ search_link(view='one', n=line.n) }}" data-value="Round {{ line.round }} v {{ line.opponent }}" data-label="Tackle {{ line.play.tackle or '–' }}, {{ (line.play.result or 'not recorded')|lower }}">{{ paths(line, 'marked' if line.good else 'plain') }}</a>{% endfor %}
+  {% endcall %}
+  <p class="legend"><span class="key marked"></span>Line break or try <span class="key plain"></span>Anything else. Attacking to the right.</p>
+  <p class="note">Each line is the path of the ball in one play. Choose one to open it.{% if place == 'ruck' %} Every play is moved so its ruck is in one spot, on the heavy line. The lines are 10 m apart.{% endif %}{% if total > most_drawn %} Only the {{ most_drawn }} from the latest rounds are drawn.{% endif %}</p>
+  {% endif %}
+</section>
+<div class="split">
+  <section>
+    <h2>Who does it</h2>
+    <div class="scroll"><table><thead><tr><th>Team</th><th class="n">Times</th><th class="n">Games it happened in</th></tr></thead>
+    <tbody>{% for row in teams %}<tr><td>{{ chip(g.teams[row.team_id]) }} {{ g.teams[row.team_id].name }}</td><td class="n">{{ '{:,}'.format(row.n) }}</td><td class="n">{{ row.games }}</td></tr>{% endfor %}</tbody></table></div>
+  </section>
+  <section>
+    <h2>How {{ 'the last play' if steps > 1 else 'it' }} ended</h2>
+    <div class="scroll"><table><thead><tr><th>Result</th><th class="n">Times</th><th class="n">Share</th></tr></thead>
+    <tbody>{% for row in endings %}<tr><td>{{ row.result }}</td><td class="n">{{ '{:,}'.format(row.n) }}</td><td class="n">{{ (row.n / total)|percent }}</td></tr>{% endfor %}</tbody></table></div>
+  </section>
+</div>
+<section>
+  <h2>Every match</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Play</th><th class="n">Time</th><th class="n">Tackle</th><th>{{ 'Last play ended' if steps > 1 else 'Ended' }}</th></tr></thead>
+    <tbody>{% for row in rows %}<tr><td>{{ chip(g.teams[row.team_id]) }} <a href="{{ search_link(view='one', n=(page - 1) * page_size + loop.index) }}#show">Round {{ row.round }} v {{ g.teams[row.opponent_id].name }}</a></td><td class="n">{{ row.clock|clock }}</td><td class="n">{{ row.tackle or '–' }}</td><td>{{ row.result or 'Not recorded' }}{% if row.line_break and row.result != 'Try' %}, line break{% endif %}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {{ pager(page, page_size, total) }}
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}
