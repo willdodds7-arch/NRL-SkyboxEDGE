@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Page not found{% endblock %}
+{% block content %}
+<h1>Page not found</h1>
+<p>That player, team or match is not in this data. Try the <a href="{{ url_for('players') }}">player list</a> or the <a href="{{ url_for('teams') }}">teams</a>.</p>
+{% endblock %}

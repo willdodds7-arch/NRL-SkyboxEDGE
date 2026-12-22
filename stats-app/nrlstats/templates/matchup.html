@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip, player_link, filter_bar with context %}
+{% block title %}{{ us.name }} against {{ them.name }}{% endblock %}
+{% macro rating(value) %}{% if value is none %}–{% else %}<span class="place{% if value >= 75 %} good{% elif value <= 25 %} poor{% endif %}">{{ value }}</span>{% endif %}{% endmacro %}
+{% macro change(cell, mark) %}{{ show('line_breaks', cell[0], 'game') }} <small{% if cell[2] %} class="place {{ mark }}"{% endif %}>{{ '%+d%%'|format(cell[1]) if cell[1] is not none else '–' }}</small>{% endmacro %}
+{% macro mismatch_list(pairs, attackers, defenders) %}
+{% if pairs %}
+<ol class="mismatches">
+  {% for pair in pairs[:5] %}
+  <li>
+    <strong class="score-mark" title="Mismatch score">{{ pair.score }}</strong>
+    <div>
+      <p>{{ chip(attackers) }} {{ player_link(pair.attacker.player_id, pair.attacker.name, filters.season) }} at {{ chip(defenders) }} {{ player_link(pair.defender.player_id, pair.defender.name, filters.season) }}</p>
+      <p class="why">{{ pair.attacker.position }}. The attacker makes {% for key, noun in [('line_breaks', 'line breaks'), ('tackle_breaks', 'tackle breaks'), ('run_metres', 'run metres')] if key in pair.attacker.stats %}{{ show(key, pair.attacker.stats[key][0], 'game') }} {{ noun }}{{ '' if loop.last else ' and ' if loop.revindex == 2 else ', ' }}{% endfor %} a game. The defender completes {{ show('tackle_efficiency', pair.defender.stats['tackle_efficiency'][0]) }} of tackles.</p>
+    </div>
+  </li>
+  {% endfor %}
+</ol>
+{% else %}
+<p>No pairing scores {{ flag_at }} or more in these rounds.</p>
+{% endif %}
+{% endmacro %}
+{% block content %}
+<h1>{{ us.name }} against {{ them.name }}</h1>
+{% call filter_bar(filters, season_options, round_options) %}
+  {% for name, label, chosen in [('us', 'Our team', us), ('them', 'Opponent', them)] %}
+  <label>{{ label }}
+    <select name="{{ name }}">{% for team in g.teams.values() %}<option value="{{ team.team_id }}"{% if team.team_id == chosen.team_id %} selected{% endif %}>{{ team.name }}</option>{% endfor %}</select>
+  </label>
+  {% endfor %}
+{% endcall %}
+<div class="split">
+  <section class="card">
+    <h2>Where we can go at them</h2>
+    {{ mismatch_list(attack, us, them) }}
+  </section>
+  <section class="card">
+    <h2>Where they can come at us</h2>
+    {{ mismatch_list(threats, them, us) }}
+  </section>
+</div>
+<p class="note"><strong>How a mismatch is scored is a first guess.</strong> It averages the attacker's rating for line breaks, tackle breaks and run metres with how poor the defender's rating is for tackle efficiency. 50 is even, and {{ flag_at }} or more is listed. Ratings run from 0 to 100 against everyone in the same position. Size, speed, fatigue and side of the field are not in the data yet, so either winger may be shown against either winger.</p>
+<section>
+  <h2>Position by position</h2>
+  <div class="scroll"><table>
+    <thead>
+      <tr><th rowspan="2">Position</th><th colspan="3" scope="colgroup">{{ chip(us) }} Ours</th><th colspan="3" scope="colgroup">{{ chip(them) }} Theirs</th></tr>
+      <tr>{% for _ in range(2) %}<th>Player</th><th class="n">Attack</th><th class="n">Defence</th>{% endfor %}</tr>
+    </thead>
+    <tbody>
+    {% for position, count in starters.items() %}{% for slot in range(count) %}
+      <tr>{% if slot == 0 %}<th rowspan="{{ count }}" scope="rowgroup">{{ position }}</th>{% endif %}
+      {% for side in (ours, theirs) %}{% set player = side[position][slot] if slot < side[position]|length else none %}
+        {% if player %}<td>{{ player_link(player.player_id, player.name, filters.season) }}</td><td class="n">{{ rating(player.attack) }}</td><td class="n">{{ rating(player.defence) }}</td>
+        {% else %}<td>–</td><td class="n">–</td><td class="n">–</td>{% endif %}
+      {% endfor %}</tr>
+    {% endfor %}{% endfor %}
+    </tbody>
+  </table></div>
+  <p class="note">These are the players each team has used most in each position in these rounds, not a named side. Blue marks a rating of 75 or more and red 25 or less. A dash means fewer than {{ needed }} games in that position.</p>
+</section>
+<section>
+  <h2>Line breaks by position</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Position</th><th class="n">We make</th><th class="n">They concede</th><th class="n">They make</th><th class="n">We concede</th></tr></thead>
+    <tbody>
+    {% for position in positions if position in we_make and position in they_make and position in we_concede and position in they_concede %}
+      <tr><td>{{ position }}</td><td class="n">{{ change(we_make[position].line_breaks, 'good') }}</td><td class="n">{{ change(they_concede[position].line_breaks, 'good') }}</td><td class="n">{{ change(they_make[position].line_breaks, 'poor') }}</td><td class="n">{{ change(we_concede[position].line_breaks, 'poor') }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="note">Per game, with the difference from an average team. Blue in both of the first two columns is a chance for us. Red in both of the last two is a danger.</p>
+</section>
+{% endblock %}

@@ -1,0 +1,58 @@
+"""Commands: `sample` loads made-up data, `import FOLDER` loads your own, `run` starts the site."""
+
+import argparse
+import sys
+from pathlib import Path
+
+from nrlstats import create_app
+from nrlstats.importer import ImportFailed, import_folder
+from nrlstats.preview import write_preview
+from nrlstats.sample import write_sample
+
+DATA = Path(__file__).resolve().parent / "data"
+DATABASE = DATA / "nrl.db"
+
+
+def load(folder, add=False):
+    try:
+        result = import_folder(folder, DATABASE, add)
+    except ImportFailed as problem:
+        sys.exit(f"Nothing was imported. Fix these and try again:\n{problem}")
+    counts = ", ".join(f"{count:,} {name.replace('_', ' ')}" for name, count in result["counts"].items())
+    print(f"Imported {result['source']}: {counts}")
+    for warning in result["warnings"]:
+        print(f"Warning: {warning}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("sample", help="write made-up data to data/sample and import it")
+    importing = commands.add_parser("import", help="load a folder of CSV files, replacing the current data")
+    importing.add_argument("folder", type=Path)
+    importing.add_argument("--add", action="store_true",
+                           help="keep the current data and add this folder to it, such as a new round")
+    previewing = commands.add_parser("preview", help="save the site as files that run without a server, in data/preview")
+    previewing.add_argument("engine", type=Path, help="the unpacked npm package pyodide, see README.md")
+    running = commands.add_parser("run", help="start the site on this computer")
+    running.add_argument("--port", type=int, default=5000)
+    running.add_argument("--debug", action="store_true", help="reload when code changes")
+    args = parser.parse_args()
+
+    if args.command == "sample":
+        write_sample(DATA / "sample")
+        load(DATA / "sample")
+    elif args.command == "preview":
+        try:
+            size = write_preview(DATABASE, args.engine, DATA / "preview")
+        except (OSError, ValueError) as problem:
+            sys.exit(str(problem))
+        print(f"Saved {size / 1e6:.0f} MB in {DATA / 'preview'}")
+    elif args.command == "import":
+        load(args.folder, args.add)
+    else:
+        create_app(DATABASE).run(host="127.0.0.1", port=args.port, debug=args.debug)
+
+
+if __name__ == "__main__":
+    main()

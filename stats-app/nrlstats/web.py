@@ -1,0 +1,314 @@
+"""The website: turns a request into filters, runs queries, renders a page."""
+
+import math
+import sqlite3
+from pathlib import Path
+
+from flask import Flask, abort, g, render_template, request, url_for
+
+from . import insights, matchup, queries
+from .queries import Filters
+from .stats import MODES, POSITIONS, STATS, format_value
+
+PAGE_SIZE = 50
+MIN_GAMES = [1, 3, 5, 10, 15, 20]
+
+HEADLINE_BOARDS = [("tries", "total"), ("run_metres", "game"), ("tackles", "game"), ("try_assists", "total")]
+PLAYER_TILES = [("points", "total"), ("tries", "total"), ("try_assists", "total"),
+                ("run_metres", "game"), ("tackles", "game"), ("tackle_efficiency", "total")]
+TEAM_TILES = [("tries", "game"), ("run_metres", "game"), ("line_breaks", "game"),
+              ("tackle_efficiency", "total"), ("errors", "game"), ("penalties_conceded", "game")]
+PROFILE = ["tries", "try_assists", "line_breaks", "tackle_breaks", "run_metres",
+           "tackles", "tackle_efficiency", "errors"]
+SCOUTING = ["tries", "line_breaks", "run_metres", "post_contact_metres", "tackle_breaks",
+            "offloads", "kick_metres", "errors", "penalties_conceded"]
+BY_POSITION = ["tries", "line_breaks", "run_metres", "tackle_breaks"]
+RANKINGS = {"players": "Players", "teams": "Teams", "conceded": "Teams, by what they concede"}
+CHARTABLE = [key for key, stat in STATS.items() if not stat.is_rate]
+
+
+def create_app(db_path):
+    app = Flask(__name__)
+    db_path = Path(db_path)
+
+    @app.before_request
+    def open_database():
+        if request.endpoint == "static":
+            return None
+        if not db_path.exists():
+            return render_template("no_data.html"), 503
+        g.db = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
+        g.db.row_factory = sqlite3.Row
+        g.source = queries.source(g.db)
+        g.seasons = queries.seasons(g.db)
+        g.teams = {row["team_id"]: row for row in queries.teams(g.db)}
+        return None
+
+    @app.teardown_request
+    def close_database(_error):
+        db = g.pop("db", None)
+        if db is not None:
+            db.close()
+
+    @app.context_processor
+    def shared():
+        return {"positions": POSITIONS, "stats": STATS, "modes": MODES}
+
+    app.jinja_env.filters["ink"] = readable_ink
+    app.jinja_env.globals.update(show=show, page_link=page_link, team_rows=team_rows)
+
+    app.add_url_rule("/", "home", home)
+    app.add_url_rule("/leaderboards", "leaderboards", leaderboards)
+    app.add_url_rule("/players", "players", players)
+    app.add_url_rule("/players/<player_id>", "player", player)
+    app.add_url_rule("/teams", "teams", teams)
+    app.add_url_rule("/teams/<team_id>", "team", team)
+    app.add_url_rule("/insights", "insights", insights_page)
+    app.add_url_rule("/matchup", "matchup", matchup_page)
+    app.add_url_rule("/matches/<match_id>", "match", match)
+    app.register_error_handler(404, lambda _error: (render_template("not_found.html"), 404))
+    return app
+
+
+# --- helpers -----------------------------------------------------------------
+
+def read_filters(team=True, position=True):
+    """Filters from the address. Anything unknown falls back to the default."""
+    chosen = request.args.get("season", type=int)
+    season = next((row for row in g.seasons if row["season"] == chosen), g.seasons[0])
+    low, high = season["first_round"], season["last_round"]
+    first = min(max(request.args.get("from", low, type=int), low), high)
+    last = min(max(request.args.get("to", high, type=int), low), high)
+    wanted_team, wanted_position = request.args.get("team"), request.args.get("position")
+    return Filters(
+        season=season["season"], first_round=min(first, last), last_round=max(first, last),
+        team=wanted_team if team and wanted_team in g.teams else None,
+        position=wanted_position if position and wanted_position in POSITIONS else None,
+    )
+
+
+def filter_context(filters):
+    season = next(row for row in g.seasons if row["season"] == filters.season)
+    return {
+        "filters": filters,
+        "season_options": [row["season"] for row in g.seasons],
+        "round_options": range(season["first_round"], season["last_round"] + 1),
+    }
+
+
+def read_choice(name, options, default):
+    value = request.args.get(name)
+    return value if value in options else default
+
+
+def read_page():
+    return min(max(request.args.get("page", 1, type=int), 1), 10_000)
+
+
+def page_link(number):
+    return url_for(request.endpoint, **{**request.args.to_dict(), "page": number})
+
+
+def team_rows(team_ids):
+    """Teams for a comma-separated list of ids, as GROUP_CONCAT returns it."""
+    return [g.teams[team_id] for team_id in team_ids.split(",")]
+
+
+def show(key, value, mode="total"):
+    return format_value(STATS[key], value, mode)
+
+
+def readable_ink(colour):
+    """Black or white, whichever is easier to read on `colour`."""
+    def linear(channel):
+        channel /= 255
+        return channel / 12.92 if channel <= 0.04045 else ((channel + 0.055) / 1.055) ** 2.4
+    red, green, blue = (linear(int(colour[i:i + 2], 16)) for i in (1, 3, 5))
+    luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue
+    return "#000000" if luminance > 0.179 else "#ffffff"
+
+
+def axis_top(value):
+    """The smallest tidy number at or above `value` that halves cleanly."""
+    if value <= 2:
+        return 2
+    unit = 10 ** math.floor(math.log10(value))
+    for step in (1, 2, 3, 4, 5, 6, 8, 10):
+        if step * unit >= value and step * unit % 2 == 0:
+            return step * unit
+    return 20 * unit
+
+
+# --- pages -------------------------------------------------------------------
+
+def home():
+    filters = read_filters(team=False, position=False)
+    latest = queries.matches(
+        g.db, Filters(filters.season, filters.last_round, filters.last_round))
+    boards = [
+        (STATS[key], mode, queries.leaderboard(g.db, filters, STATS[key], mode, limit=5)[0])
+        for key, mode in HEADLINE_BOARDS
+    ]
+    return render_template(
+        "home.html", boards=boards, latest=latest, ladder=queries.ladder(g.db, filters)[:8],
+        **filter_context(filters))
+
+
+def leaderboards():
+    filters = read_filters()
+    stat = STATS[read_choice("stat", STATS, "run_metres")]
+    by = read_choice("by", RANKINGS, "players")
+    modes = {key: label for key, label in MODES.items() if by == "players" or key != "80"}
+    mode = "total" if stat.is_rate else read_choice("mode", modes, "game")
+    min_games = request.args.get("min", type=int)
+    if min_games not in MIN_GAMES:
+        # Without a minimum, one big game tops every average. Ask for a third of the rounds.
+        rounds = filters.last_round - filters.first_round + 1
+        averaged = stat.is_rate or mode != "total"
+        min_games = max((n for n in MIN_GAMES if n <= rounds / 3), default=1) if averaged else 1
+    page = read_page()
+    rows, total = queries.leaderboard(
+        g.db, filters, stat, mode, by, min_games, PAGE_SIZE, (page - 1) * PAGE_SIZE)
+    return render_template(
+        "leaderboards.html", rows=rows, total=total, page=page, page_size=PAGE_SIZE,
+        stat=stat, mode=mode, mode_options=modes, by=by, rankings=RANKINGS, min_games=min_games,
+        min_games_options=MIN_GAMES, **filter_context(filters))
+
+
+def players():
+    filters = read_filters()
+    search = request.args.get("q", "").strip()[:60]
+    page = read_page()
+    rows, total = queries.player_list(g.db, filters, search, PAGE_SIZE, (page - 1) * PAGE_SIZE)
+    return render_template(
+        "players.html", rows=rows, total=total, page=page, page_size=PAGE_SIZE,
+        search=search, **filter_context(filters))
+
+
+def player(player_id):
+    person = queries.player(g.db, player_id) or abort(404)
+    filters = read_filters(team=False)
+    chart_stat = STATS[read_choice("stat", CHARTABLE, "run_metres")]
+    log = queries.player_log(g.db, filters, player_id)
+    position = filters.position or queries.main_position(g.db, filters, player_id)
+    needed = insights.MIN_GAMES
+    profile, group_size = {}, 0
+    if position:
+        ratings = queries.position_ratings(g.db, filters, position, PROFILE, needed)
+        profile, group_size = ratings.get(player_id, {}), len(ratings)
+    return render_template(
+        "player.html", person=person, log=log, position=position, profile=profile,
+        group_size=group_size, needed=needed, chart_stat=chart_stat, chartable=CHARTABLE,
+        tiles=PLAYER_TILES, totals=queries.summary(g.db, filters, PLAYER_TILES, player_id=player_id),
+        history=queries.player_seasons(g.db, player_id),
+        chart=columns_by_round(filters, log, chart_stat.key), **filter_context(filters))
+
+
+def columns_by_round(filters, log, key):
+    by_round = {row["round"]: row for row in log}
+    top = axis_top(max((row[key] or 0 for row in log), default=0))
+    return {"top": top, "columns": [
+        {"round": number, "row": by_round.get(number),
+         "height": 100 * ((by_round[number][key] or 0) if number in by_round else 0) / top}
+        for number in range(filters.first_round, filters.last_round + 1)
+    ]}
+
+
+def teams():
+    filters = read_filters(team=False, position=False)
+    return render_template("teams.html", ladder=queries.ladder(g.db, filters), **filter_context(filters))
+
+
+def team(team_id):
+    club = queries.team(g.db, team_id) or abort(404)
+    filters = read_filters(team=False)
+    results = [team_result(row, team_id) for row in queries.matches(g.db, filters, team_id)]
+    by_round = {row["round"]: row for row in results}
+    top = axis_top(max((abs(row["margin"]) for row in results), default=0))
+    margins = [
+        {"round": number, "row": by_round.get(number),
+         "height": 100 * abs(by_round[number]["margin"]) / top if number in by_round else 0}
+        for number in range(filters.first_round, filters.last_round + 1)
+    ]
+    table = queries.ladder(g.db, filters)
+    place = next((n for n, row in enumerate(table, start=1) if row["team_id"] == team_id), None)
+    squad_filters = Filters(filters.season, filters.first_round, filters.last_round, team_id, filters.position)
+    squad, _ = queries.player_list(g.db, squad_filters, limit=200)
+    return render_template(
+        "team.html", club=club, results=results, margins=margins, top=top, place=place,
+        record=table[place - 1] if place else None, squad=squad, tiles=TEAM_TILES,
+        ranks=queries.team_ranks(g.db, filters, team_id, SCOUTING),
+        by_position=[
+            queries.by_position(g.db, filters, team_id, BY_POSITION, conceded=conceded)
+            for conceded in (False, True)],
+        position_keys=BY_POSITION,
+        totals=queries.summary(g.db, filters.only_rounds(), TEAM_TILES, team_id=team_id),
+        **filter_context(filters))
+
+
+def team_result(row, team_id):
+    at_home = row["home_team_id"] == team_id
+    scored, conceded = row["home_score"], row["away_score"]
+    if not at_home:
+        scored, conceded = conceded, scored
+    margin = scored - conceded
+    return {
+        "match_id": row["match_id"], "round": row["round"], "date": row["date"], "at_home": at_home,
+        "opponent": g.teams[row["away_team_id"] if at_home else row["home_team_id"]],
+        "scored": scored, "conceded": conceded, "margin": margin,
+        "result": "Won" if margin > 0 else "Lost" if margin < 0 else "Drew",
+    }
+
+
+def insights_page():
+    filters = read_filters(position=False)
+    season = insights.Season(g.db, filters)
+    chosen = [filters.team] if filters.team else list(season.games)
+    changes = sorted((change for team_id in chosen for change in season.changes(team_id)), key=lambda change: change.order)
+    enough = [team_id for team_id in chosen if len(season.games.get(team_id, [])) >= 2 * insights.CHANGE_GAMES]
+    compared = len(insights.TOPICS) * len(enough)
+    return render_template(
+        "insights.html", changes=changes, compared=compared, by_chance=compared * insights.CHANCE,
+        winning=season.winning_pattern(filters.team) if filters.team else [], rules=insights,
+        **filter_context(filters))
+
+
+def matchup_page():
+    filters = read_filters(team=False, position=False)
+    us = read_choice("us", g.teams, next(iter(g.teams)))
+    others = [team_id for team_id in g.teams if team_id != us]
+    them = read_choice("them", others, others[0])
+    needed = insights.MIN_GAMES
+    ours, theirs, attack, threats = matchup.compare(g.db, filters, us, them, needed)
+
+    def line_breaks(team_id, conceded):
+        return queries.by_position(g.db, filters, team_id, ["line_breaks"], conceded=conceded)
+    return render_template(
+        "matchup.html", us=g.teams[us], them=g.teams[them], ours=ours, theirs=theirs,
+        attack=attack, threats=threats, starters=matchup.STARTERS, flag_at=matchup.FLAG_AT,
+        needed=needed, we_make=line_breaks(us, False), we_concede=line_breaks(us, True),
+        they_make=line_breaks(them, False), they_concede=line_breaks(them, True),
+        **filter_context(filters))
+
+
+def match(match_id):
+    game = queries.match(g.db, match_id) or abort(404)
+    lines = queries.match_players(g.db, match_id)
+    sides = [
+        (g.teams[game[f"{side}_team_id"]], game[f"{side}_score"],
+         [line for line in lines if line["team_id"] == game[f"{side}_team_id"]])
+        for side in ("home", "away")
+    ]
+    keys = [("tries", "total"), ("run_metres", "total"), ("line_breaks", "total"),
+            ("tackle_breaks", "total"), ("tackles", "total"), ("tackle_efficiency", "total"),
+            ("errors", "total"), ("penalties_conceded", "total")]
+    this_round = Filters(game["season"], game["round"], game["round"])
+    comparison = [
+        queries.summary(g.db, this_round, keys, match_id=match_id, team_id=club["team_id"])
+        for club, _, _ in sides
+    ]
+    whole = next(row for row in g.seasons if row["season"] == game["season"])
+    season = insights.Season(g.db, Filters(whole["season"], whole["first_round"], whole["last_round"]))
+    unusual = [(club, season.breakdown(match_id, club["team_id"])) for club, _, _ in sides]
+    return render_template("match.html", game=game, unusual=unusual, sides=sides, comparison=comparison,
+                           comparison_keys=[key for key, _ in keys])

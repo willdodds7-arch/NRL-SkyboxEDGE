@@ -1,0 +1,23 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip, player_link, filter_bar, pager with context %}
+{% block title %}Players{% endblock %}
+{% block content %}
+<h1>Players</h1>
+{% call filter_bar(filters, season_options, round_options, g.teams.values(), positions) %}
+  <label>Name <input type="search" name="q" value="{{ search }}" maxlength="60"></label>
+{% endcall %}
+<p class="note">{{ total }} player{{ '' if total == 1 else 's' }} took the field in these rounds.</p>
+{% if rows %}
+<div class="scroll"><table>
+  <thead><tr><th>Player</th><th>Team</th><th>Positions played</th><th class="n">Games</th><th class="n">Tries</th><th class="n">Points</th><th class="n">Run metres per game</th><th class="n">Tackles per game</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr><td>{{ player_link(row.id, row.name, filters.season) }}</td><td>{% for team in team_rows(row.team_ids) %}{{ chip(team) }} {% endfor %}</td><td>{{ row.positions|replace(',', ', ') }}</td><td class="n">{{ row.games }}</td><td class="n">{{ show('tries', row.tries) }}</td><td class="n">{{ show('points', row.points) }}</td><td class="n">{{ show('run_metres', row.run_metres, 'game') }}</td><td class="n">{{ show('tackles', row.tackles, 'game') }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}
+<p class="empty">No players match. Check the spelling or clear a filter.</p>
+{% endif %}
+{{ pager(page, page_size, total) }}
+{% endblock %}

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en-AU">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · NRL stats</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <header class="top">
+    <div class="wrap">
+      <a class="brand" href="{{ url_for('home') }}">NRL stats</a>
+      <nav aria-label="Main">
+        {% for endpoint, label, section in [('insights', 'Insights', ['insights']), ('leaderboards', 'Leaderboards', ['leaderboards']), ('players', 'Players', ['players', 'player']), ('teams', 'Teams', ['teams', 'team']), ('matchup', 'Match-up', ['matchup'])] %}
+        <a href="{{ url_for(endpoint, season=filters.season if filters else none) }}"{% if request.endpoint in section %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+    </div>
+  </header>
+  {% if g.source and g.source.is_sample %}
+  <p class="sample"><span class="wrap"><strong>Sample data.</strong> Every club, player and result on this site is made up.</span></p>
+  {% endif %}
+  <main id="main" class="wrap">{% block content %}{% endblock %}</main>
+  {% if g.source %}
+  <footer class="wrap">
+    Data: {{ g.source.name }}{% if g.source.terms_url %} (<a href="{{ g.source.terms_url }}">terms</a>){% endif %}, imported {{ g.source.imported_at[:10] }}.
+    Not affiliated with or endorsed by the NRL.
+  </footer>
+  {% endif %}
+</body>
+</html>

@@ -1,0 +1,153 @@
+// Shows the app's pages in the preview. preview_worker.js makes them.
+// The page's address goes after the #, spelled with letters, digits and hyphens
+// only, because that is all the preview's viewer passes on: "/" becomes "-2f".
+
+const encode = (address) => [...new TextEncoder().encode(address)]
+  .map((byte) => (/[A-Za-z0-9]/.test(String.fromCharCode(byte)) ? String.fromCharCode(byte)
+    : `-${byte.toString(16).padStart(2, "0")}`)).join("");
+const decode = (name) => decodeURIComponent(name.replace(/-([0-9a-f]{2})/g, "%$1"));
+
+const main = document.getElementById("main");
+const status = document.createElement("p");
+status.className = "note";
+status.setAttribute("role", "status");
+const bar = document.createElement("progress");
+const words = document.createElement("span");
+bar.max = 1;
+bar.style.cssText = "width: 8rem; margin-right: .6rem; vertical-align: middle; accent-color: var(--bar);";
+status.append(bar, words);
+status.hidden = true;
+main.before(status);
+status.classList.add("wrap");
+
+let ready = false;
+let turn = 0;
+let asked; // the address of the latest turn
+let keepPlace = false;
+let slow; // timer for pages that take a while
+const places = new Map(); // how far down each address was scrolled
+const seen = new Map(); // the latest pages, so that Back does not work them out again
+
+function tell(text, fraction) {
+  status.hidden = false;
+  words.textContent = text;
+  bar.hidden = fraction === undefined;
+  if (fraction !== undefined) bar.value = fraction;
+}
+
+// Keeps the message in sight when the visitor is far down the page.
+function float(on) {
+  status.style.cssText = on ? "position: fixed; inset: auto 0 1rem; z-index: 9; width: max-content; margin: auto; "
+    + "padding: .6rem 1rem; border-radius: 2rem; background: var(--ink); color: var(--page);" : "";
+}
+
+const address = () => {
+  if (!location.hash.startsWith("#-2f")) return "/";
+  try { return decode(location.hash.slice(1)); } catch { return "/"; }
+};
+let shown = address();
+
+const worker = new Worker("preview_worker.js", { type: "module" });
+worker.onerror = () => fail();
+worker.onmessage = ({ data }) => {
+  if (data.progress !== undefined && !ready) {
+    tell(data.progress < 1 ? "Loading the app. The first visit takes longest." : "Starting the app.", data.progress);
+  } else if (data.ready) {
+    ready = true;
+    status.hidden = true;
+    if (address() !== "/" || turn) ask();
+  } else if (data.failed) {
+    if (!ready) fail(data.failed);
+    else if (data.turn === turn) { settle(); tell("That page did not open. Go back and try another."); }
+    console.error(data.failed);
+  } else if (data.turn === turn) {
+    keep(asked, data.html);
+    draw(data.html);
+  }
+};
+
+function fail() {
+  main.style.opacity = "";
+  tell("The app could not start in this browser, so only this page can be seen. Update the browser, or try another one.");
+}
+
+function settle() {
+  clearTimeout(slow);
+  float(false);
+  main.style.opacity = "";
+  status.hidden = true;
+}
+
+function keep(name, html) {
+  seen.delete(name);
+  seen.set(name, html);
+  if (seen.size > 20) seen.delete(seen.keys().next().value);
+}
+
+function ask() {
+  turn += 1;
+  asked = address();
+  if (seen.has(asked)) {
+    draw(seen.get(asked));
+    return;
+  }
+  main.style.opacity = ".5";
+  if (!ready) return;
+  clearTimeout(slow);
+  slow = setTimeout(() => { tell("Working it out…"); float(true); }, 500);
+  worker.postMessage({ turn, address: asked });
+}
+
+function draw(html) {
+  const page = new DOMParser().parseFromString(html, "text/html");
+  document.title = page.title;
+  settle();
+  main.replaceChildren(...page.getElementById("main").childNodes);
+  document.querySelector(".top nav").replaceChildren(...page.querySelector(".top nav").childNodes);
+  const sheets = [...page.querySelectorAll("link[rel=stylesheet]")]
+    .map((link) => link.getAttribute("href").replace("/static/", ""));
+  for (const name of sheets) {
+    if (!document.querySelector(`link[href="${name}"]`)) {
+      const link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.setAttribute("href", name);
+      document.head.append(link);
+    }
+  }
+  for (const link of document.querySelectorAll("link[rel=stylesheet]")) {
+    link.disabled = !sheets.includes(link.getAttribute("href"));
+  }
+  document.querySelector(".tip")?.setAttribute("hidden", "");
+  shown = address();
+  if (!keepPlace) scrollTo(0, places.get(shown) ?? 0);
+  keepPlace = false;
+}
+
+function go(target) {
+  places.set(shown, scrollY);
+  places.delete(target); // a new visit starts at the top, only Back returns to a place
+  const name = `#${encode(target)}`;
+  if (location.hash === name) ask();
+  else location.hash = name;
+}
+
+document.addEventListener("click", (event) => {
+  const target = event.target.closest?.("a")?.getAttribute("href");
+  if (!target || !(target.startsWith("/") || target.startsWith("?"))) return;
+  event.preventDefault();
+  go(target.startsWith("?") ? address().split("?")[0] + target : target);
+});
+
+document.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const chosen = new URLSearchParams(new FormData(event.target));
+  for (const [name, value] of [...chosen]) if (!value) chosen.delete(name);
+  keepPlace = true;
+  go(`${address().split("?")[0]}?${chosen}`);
+});
+
+addEventListener("hashchange", () => {
+  if (location.hash === "#main") return; // the "skip to content" link
+  ask();
+});
+tell("Loading the app. The first visit takes longest.", 0);
