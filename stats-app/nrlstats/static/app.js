@@ -1,5 +1,5 @@
-// The site works without this file. It adds three conveniences: filters that apply as
-// soon as they change, arrow keys for next and previous, and values shown over the charts.
+// The site works without this file. It adds conveniences: filters that apply as soon as they
+// change, arrow keys for next and previous, values shown over the charts, and a light and dark switch.
 // Events are handled on the document, so content added later works too.
 
 document.documentElement.classList.add("js");
@@ -43,6 +43,20 @@ function showTip(event) {
 document.addEventListener("pointerover", showTip);
 document.addEventListener("focusin", showTip);
 document.addEventListener("focusout", () => { tip.hidden = true; });
+
+// Light or dark follows the computer until the reader picks one, which this browser then remembers.
+const root = document.documentElement;
+const themeSwitch = document.querySelector("[data-theme-switch]");
+const isDark = () => (root.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+const nameSwitch = () => { themeSwitch.textContent = isDark() ? "Light mode" : "Dark mode"; };
+themeSwitch.hidden = false;
+themeSwitch.addEventListener("click", () => {
+  root.dataset.theme = isDark() ? "light" : "dark";
+  try { localStorage.theme = root.dataset.theme; } catch { /* storage is blocked, so it lasts for this page only */ }
+});
+new MutationObserver(nameSwitch).observe(root, { attributeFilter: ["data-theme"] });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", nameSwitch);
+nameSwitch();
 
 for (const button of document.querySelectorAll("[data-print]")) {
   button.hidden = false;

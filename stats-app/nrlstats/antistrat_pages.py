@@ -205,17 +205,29 @@ def sheet_page(filters, us, them, shared):
                            calls=CALLS, rules=tells, **shared)
 
 
-def antistrat_page(filters, us, them, shared):
+def both_sides(filters, us, them):
+    """Every tell of both teams as cards, by how much they can be trusted."""
     found = {}
     for key, team, ours in (("theirs", them, False), ("ours", us, True)):
         plays, known, tried, last_early = search(filters, team)
         cards = [card(filters, plays, tell, us, them, ours) for tell in known]
-        found[key] = {"team": g.teams[team], "tried": tried, "looks": sum(play.team == team for play in plays),
+        found[key] = {"tried": tried, "last_early": last_early, "looks": sum(play.team == team for play in plays),
                       "cards": live_cards(cards),
                       "stopped": [item for item in cards if item["tell"].label == "Stopped tell"],
                       "possible": [item for item in cards if item["tell"].label == "Possible tell"]}
+    return found
+
+
+def antistrat_page(filters, us, them, shared):
+    found = both_sides(filters, us, them)
+    first = next(iter(found["theirs"]["cards"] + found["theirs"]["stopped"]), None)  # the one shown on the field
+    example = None
+    if first:
+        seen = tells.seen(plays_of(filters), first["tell"])
+        example = scene(next((play for play in seen if tells.came_off(play, first["tell"])), seen[0]), first["tell"].cue)
     return render_template(
-        "antistrat.html", us=g.teams[us], them=g.teams[them], found=found, last_early=last_early,
+        "antistrat.html", us=g.teams[us], them=g.teams[them], found=found, first=first, example=example,
+        last_early=found["ours"]["last_early"],
         usual=tells.usual_plays(plays_of(filters), them), zones=ZONES, calls=CALLS, rules=tells, false_tells=tells.FALSE_TELLS,
         placed=g.db.execute("SELECT 1 FROM formations LIMIT 1").fetchone() is not None, **shared)
 
@@ -235,12 +247,15 @@ def tell_page(filters, us, them, shared):
     right = [play for play in seen if tells.came_off(play, tell)]
     picked = request.args.get("play")
     example = next((play for play in seen if play.play_id == picked), (right or seen)[0])
+    here = seen.index(example)
     games = [{"match_id": match_id, "round": number, "right": hits, "times": times, "later": number > last_early,
               "opponent": opponent(match_id, team)} for match_id, number, hits, times in tells.by_game(plays, tell)]
     return render_template(
         "tell.html", us=g.teams[us], them=g.teams[them], team=g.teams[team],
         card=card(filters, plays, tell, us, them, team == us), tell=tell, example=scene(example, tell.cue), games=games,
-        most=max(line["times"] for line in games), instead=tells.instead(plays, tell), last_early=last_early,
+        found=both_sides(filters, us, them), number=here + 1, tell_plays=len(seen), came_off=tells.came_off(example, tell),
+        before=seen[here - 1].play_id if here else None, after=seen[here + 1].play_id if here + 1 < len(seen) else None,
+        most=max(line["times"] for line in games), instead=tells.instead(plays, tell),
         right=[described(play) for play in right[:EXAMPLES]],
         wrong=[described(play) for play in seen if not tells.came_off(play, tell)][:EXAMPLES], ours=team == us, **shared)
 
@@ -267,7 +282,7 @@ def scene(play, cue=None):
         " AND end_y IS NOT NULL ORDER BY type = 'kick' DESC, (type = 'pass' AND kind <> 'Offload') DESC, number DESC LIMIT 1",
         [play.play_id, play.team]).fetchone()
     marked = [MEN[key][0] for key in who_moves(cue or "")]
-    # A window on the field, so that a phone can show who is who.
+    # The part of the field a phone shows, so that it can be seen who is who.
     left = min(max(play.x - 34, -11), 51)
     return {**described(play), **spots, "x": play.x, "y": play.y, "left": left, "after": after, "team": g.teams[play.team],
             "marked": marked, "marked_them": [MEN[key][0] for key in (cue or "").split()[1:] if key in MEN] if cue and cue.startswith("their ") else []}

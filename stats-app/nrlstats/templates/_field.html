@@ -1,13 +1,22 @@
+{# The turf and its lines, 100 m by 68 m, for any drawing of the field. #}
+{% macro pitch(numbers=true, left=none, right=none) %}
+<rect class="ingoal" x="-10" y="0" width="120" height="68"/><rect class="grass" x="0" y="0" width="100" height="68"/>
+{% for x in range(10, 100, 20) %}<rect class="mown" x="{{ x }}" y="0" width="10" height="68"/>{% endfor %}
+<g class="lines">
+  <rect x="-10" y="0" width="120" height="68"/>
+  {% for y in (10, 20, 48, 58) %}<line class="broken" x1="0" x2="100" y1="{{ y }}" y2="{{ y }}"/>{% endfor %}
+  {% for x in range(0, 101, 10) %}<line x1="{{ x }}" x2="{{ x }}" y1="0" y2="68"{% if x in (0, 50, 100) %} class="strong"{% elif x in (40, 60) %} class="forty"{% endif %}/>{% endfor %}
+  {% for x in (0, 100) %}<line class="crossbar" x1="{{ x }}" x2="{{ x }}" y1="31.25" y2="36.75"/>{% for y in (31.25, 36.75) %}<circle class="post" cx="{{ x }}" cy="{{ y }}" r=".9"/>{% endfor %}{% for y in (0, 68) %}<circle class="corner" cx="{{ x }}" cy="{{ y }}" r=".8"/>{% endfor %}{% endfor %}
+</g>
+{% if numbers %}{% for x in range(10, 91, 10) %}{% for y in (6.5, 64.5) %}<text class="number" x="{{ x }}" y="{{ y }}">{{ x if x <= 50 else 100 - x }}</text>{% endfor %}{% endfor %}{% endif %}
+{% for name, turn in ((left, 'translate(-3.2 34) rotate(-90)'), (right, 'translate(103.2 34) rotate(90)')) if name %}<text class="club" transform="{{ turn }}"{% if name|length > 16 %} textLength="62" lengthAdjust="spacingAndGlyphs"{% endif %}>{{ name|upper }}</text>{% endfor %}
+{% endmacro %}
+
 {# A field drawn in metres. The team with the ball always attacks to the right. #}
 {% macro field(label, show_zones=false) %}
 <svg class="field" viewBox="-11 -5 122 78" role="img" aria-label="{{ label }}">
   <defs>{% for name in ('plain', 'marked') %}<marker id="end-{{ name }}" class="{{ name }}" viewBox="0 0 4 4" refX="3.4" refY="2" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 4 2 0 4z"/></marker>{% endfor %}</defs>
-  <rect class="ingoal" x="-10" y="0" width="120" height="68"/>
-  <rect class="grass" x="0" y="0" width="100" height="68"/>
-  <g class="lines">
-    {% for x in range(0, 101, 10) %}<line x1="{{ x }}" x2="{{ x }}" y1="0" y2="68"{% if x in (0, 50, 100) %} class="strong"{% endif %}/>{% endfor %}
-    {% if not show_zones %}{% for x in range(10, 91, 10) %}<text x="{{ x }}" y="71.5">{{ x if x <= 50 else 100 - x }}</text>{% endfor %}{% endif %}
-  </g>
+  {{ pitch(not show_zones) }}
   <text class="way" x="100" y="-1.6" text-anchor="end">Ball side attacks this way →</text>
   {% if g.source.is_sample %}<text class="way" x="0" y="-1.6">Made-up sample plays</text>{% endif %}
   {{ caller() }}

@@ -91,6 +91,8 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/playbook.py` | The club's saved plays, kept in `data/playbook.db` so that an import does not remove them |
 | `nrlstats/playbook_pages.py` | The playbook pages |
 | `nrlstats/web.py` | Filters and pages |
+| `nrlstats/static/style.css` | The shared look. Every colour is set once at the top, for light and dark |
+| `nrlstats/templates/_field.html` | Draws the field that the pages share |
 | `nrlstats/preview.py` | Saves the site as files that run in a browser, with `preview.js` and `preview_worker.js` |
 | `nrlstats/packing.py` | Shrinks the database into text for the preview, and unpacks it in the browser |
 

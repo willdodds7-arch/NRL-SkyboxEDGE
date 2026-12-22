@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %} · NRL stats</title>
   <link rel="icon" href="data:,">
+  <script>
+    // Before the page is drawn, so that a chosen dark mode does not flash light first.
+    try { if (localStorage.theme) document.documentElement.dataset.theme = localStorage.theme; } catch { /* storage is blocked */ }
+  </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   {% block head %}{% endblock %}
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
@@ -12,14 +16,21 @@
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="top">
-    <div class="wrap">
-      <a class="brand" href="{{ url_for('home') }}">NRL stats</a>
-      <nav aria-label="Main">
-        {% for endpoint, label, section in [('antistrat', 'Anti-strat', ['antistrat', 'tell', 'sheet', 'quiz']), ('search', 'Search', ['search', 'similar']), ('playbook', 'Playbook', ['playbook', 'saved_play']), ('insights', 'Insights', ['insights']), ('plays', 'Plays', ['plays', 'play']), ('analysis_value', 'Analysis', analysis_tabs|map(attribute=0)|list), ('leaderboards', 'Leaderboards', ['leaderboards']), ('players', 'Players', ['players', 'player']), ('teams', 'Teams', ['teams', 'team']), ('matchup', 'Match-up', ['matchup'])] %}
+    <a class="brand" href="{{ url_for('home') }}">NRL stats</a>
+    <nav aria-label="Main">
+      {% for name, links in [
+        ('Prepare', [('antistrat', 'Anti-strat', ['antistrat', 'tell', 'sheet', 'quiz']), ('matchup', 'Match-up', ['matchup']), ('insights', 'Insights', ['insights'])]),
+        ('Plays', [('plays', 'Plays', ['plays', 'play']), ('search', 'Search', ['search', 'similar']), ('playbook', 'Playbook', ['playbook', 'saved_play']), ('analysis_value', 'Analysis', analysis_tabs|map(attribute=0)|list)]),
+        ('Season', [('teams', 'Teams', ['teams', 'team']), ('players', 'Players', ['players', 'player']), ('leaderboards', 'Leaderboards', ['leaderboards'])]),
+      ] %}
+      <div role="group" aria-label="{{ name }}">
+        {% for endpoint, label, section in links %}
         <a href="{{ url_for(endpoint, season=filters.season if filters else none) }}"{% if request.endpoint in section %} aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
-      </nav>
-    </div>
+      </div>
+      {% endfor %}
+    </nav>
+    <button class="theme" type="button" data-theme-switch hidden>Dark mode</button>
   </header>
   {% if g.source and g.source.is_sample %}
   <p class="sample"><span class="wrap"><strong>Sample data.</strong> Every player, play and result on this site is made up. Where a real club is named, it is only a placeholder.</span></p>

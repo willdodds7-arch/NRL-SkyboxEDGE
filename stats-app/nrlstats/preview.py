@@ -50,8 +50,7 @@ def write_preview(db_path, engine, folder):
     for script in ("preview.js", "preview_worker.js"):
         shutil.copyfile(HERE / script, folder / script)
     for path in (HERE / "static").iterdir():
-        text = path.read_text(encoding="utf-8")
-        (folder / path.name).write_text(_themed(text) if path.suffix == ".css" else text, encoding="utf-8")
+        shutil.copyfile(path, folder / path.name)
     # Plain text, not archives: some hosts refuse those, and text can be read by whoever checks it.
     for name, content in (("library.json", _library(engine)), ("app.json", _app()), ("data.json", data)):
         (folder / name).write_text(json.dumps(content, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
@@ -89,12 +88,3 @@ def _app():
             files[f"{path.parent.name}/METADATA"] = path.read_text(encoding="utf-8")
     return files
 
-
-def _themed(css):
-    """The preview's viewer can force light or dark, so repeat the colours for each."""
-    light = re.search(r"^:root \{(.*?)\}", css, re.S | re.M)
-    dark = re.search(r"@media \(prefers-color-scheme: dark\) \{\s*:root \{(.*?)\}\s*\}", css, re.S)
-    if not (light and dark):
-        return css
-    return (f"{css}\n:root[data-theme=light] {{{light[1].replace('light dark', 'light')}}}\n"
-            f":root[data-theme=dark] {{ color-scheme: dark; {dark[1]}}}\n")

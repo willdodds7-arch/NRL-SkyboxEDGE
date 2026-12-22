@@ -40,6 +40,7 @@ def test_the_preview_holds_the_app_and_all_its_data(sample, engine, tmp_path):
     page = (out / "index.html").read_text()
     assert "/static/" not in page and 'src="preview.js"' in page
     assert ":root[data-theme=dark]" in (out / "style.css").read_text()
+    assert (out / "barlow-400.woff2").read_bytes().startswith(b"wOF2")
 
 
 def test_real_data_is_never_put_in_a_preview(sample, engine, tmp_path):
