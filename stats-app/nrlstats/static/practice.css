@@ -1,0 +1,17 @@
+.window:has(> .scene) { touch-action: manipulation; }
+.running .field { touch-action: none; cursor: crosshair; user-select: none; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; margin-top: .6rem; }
+.controls p { margin: 0; }
+.marks th, .marks td { padding: .4rem .35rem; white-space: normal; vertical-align: top; }
+.marks tbody th { font-weight: 400; }
+.stage .count { margin-top: 0; }
+.trail { fill: none; stroke-width: .7; stroke-linecap: round; stroke-linejoin: round; }
+.trail.you { stroke: #ffd84a; }
+.trail.real { stroke: #fff; stroke-dasharray: 1.6 1.2; }
+.key.path-you, .key.path-real { width: 1.8rem; height: 1rem; border-radius: 4px; background: linear-gradient(#ffd84a, #ffd84a) center / 1.3rem 3px no-repeat #2f7f4e; }
+.key.path-real { background-image: repeating-linear-gradient(to right, #fff 0 .3rem, transparent .3rem .5rem); }
+.marks tr:last-child th { border-bottom: 0; }
+.stage:has(.controls, .done) .types { flex-wrap: wrap; }
+.stage .read { margin: 0; }
+.stage .read label { flex: 1 1 100%; min-width: 0; }
+.stage .read select { width: 100%; }

@@ -92,7 +92,8 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/playbook_pages.py` | The playbook pages |
 | `nrlstats/motion.py` | How everyone moved in each play, read from tracking data into `data/nrl-motion.db`, or rebuilt roughly without it |
 | `nrlstats/practice.py` | Gathers an opponent's play for practice mode |
-| `nrlstats/static/practice.js` | Runs that play, moves the defender you control and marks what you did. No page uses it yet |
+| `nrlstats/static/practice.js` | Runs that play, moves the defender you control and marks what you did |
+| `nrlstats/practice_pages.py` | The practice pages: ten of an opponent's plays, or any one play. `static/practice_page.js` draws them |
 | `nrlstats/web.py` | Filters and pages |
 | `nrlstats/preview.py` | Saves the site as files that run in a browser, with `preview.js` and `preview_worker.js` |
 | `nrlstats/packing.py` | Shrinks the database into text for the preview, and unpacks it in the browser |

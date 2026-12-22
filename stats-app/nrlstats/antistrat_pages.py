@@ -5,7 +5,7 @@ from random import Random
 
 from flask import abort, g, render_template, request, url_for
 
-from . import tells
+from . import practice_pages, tells
 from .looks import CALLS, CUES, MEN, UNITS, WHOLE, plain, unpack, who_moves
 from .tells import QUESTIONS, SITUATIONS
 
@@ -88,6 +88,8 @@ def add_to(app, read_filters, filter_context, read_choice):
     app.add_url_rule("/antistrat/tell", "tell", page(tell_page))
     app.add_url_rule("/antistrat/sheet", "sheet", page(sheet_page))
     app.add_url_rule("/antistrat/quiz", "quiz", page(quiz_page))
+    app.add_url_rule("/antistrat/practice", "practice", page(practice_pages.ten_page))
+    app.add_url_rule("/plays/<play_id>/practice", "practice_play", practice_pages.one_page)
     app.jinja_env.globals.update(antistrat_link=antistrat_link, choice_words=choice_words, has_looks=has_looks)
 
 
@@ -273,20 +275,38 @@ def scene(play, cue=None):
             "marked": marked, "marked_them": [MEN[key][0] for key in (cue or "").split()[1:] if key in MEN] if cue and cue.startswith("their ") else []}
 
 
-def quiz_page(filters, us, them, shared):
-    """Ten plays, each stopped just before the ball moves. Half show a tell, if there is one."""
+def dealt(filters, them, turn, use):
+    """(ten of an opponent's plays with places recorded, their live tells). Half show a tell, if there is one.
+
+    The same turn always gives the same plays, and each `use` gets its own.
+    """
     plays, known, *_ = search(filters, them)
     theirs = [play for play in plays if play.team == them]
     solid = [tell for tell in known if tell.label in tells.LIVE]
     showing = {play.play_id for tell in solid for play in tells.seen(plays, tell)}
-    turn = min(max(request.args.get("game", 1, type=int), 1), 999)
-    rng = Random(f"{them} {filters} {turn}")  # the same link always asks the same plays
+    rng = Random(f"{them} {filters} {turn}{use}")
     has_look = {row[0] for row in g.db.execute("SELECT play_id FROM formations WHERE attack IS NOT NULL")}
     pools = [[play for play in theirs if play.play_id in has_look and (play.play_id in showing) == wanted]
              for wanted in (True, False)]
     half = min(max(QUIZ_LENGTH // 2, QUIZ_LENGTH - len(pools[1])), len(pools[0]))
     asked = rng.sample(pools[0], half) + rng.sample(pools[1], min(QUIZ_LENGTH - half, len(pools[1])))
     rng.shuffle(asked)
+    return asked, solid
+
+
+def read_turn():
+    return min(max(request.args.get("game", 1, type=int), 1), 999)
+
+
+def showing_on(play, solid, name):
+    """The live tells that could be seen before this play, in words."""
+    return [sentence(tell, name) for tell in solid if tell.cue in play.cues and tells.fits(play, tell)]
+
+
+def quiz_page(filters, us, them, shared):
+    """Ten plays, each stopped just before the ball moves."""
+    turn = read_turn()
+    asked, solid = dealt(filters, them, turn, "")
     answers = [part for part in request.args.get("answers", "").split(".") if part in CALLS][:len(asked)]
     looking = request.args.get("look") == "1" and bool(answers)  # at the answer just given
     number = len(answers) - 1 if looking else len(answers)
@@ -297,7 +317,7 @@ def quiz_page(filters, us, them, shared):
         "quiz.html", us=g.teams[us], them=g.teams[them], calls=CALLS, number=number, total=len(asked), right=right,
         answered=len(answers), looking=looking, answer=answers[-1] if looking else None,
         scene=scene(play) if play else None, truth=play.call if play else None,
-        shown=[sentence(tell, g.teams[them]["name"]) for tell in solid if play and tell.cue in play.cues and tells.fits(play, tell)],
+        shown=showing_on(play, solid, g.teams[them]["name"]) if play else [],
         pick=lambda call: antistrat_link("quiz", filters, us, them, game=turn, answers=".".join([*answers, call]), look=1),
         onward=antistrat_link("quiz", filters, us, them, **here),
         again=antistrat_link("quiz", filters, us, them, game=turn + 1), **shared)

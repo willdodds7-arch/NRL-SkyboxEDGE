@@ -187,6 +187,6 @@ const Practice = (() => {
     };
   }
 
-  return { TOP, STEP, TAKE_OVER, REACH, CATCH, along, ends, scene, fromKeys, towards, start, advance, mark, result };
+  return { KEYS, TOP, STEP, TAKE_OVER, REACH, CATCH, along, ends, scene, fromKeys, towards, start, advance, mark, result };
 })();
 if (typeof module !== "undefined") module.exports = Practice;
