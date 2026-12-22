@@ -8,7 +8,7 @@
 .types a:hover { border-color: var(--link); }
 .types a[aria-current] { background: var(--link); border-color: var(--link); color: var(--surface); }
 .types span { font-size: .8rem; font-variant-numeric: tabular-nums; opacity: .8; }
-.filters.auto button { display: none; }
+.js .filters button { display: none; }
 .filters details { flex-basis: 100%; }
 .filters summary { cursor: pointer; color: var(--link); font-size: .9rem; width: max-content; }
 .filters details .filters { margin: .75rem 0 0; }

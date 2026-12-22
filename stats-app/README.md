@@ -26,6 +26,9 @@ player, play and result is invented.
 
 On a Mac, port 5000 may be taken by AirPlay. Use `python manage.py run --port 5050`.
 
+To share it without a server, `python manage.py preview` saves the newest season as plain
+files in `data/preview`. Season and round filters do not work in that copy.
+
 Run the tests with `pip install -r requirements-dev.txt` and then `pytest`.
 
 ## Why this stack
@@ -36,9 +39,18 @@ Python with Flask, a SQLite database, and pages rendered on the server.
 - Python is where most sports analysis happens, so models and reports can reuse this code.
 - Every page is a plain address, so an analyst can send a filtered view as a link.
 
-The trade-off: SQLite suits one server. If many clubs write data at once, or need
-separate private data, move to PostgreSQL. The SQL is mostly standard and sits in
-`queries.py` and `stats.py`.
+## Before it is hosted
+
+It is already a web app, and Python and Flask can stay. Two things have to change first:
+
+- **Move the database to PostgreSQL** before anyone else logs in. SQLite is one file on one
+  server, which is a poor fit for several clubs with private data. The queries are in
+  `queries.py`, and some use SQLite-only features such as `GROUP_CONCAT` and sums of comparisons.
+- **Keep replay and GPS data out of the database.** One match is about 1.3 million positions
+  (26 players and the ball, 10 times a second, for 80 minutes). Store each match as compressed
+  files in object storage, list them in the database, and let the browser load the part it plays.
+
+It also needs logins, each club's data kept separate, a production web server and backups.
 
 ## How it fits together
 
@@ -58,6 +70,7 @@ separate private data, move to PostgreSQL. The SQL is mostly standard and sits i
 | `nrlstats/sample_plays.py` | Writes made-up play-by-play data for four clubs |
 | `nrlstats/matchup.py` | Finds player mismatches between two teams |
 | `nrlstats/web.py` | Filters and pages |
+| `nrlstats/preview.py` | Saves the site as plain files, with `preview.js` standing in for the server |
 
 ## Add a real data source
 

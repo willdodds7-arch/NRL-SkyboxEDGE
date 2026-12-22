@@ -38,7 +38,8 @@ MIN_POINTS = 0.10  # smallest gap that matters between two rates
 MIN_SECONDS = 0.3  # and between two play-the-ball speeds
 # Errors are rare, so 10 points would hide everything about them. When both rates
 # are under RARE, the gap must be RARE_POINTS and one rate at least double the other.
-RARE, RARE_POINTS = 0.10, 0.02
+# A trend then also needs RARE_EVENTS of them, or one or two could double a rate.
+RARE, RARE_POINTS, RARE_EVENTS = 0.10, 0.02, 10
 LABELS = ["Strong trend", "Trend", "Early sign"]
 SHOWN = 6
 
@@ -188,6 +189,9 @@ def judge(first, second, seconds=False, order=None):
 
 
 def _is_trend(first, second, likely):
+    groups = first.values(), second.values()
+    if max(map(_rate, groups)) < RARE and sum(total for group in groups for total, _ in group) < RARE_EVENTS:
+        return False
     return (enough(first, second, TREND_PLAYS) and not likely[0] <= 0 <= likely[1]
             and _beats_luck(first, second) and _holds_without_any_one_game(first, second))
 

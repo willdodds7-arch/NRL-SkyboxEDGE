@@ -6,6 +6,7 @@ from pathlib import Path
 
 from nrlstats import create_app
 from nrlstats.importer import ImportFailed, import_folder
+from nrlstats.preview import write_preview
 from nrlstats.sample import write_sample
 from nrlstats.sample_plays import write_play_sample
 
@@ -33,6 +34,7 @@ def main():
     importing.add_argument("folder", type=Path)
     importing.add_argument("--add", action="store_true",
                            help="keep the current data and add this folder to it, such as a new round")
+    commands.add_parser("preview", help="save the site as plain files in data/preview")
     running = commands.add_parser("run", help="start the site on this computer")
     running.add_argument("--port", type=int, default=5000)
     running.add_argument("--debug", action="store_true", help="reload when code changes")
@@ -44,6 +46,9 @@ def main():
     elif args.command == "sample-plays":
         write_play_sample(DATA / "sample-plays")
         load(DATA / "sample-plays")
+    elif args.command == "preview":
+        count = write_preview(DATABASE, DATA / "preview")
+        print(f"Saved {count:,} pages in {DATA / 'preview'}")
     elif args.command == "import":
         load(args.folder, args.add)
     else:

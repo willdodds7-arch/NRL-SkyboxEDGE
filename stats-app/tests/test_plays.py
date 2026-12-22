@@ -237,6 +237,14 @@ def test_rare_things_are_judged_by_how_many_times_more_often():
     assert big_enough(3.7, 3.4 - 1e-9, seconds=True)
 
 
+def test_a_handful_of_rare_events_is_not_a_trend():
+    few = {f"m{n:02d}": (1 if n < 8 else 0, 20) for n in range(12)}
+    none = {match_id: (0, 20) for match_id in few}
+    assert judge(few, none)[0] == "Early sign"
+    many = {match_id: (total * 10, plays * 10) for match_id, (total, plays) in few.items()}
+    assert judge(many, {match_id: (0, 200) for match_id in few})[0] == "Trend"
+
+
 def test_planted_habits_are_found_and_never_explained(db):
     """The sample gives the Raiders slow play-the-balls that get slower when they tire."""
     search = Search(db, PlayFilters("ruck", 2026, 1, 12, team="raiders", at="start"))
