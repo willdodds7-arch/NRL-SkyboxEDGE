@@ -40,12 +40,14 @@ class Traits:
     leak: float = 1.0               # how many times more
     late_misses: float = 1.0        # multiplies missed tackles after the hour
     knock_ons: float = 1.0          # multiplies handling errors
+    tells: tuple = ()               # cues that give away the next play; see CUES in nrlsim/engine.py
     starts: dict = field(default_factory=dict)  # trait -> the round it begins; the norm applies before that
 
     def in_round(self, number):
         """These traits as they stand in one round."""
         norm = Traits()
-        return replace(self, **{name: getattr(norm, name) for name, start in self.starts.items() if number < start})
+        tells = tuple(t for t in self.tells if t.get("rounds", (1, 99))[0] <= number <= t.get("rounds", (1, 99))[1])
+        return replace(self, tells=tells, **{name: getattr(norm, name) for name, start in self.starts.items() if number < start})
 
     def patterns(self):
         """What is planted in this club, in words. Empty when it plays to the league norm."""
@@ -116,11 +118,14 @@ ENDS = "bourne combe dale fell gard holt kiln lock mere nock quist rell stow van
 def make_clubs(seed=2026, planted=PLANTED):
     """Every club with 19 invented players, the same each time for one seed."""
     rng = random.Random(seed)
+    shared = [tell | {"shared": True} for tell in planted.get("ALL", {}).get("tells", ())]
     names = [f"{first} {start}{end}" for first in FIRST for start in STARTS for end in ENDS]
     rng.shuffle(names)
     clubs = {}
     for team_id, (name, colour) in CLUBS.items():
-        traits = Traits(strength=round(min(1.09, max(0.91, rng.gauss(1, 0.045))), 3), **planted.get(team_id, {}))
+        mine = planted.get(team_id, {})
+        mine = mine | {"tells": (*mine.get("tells", ()), *shared)}
+        traits = Traits(strength=round(min(1.09, max(0.91, rng.gauss(1, 0.045))), 3), **mine)
         club = Club(team_id, name, colour, traits)
         for jersey in range(1, 20):
             role = BENCH.get(jersey, jersey)

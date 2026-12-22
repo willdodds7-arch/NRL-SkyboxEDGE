@@ -47,6 +47,32 @@ KICK_REACH = 3.5  # metres; as above, for kicks
 KICK_SHORTER = 0.13  # share of distance lost with a defender on top of the kicker
 KICK_WILDER = 0.8  # extra aiming error with a defender on top of the kicker
 
+LOOK = 3.0  # metres to one side of the ruck before a player counts as standing on that side
+DEEP = 10.5  # metres behind the ruck
+# What a defender can see before the ball is played. `seen` holds the ruck (x, y), the halfback and
+# fullback positions, the last play-the-ball in seconds, the dummy half's role, and how far the last
+# tackle of this set went forwards (gain) and across (drift, negative for left).
+CUES = {
+    "halfback stands left of the ruck": lambda s: s["halfback"][1] < s["y"] - LOOK,
+    "halfback stands right of the ruck": lambda s: s["halfback"][1] > s["y"] + LOOK,
+    "halfback stands deep": lambda s: s["halfback"][0] < s["x"] - DEEP,
+    "fullback stands left of the ruck": lambda s: s["fullback"][1] < s["y"] - LOOK,
+    "fullback stands right of the ruck": lambda s: s["fullback"][1] > s["y"] + LOOK,
+    "slow play-the-ball": lambda s: s["ruck"] >= 3.8,
+    "quick play-the-ball": lambda s: s["ruck"] <= 2.8,
+    "dummy half is not the hooker": lambda s: s["dummy_half"] != 9,
+    "last tackle gained 10 metres": lambda s: s["gain"] is not None and s["gain"] >= 10,
+    "last tackle went left": lambda s: s["drift"] is not None and s["drift"] <= -8,
+    "last tackle went right": lambda s: s["drift"] is not None and s["drift"] >= 8,
+}
+CHOICES = ("hit-up", "dummy-half run", "shift left", "shift right", "kick")
+
+
+def fits(tell, tackle, x):
+    """Whether a tell applies on this tackle and in this part of the field."""
+    low, high = tell.get("zone", (0, 100))
+    return tackle in tell.get("tackles", (1, 2, 3, 4, 5)) and low <= x <= high
+
 
 def effects():
     """The size of the general effects, for the answer key."""
@@ -100,6 +126,7 @@ class Match:
         self.holder = None                 # slot with the ball
         self.ball = np.array([50., 34., 0.1])
         self.edge = 1.2                    # how close to the touchline players without the ball go
+        self.last_ruck, self.from_ruck = (0, 0), False
         self.moment = "dead"               # dead, ruck or live: when interchanges may start
 
         self.score = [0, 0]
@@ -892,6 +919,7 @@ class Match:
     def goal_kick(self, kicker, tee, points, kind="Conversion"):
         """A kick at goal, as a play of its own with no tackle number."""
         rng = self.rng
+        self.moment = "live"  # nobody is replaced until the kick is taken, least of all the kicker
         self.holder = None
         self.ball[:2], self.ball[2] = tee, 0.15
         self.T[kicker], self.S[kicker] = tee, 3.5
@@ -915,6 +943,7 @@ class Match:
         if good:
             self.score[self.att] += points
         self.finish("Kick", end)
+        self.moment = "dead"
         return good
 
     # --- kicks -----------------------------------------------------------------------
@@ -1271,10 +1300,11 @@ class Match:
 
     # --- the set -------------------------------------------------------------------------
 
-    def wide_men(self, half, count):
+    def wide_men(self, half, count, go_left=None):
         """Who the ball goes through on one side after the halfback."""
         y = self.P[half, 1]
-        go_left = self.rng.random() < self.traits(half).shift_left + (y - 34) / 80
+        if go_left is None:
+            go_left = self.rng.random() < self.traits(half).shift_left + (y - 34) / 80
         names = (6, 11, 1, 4, 5) if go_left else (6, 12, 1, 3, 2)
         ordered = sorted((self.a(r) for r in names if self.a(r) != half and self.ok(self.a(r))),
                          key=lambda s: self.P[s, 1], reverse=go_left)
@@ -1283,6 +1313,34 @@ class Match:
             return []
         keep = sorted(self.rng.sample(range(len(ahead)), min(count, len(ahead))))
         return [ahead[k] for k in keep]
+
+    def stand(self, targets, x, y, tackle):
+        """Vary where the halfback and fullback wait, as every team does from one ruck to the next."""
+        rng = self.rng
+        left = rng.random() < min(0.8, max(0.2, y / 68))
+        depth = rng.uniform(12, 15) if rng.random() < {5: 0.4, 6: 0.75}.get(tackle, 0.25) else rng.uniform(6, 9)
+        targets[self.a(7)] = max(-6, x - depth), min(65, max(3, y + rng.uniform(6, 12) * (-1 if left else 1)))
+        side = rng.choice((-1, 0, 1))
+        targets[self.a(1), 1] = min(64, max(4, y + side * rng.uniform(7, 16) + rng.uniform(-1.5, 1.5)))
+
+    def visible(self, x, y, half):
+        """What a defender can see as the ball is played."""
+        before = self.plays[-1] if self.plays else None
+        same = before and before["side"] == self.att and before["set_number"] == self.sets and before["result"] == "Tackle"
+        return {"x": x, "y": y, "halfback": self.P[self.a(7)], "fullback": self.P[self.a(1)],
+                "ruck": (self.last_ruck[1] - self.last_ruck[0]) * DT, "dummy_half": self.role(half),
+                "gain": before["end_x"] - before["x"] if same else None,
+                "drift": before["end_y"] - before["y"] if same else None}
+
+    def given_away(self, x, y, tackle, half):
+        """The choice a tell leads to on this play, if any."""
+        if not self.from_ruck:
+            return None
+        seen = self.visible(x, y, half)
+        for tell in self.traits(half).tells:
+            if fits(tell, tackle, x) and CUES[tell["cue"]](seen) and self.rng.random() < tell["chance"]:
+                return tell["choice"]
+        return None
 
     def ruck(self, c, x, y, tacklers, tackle, new_ball=False):
         """From the tackle being held to the ball being played. Returns the dummy half, or a new state."""
@@ -1311,6 +1369,7 @@ class Match:
             return max(0, np.hypot(*(self.P[slot] - (x - 1, y))) / 6.5 - wanted) * 3 + liking
         half = min((s for s in self.attack if s != c and self.ok(s)), key=eta)
         T = self.shape(x, y, tackle, 11, markers)
+        self.stand(T, x, y, tackle)
         T[c] = self.P[c]
         T[half] = x - 0.9, y
         self.T = T
@@ -1334,6 +1393,7 @@ class Match:
             if k >= steps - 1 and np.hypot(*(self.P[half] - (x - 0.9, y))) < 0.9:
                 break
         self.last_ruck = (held, self.n - 1)
+        self.from_ruck = True
         self.markers = markers
         return half
 
@@ -1345,18 +1405,29 @@ class Match:
         left = 2 * HALF - self.now
         last = tackle == 6
         close = 60 < x < 85 and 12 < y < 56
+        plan = self.given_away(x, y, tackle, half)
+        self.from_ruck = False
 
         if close and left < 420 and -1 <= lead <= 1 and tackle >= 4 and rng.random() < 0.5:
             return self.field_goal(half)
         early = rng.random() < {4: 0.05, 5: self.traits(half).kick_early}.get(tackle, 0)
         chasing = left < 240 and lead < 0
-        if (last and rng.random() < (0.35 if chasing else 0.95)) or early:
+        if plan is None and last and rng.random() < (0.35 if chasing else 0.95) or plan is None and early or plan == "kick":
             return self.last_tackle_kick(x, half, last)
 
         shift = 0.22 + 0.03 * tackle + (0.1 if x > 70 else 0) - (0.12 if x < 20 else 0)
         if last or chasing:
             shift = 0.75
         roll = rng.random()
+        if plan == "dummy-half run":
+            return self.carry(half, (), "Dummy-half run", None)
+        if plan in ("shift left", "shift right"):
+            first = self.pick((7, 6, 13), but=(half,))
+            wide = self.wide_men(first, rng.choice((1, 2, 2, 3)), plan == "shift left")
+            if wide:
+                return self.carry(half, [first] + wide, "Edge run")
+        if plan == "hit-up":
+            roll = 1
         if roll < (0.075 if x < 80 else 0.03) and not last:
             return self.carry(half, (), "Dummy-half run", None)
         if roll < 0.075 + shift:

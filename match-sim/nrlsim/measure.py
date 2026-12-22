@@ -1,6 +1,6 @@
-"""Measures each planted pattern in finished files, to show that it can really be found there.
+"""Measures each planted pattern and tell in finished files, to show that it can really be found there.
 
-Every kind of pattern is measured from the CSV files alone, for the planted club and for
+Everything is measured from the finished files alone, for the planted club and for
 all the other clubs together. The result goes in the answer key.
 """
 
@@ -10,7 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .check import read
+from .check import Tracks, read
+from .engine import CUES, fits
 
 ATTACKING_KICKS = ("Bomb", "Crossfield", "Grubber", "Chip")
 WIDE = (1, 2, 3, 4, 5, 6, 11, 12)
@@ -86,6 +87,80 @@ def spread(rows, how):
     return [round(float(v), 3) for v in np.nanpercentile(draws, (2.5, 97.5))]
 
 
+def choice_of(actions):
+    """What the team did with the ball, as one of the engine's CHOICES, or None if it broke down first."""
+    if any(a["type"] == "kick" for a in actions):
+        return "kick"
+    kinds = {a["kind"] for a in actions if a["type"] == "run"}
+    if actions[0]["type"] == "run" and actions[0]["kind"] == "Dummy-half run":
+        return "dummy-half run"
+    if "Hit-up" in kinds:
+        return "hit-up"
+    passes = [a for a in actions if a["type"] == "pass" and a["kind"] not in ("Dummy half", "Offload")]
+    if "Edge run" in kinds and passes:
+        return "shift left" if float(passes[0]["end_y"]) < float(passes[0]["y"]) else "shift right"
+    return None
+
+
+def visible_plays(folder):
+    """Every play from a ruck, with what a defender could see half a second before the ball left dummy half."""
+    actions, plays, out = defaultdict(list), defaultdict(list), []
+    for a in read(folder, "play_actions"):
+        actions[a["play_id"]].append(a)
+    for p in read(folder, "plays"):
+        plays[p["match_id"]].append(p)
+    for match in read(folder, "matches"):
+        tracks = Tracks(Path(folder) / "tracks" / f"{match['match_id']}.npz")
+        for before, p in zip(plays[match["match_id"]], plays[match["match_id"]][1:]):
+            rucks = [a for a in actions[before["play_id"]] if a["type"] == "ruck"]
+            moves = sorted((a for a in actions[p["play_id"]] if a["type"] in ("pass", "run", "kick")), key=lambda a: float(a["clock"]))
+            if not (rucks and moves and p["tackle"] and before["team_id"] == p["team_id"] and before["result"] == "Tackle"):
+                continue
+            choice = choice_of(moves)
+            if choice is None:
+                continue
+            home = p["team_id"] == match["home_team_id"]
+            now = tracks.positions[round(float(moves[0]["clock"]) * tracks.hz) - tracks.hz // 2]
+            now = now if home else (100, 68) - now
+            slot = 0 if home else 13
+            same = before["set_number"] == p["set_number"]
+            seen = {"x": float(p["x"]), "y": float(p["y"]), "halfback": now[slot + 6], "fullback": now[slot],
+                    "ruck": float(rucks[-1]["seconds"]),
+                    "dummy_half": 9 if moves[0]["player_id"][-2:] in ("09", "14") else 0,
+                    "gain": float(before["end_x"]) - float(before["x"]) if same else None,
+                    "drift": float(before["end_y"]) - float(before["y"]) if same else None}
+            out.append({"team": p["team_id"], "round": int(match["round"]), "match": match["match_id"],
+                        "tackle": int(p["tackle"]), "x": seen["x"], "choice": choice,
+                        "cues": {name for name, test in CUES.items() if test(seen)}})
+    return out
+
+
+def measure_tell(tell, plays):
+    """How often the choice follows with and without the cue, in the tell's own situation."""
+    low, high = tell.get("rounds", (1, 99))
+
+    def rates(rows):
+        out = {}
+        for name, group in (("with_cue", [p for p in rows if tell["cue"] in p["cues"]]),
+                            ("without_cue", [p for p in rows if tell["cue"] not in p["cues"]])):
+            hits = sum(p["choice"] == tell["choice"] for p in group)
+            out[name] = {"plays": len(group), "matches": len({p["match"] for p in group}),
+                         "rate": round(hits / len(group), 3) if group else None}
+        return out
+    fitting = [p for p in plays if fits(tell, p["tackle"], p["x"])]
+    if tell.get("shared"):
+        return {"every team": rates(fitting)}
+    mine = [p for p in fitting if p["team"] == tell["team_id"]]
+    out = {"while it holds": rates([p for p in mine if low <= p["round"] <= high]),
+           "rounds 1 to 18": rates([p for p in mine if p["round"] <= 18]),
+           "rounds 19 to 27": rates([p for p in mine if p["round"] >= 19]),
+           "other teams": rates([p for p in fitting if p["team"] != tell["team_id"]])}
+    if "rounds" in tell:
+        out["while it does not hold"] = rates([p for p in mine if not low <= p["round"] <= high])
+    out["too_rare_to_find"] = min(out["while it holds"][name]["plays"] for name in ("with_cue", "without_cue")) < 40
+    return out
+
+
 def write_measured(folder, answers):
     """Add the measured size of every planted pattern to patterns.json."""
     path = Path(answers) / "patterns.json"
@@ -107,4 +182,8 @@ def write_measured(folder, answers):
             continue  # it starts after the last round played
         mine, others = item["measured"]["planted"], item["measured"]["other clubs"]["value"]
         item["measured"]["clear_of_other_clubs"] = not mine["range_95"][0] <= others <= mine["range_95"][1]
+    if key["tells"] or key["shared_by_every_team"]:
+        plays = visible_plays(folder)
+        for tell in key["tells"] + key["shared_by_every_team"]:
+            tell["measured"] = measure_tell(tell, plays)
     path.write_text(json.dumps(key, indent=1) + "\n", encoding="utf-8")

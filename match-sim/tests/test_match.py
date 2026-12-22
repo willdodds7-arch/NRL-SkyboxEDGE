@@ -12,8 +12,9 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 import simulate
 from nrlsim import check
 from nrlsim.clubs import Traits, make_clubs
-from nrlsim.engine import Match
+from nrlsim.engine import CHOICES, CUES, Match
 from nrlsim.export import write_replay
+from nrlsim.measure import measure_tell, visible_plays
 from nrlsim.viewer import write_match
 
 MATCH = "2026-r21-cbr-par"
@@ -140,3 +141,19 @@ def test_pressure_and_skill_change_a_kick():
         return np.mean([match.aim(6, "Clearing")[0][0] for _ in range(300)]) - 30
     assert reach(1.3, 9) > reach(1.0, 9) + 5
     assert reach(1.15, 9) > reach(1.15, 0.5) + 2
+
+
+def test_a_tell_shows_in_the_finished_files(tmp_path):
+    tell = {"cue": "halfback stands deep", "choice": "kick", "chance": 0.7, "tackles": [2, 3, 4]}
+    assert tell["cue"] in CUES and tell["choice"] in CHOICES
+    fixtures = [(n, "2026-03-05", *pair) for n, pair in enumerate((("CBR", "PAR"), ("PAR", "CBR")), 1)]
+    simulate.run(fixtures, 7, tmp_path, {"PAR": {"tells": [tell]}})
+    key = json.loads((tmp_path / "answers" / "patterns.json").read_text())
+    assert key["nothing_planted"] == ["CBR"]
+    measured = key["tells"][0]["measured"]
+    assert measured["while it holds"]["with_cue"]["rate"] > 0.4
+    assert measured["while it holds"]["without_cue"]["rate"] < 0.15
+    assert measured["other teams"]["with_cue"]["rate"] < 0.2
+    late = measure_tell({**key["tells"][0], "rounds": [2, 2]}, visible_plays(tmp_path / "data"))
+    assert late["while it does not hold"]["with_cue"]["plays"] > 0
+    assert "tells" not in "".join(path.read_text() for path in (tmp_path / "data").glob("*.csv"))

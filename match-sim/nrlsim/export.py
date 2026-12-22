@@ -206,7 +206,10 @@ class Tables:
             "note": "What the simulator planted. Keep this away from the app: it is for checking what the app finds.",
             "seed": seed,
             "planted": [{"team_id": c.team_id, "trait": name, "pattern": text} for c in clubs for name, text in c.traits.patterns().items()],
-            "nothing_planted": [c.team_id for c in clubs if not c.traits.patterns()],
+            "tells": [{"team_id": c.team_id, **tell} for c in clubs for tell in c.traits.tells if not tell.get("shared")],
+            "shared_by_every_team": [t for t in clubs[0].traits.tells if t.get("shared")],
+            "nothing_planted": [c.team_id for c in clubs
+                                if not c.traits.patterns() and all(t.get("shared") for t in c.traits.tells)],
             "effects": effects(),
             "clubs": {c.team_id: vars(c.traits) for c in clubs},
             "players": {p.player_id: vars(p) for c in clubs for p in c.squad.values()},

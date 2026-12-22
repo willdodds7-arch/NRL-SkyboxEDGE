@@ -21,6 +21,7 @@ python -m http.server -d viewer 8000                  # then open http://127.0.0
 - `match --home CBR --away PAR --out out/one` plays one match.
 - `replay --first 10 --last 12 --out clip.json` writes a few plays for `field-replay/`. There is one in `sample/`.
 - `--patterns patterns.json` plants your own patterns in place of the ones in `nrlsim/clubs.py`, and `--answers` moves the answer key out of the season folder. Anyone can read the built-in patterns, so keep the file and the seed out of this repository until the test it is for has been scored. `Traits` in `nrlsim/clubs.py` lists what can be planted. For example, `{"PAR": {"offloads": 1.5, "starts": {"offloads": 12}}, "WST": {}}`.
+- The same file can plant tells: cues a defender can see before the ball is played that change what the team does next. For example, `{"PAR": {"tells": [{"cue": "slow play-the-ball", "choice": "kick", "chance": 0.3, "tackles": [3, 4], "zone": [50, 100], "rounds": [1, 12]}]}}`. `chance` is how often the cue decides the choice. The last three are optional. `CUES` and `CHOICES` in `nrlsim/engine.py` list what can be used, and `"ALL"` in place of a team gives every team the same tell.
 - `--seed` changes everything that happens. The same seed gives the same season, but only with the same version of this code.
 
 A match takes about 7 seconds on one core. Its positions take about 4 MB. `out/` is ignored by git, so commit the generator and not its output.
@@ -41,7 +42,7 @@ Tiredness builds up from running and collisions. It slows players and makes miss
 | `nrlsim/engine.py` | Movement, tiredness and everything that happens in a match |
 | `nrlsim/export.py` | Writes the files below |
 | `nrlsim/check.py` | Checks the files, and holds the real averages with their sources |
-| `nrlsim/measure.py` | Measures each planted pattern in the finished files |
+| `nrlsim/measure.py` | Measures each planted pattern and tell in the finished files |
 | `nrlsim/viewer.py`, `viewer/` | The match viewer |
 
 ## Files
