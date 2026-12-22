@@ -2,6 +2,7 @@ import csv
 import re
 import shutil
 import sqlite3
+from contextlib import closing
 from dataclasses import replace
 
 import pytest
@@ -185,6 +186,14 @@ def test_a_tell_that_works_on_either_side_is_told_once(plays):
         return replace(play, cues=play.cues | {side, "half moved"}, call=call)
     live = [tell for tell in tells.Search([either(play) for play in plays]).tells("tigers") if tell.label in tells.LIVE]
     assert [(tell.cue, tell.choice) for tell in live] == [("half moved", "dummy")]
+
+
+def test_tells_stored_at_import_are_the_ones_a_search_finds(data, plays):
+    with closing(sqlite3.connect(data / "nrl.db")) as db:
+        for team in ("raiders", "tigers"):
+            search = tells.Search(plays)
+            assert tells.stored(db, SEASON, 1, 12, team) == (search.tells(team), search.tried, search.last_early)
+        assert tells.stored(db, SEASON, 2, 12, "raiders") is None
 
 
 def test_every_cue_and_choice_can_be_put_into_words(plays):

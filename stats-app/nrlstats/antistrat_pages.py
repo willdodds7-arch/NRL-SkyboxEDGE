@@ -38,7 +38,7 @@ OWN_FIX = "Vary what you do from this look, or keep the look and use it as a dec
 
 @lru_cache(maxsize=16)
 def _searched(path, imported, season, first, last):
-    """Every team's plays, and a place to keep each team's tells. Finding them takes about a second."""
+    """Every team's plays, and a place to keep each team's tells. Finding them takes a second or two."""
     return tells.load(g.db, season, first, last), {}
 
 
@@ -47,6 +47,8 @@ def search(filters, team):
     plays, known = _searched(g.db.execute("PRAGMA database_list").fetchone()[2], g.source["imported_at"],
                              filters.season, filters.first_round, filters.last_round)
     if team not in known:
+        known[team] = tells.stored(g.db, filters.season, filters.first_round, filters.last_round, team)
+    if known[team] is None:
         looking = tells.Search(plays)
         known[team] = looking.tells(team), looking.tried, looking.last_early
     return plays, *known[team]

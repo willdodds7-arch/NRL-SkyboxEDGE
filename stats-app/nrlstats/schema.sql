@@ -174,3 +174,16 @@ CREATE TABLE looks (
     kick_side TEXT,
     cues TEXT NOT NULL
 );
+
+-- Worked out at import by tells.py for whole seasons, because the search is slow. Other
+-- ranges of rounds are searched when a page asks for them.
+CREATE TABLE tells (
+    season INTEGER NOT NULL,
+    first_round INTEGER NOT NULL,
+    last_round INTEGER NOT NULL,
+    team_id TEXT NOT NULL REFERENCES teams,
+    found TEXT NOT NULL, -- a JSON list of the fields of Tell
+    tried INTEGER NOT NULL,
+    last_early INTEGER NOT NULL,
+    PRIMARY KEY (season, team_id)
+);

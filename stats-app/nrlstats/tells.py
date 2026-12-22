@@ -32,8 +32,9 @@ Whole games are the unit for judging luck, because plays in one game are alike.
 Cues that appear together and point to the same choice are one tell, told once.
 """
 
+import json
 from collections import Counter, defaultdict
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from math import sqrt
 
 from .findings import MIN_PLAYS, TREND_PLAYS, smallest_gap
@@ -236,7 +237,8 @@ class _Group:
         return found
 
     def count(self, group, choice):
-        return (sum(is_choice(getattr(play, self.question), choice) for play in group), len(group),
+        parts = _parts(choice)
+        return (sum(getattr(play, self.question) in parts for play in group), len(group),
                 len({play.match_id for play in group}))
 
 
@@ -643,3 +645,25 @@ def usual_plays(plays, team):
         found[place] = (best, calls.count(best) / len(calls), len(calls),
                         theirs.count(best) / len(theirs) if len(theirs) >= MIN_PLAYS else None)
     return found
+
+
+def add_tells(db):
+    """Find every team's tells over each whole season, at the end of an import, so that pages open quickly."""
+    for season, first, last in db.execute("SELECT season, MIN(round), MAX(round) FROM matches GROUP BY season").fetchall():
+        plays = load(db, season, first, last)
+        for team in sorted({play.team for play in plays}):
+            search = Search(plays)
+            found = json.dumps([asdict(tell) for tell in search.tells(team)])
+            db.execute("INSERT INTO tells VALUES (?, ?, ?, ?, ?, ?, ?)",
+                       [season, first, last, team, found, search.tried, search.last_early])
+
+
+def stored(db, season, first, last, team):
+    """(the team's tells, comparisons made, last early round) as add_tells left them, or None for other rounds."""
+    row = db.execute("SELECT found, tried, last_early FROM tells WHERE season = ? AND first_round = ? AND last_round = ?"
+                     " AND team_id = ?", [season, first, last, team]).fetchone()
+    if row is None:
+        return None
+    found = [Tell(**{name: tuple(value) if isinstance(value, list) else value for name, value in tell.items()})
+             for tell in json.loads(row[0])]
+    return found, row[1], row[2]
