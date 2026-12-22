@@ -40,6 +40,12 @@ class Traits:
     leak: float = 1.0               # how many times more
     late_misses: float = 1.0        # multiplies missed tackles after the hour
     knock_ons: float = 1.0          # multiplies handling errors
+    dummy_half_runs: float = 1.0    # multiplies runs from dummy half
+    edge_plays: float = 1.0         # multiplies plays that go wide
+    bombs: float = 1.0              # multiplies how often an attacking kick is a bomb
+    kick_length: float = 1.0        # multiplies the distance of kicks in general play
+    slow_start: float = 1.0         # multiplies missed tackles in the first 20 minutes
+    own_end_errors: float = 1.0     # multiplies handling errors within 30 metres of its own line
     tells: tuple = ()               # cues that give away the next play; see CUES in nrlsim/engine.py
     starts: dict = field(default_factory=dict)  # trait -> the round it begins; the norm applies before that
 
@@ -63,6 +69,12 @@ class Traits:
             "leak": f"Defenders in jerseys {', '.join(map(str, self.leaky_edge))}, and whoever replaces them, miss "
                     f"{self.leak:g} times as many tackles",
             "late_misses": f"Misses {self.late_misses:g} times as many tackles after 60 minutes",
+            "dummy_half_runs": f"Runs from dummy half {self.dummy_half_runs:g} times as often",
+            "edge_plays": f"Goes wide {self.edge_plays:g} times as often",
+            "bombs": f"Is {self.bombs:g} times as likely to choose a bomb over each other kick",
+            "kick_length": f"Bombs, chips and clearing kicks go {self.kick_length:g} times as far",
+            "slow_start": f"Misses {self.slow_start:g} times as many tackles in the first 20 minutes",
+            "own_end_errors": f"Handling errors are {self.own_end_errors:g} times as likely within 30 m of its own line",
             "knock_ons": f"Handling errors are {self.knock_ons:g} times as likely",
         }
         return {name: text + (f", from round {self.starts[name]}" if name in self.starts else "")

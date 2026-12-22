@@ -395,7 +395,8 @@ class Match:
     def clumsy(self, slot):
         """How likely a handling error is, compared with an average player."""
         t = self.traits(slot)
-        return t.knock_ons / self.of("hands", slot) ** 3
+        own_end = slot // 13 == self.att and self.P[slot, 0] < 30
+        return t.knock_ons * (t.own_end_errors if own_end else 1) / self.of("hands", slot) ** 3
 
     # --- formations --------------------------------------------------------------
 
@@ -701,6 +702,7 @@ class Match:
         t = self.traits(first)
         pace = float(np.hypot(*self.V[c]))
         leak = (t.leak if self.role(first) in t.leaky_edge else 1) * (t.late_misses if self.now > 3600 else 1)
+        leak *= t.slow_start if self.now < 1200 else 1
         help_near = int((np.sqrt(((self.P[self.defence] - self.P[c]) ** 2).sum(1)) < 2.6).sum()) - 1
         miss = (0.157 * leak * (0.55 + pace / 13) * self.of("strength", c) ** 1.5 / self.of("tackling", first) ** 1.6
                 * (1 + 0.9 * self.tired(first)) * (0.62 if help_near > 0 else 1.15))
@@ -956,7 +958,7 @@ class Match:
         skill = self.of("boot", kicker) / AVERAGE_BOOT
         rushed = self.pressure(kicker, KICK_REACH) if kind not in ("Kick-off", "Drop-out") else 0
         wobble = (1 + KICK_WILDER * rushed) / skill ** KICK_AIM
-        carry = skill ** KICK_LENGTH * (1 - KICK_SHORTER * rushed)
+        carry = skill ** KICK_LENGTH * (1 - KICK_SHORTER * rushed) * self.traits(kicker).kick_length
 
         def corner(low, high):
             depth = rng.uniform(low, high)
@@ -988,6 +990,7 @@ class Match:
         else:
             raise ValueError(kind)
         end = np.array(end, float) + np.array([rng.gauss(0, 1.8), rng.gauss(0, 2.0)]) * wobble
+        end[1] = min(72.5, max(-4.5, end[1]))  # a kick this far out is followed no further
         reach = np.hypot(*(end - self.P[kicker]))
         if kind != "Grubber" and reach / hang > 23:
             hang = reach / 23
@@ -1418,6 +1421,9 @@ class Match:
         shift = 0.22 + 0.03 * tackle + (0.1 if x > 70 else 0) - (0.12 if x < 20 else 0)
         if last or chasing:
             shift = 0.75
+        habits = self.traits(half)
+        shift = min(0.85, shift * habits.edge_plays)
+        dart = (0.075 if x < 80 else 0.03) * habits.dummy_half_runs
         roll = rng.random()
         if plan == "dummy-half run":
             return self.carry(half, (), "Dummy-half run", None)
@@ -1428,9 +1434,9 @@ class Match:
                 return self.carry(half, [first] + wide, "Edge run")
         if plan == "hit-up":
             roll = 1
-        if roll < (0.075 if x < 80 else 0.03) and not last:
+        if roll < dart and not last:
             return self.carry(half, (), "Dummy-half run", None)
-        if roll < 0.075 + shift:
+        if roll < max(0.075, dart) + shift:
             first = self.pick((7, 6, 13), but=(half,))
             chain = [first] + self.wide_men(first, rng.choices((1, 2, 3), (3, 4, 3))[0])
             return self.carry(half, chain, "Edge run")
@@ -1477,6 +1483,7 @@ class Match:
             kinds = {"Bomb": 6, "Clearing": 1.6, "Chip": 0.5, "Grubber": 0.4}
         else:
             kinds = {"Grubber": 4.4, "Bomb": 2.6, "Crossfield": 2.2, "Chip": 0.9}
+        kinds["Bomb"] *= self.traits(kicker).bombs
         return self.kick(kicker, rng.choices(list(kinds), list(kinds.values()))[0])
 
     def field_goal(self, half):

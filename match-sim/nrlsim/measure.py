@@ -27,6 +27,12 @@ MEASURES = {
     "ruck_penalties": ("ruck infringements per opponents' play-the-ball", "share"),
     "leak": ("missed tackle share in the leaky jerseys, divided by the same club's other jerseys", "ratio"),
     "late_misses": ("missed tackle share after 60 minutes, divided by before", "ratio"),
+    "dummy_half_runs": ("dummy-half runs per tackle", "share"),
+    "edge_plays": ("share of runs that are edge runs", "share"),
+    "bombs": ("bombs as a share of attacking kicks", "share"),
+    "kick_length": ("metres per clearing kick", "share"),
+    "slow_start": ("missed tackle share in the first 20 minutes, divided by after", "ratio"),
+    "own_end_errors": ("handling errors per run within 30 m of its own line, divided by elsewhere", "ratio"),
     "knock_ons": ("handling errors per run", "share"),
 }
 
@@ -38,6 +44,8 @@ def parts(folder, leaky=()):
     found = {name: defaultdict(lambda: np.zeros(4)) for name in MEASURES}
     kicked = {a["play_id"] for a in read(folder, "play_actions") if a["type"] == "kick"}
     for p in plays.values():
+        if p["tackle"]:
+            found["dummy_half_runs"][p["team_id"], p["match_id"]][1] += 1
         if p["tackle"] == "5":
             found["kick_early"][p["team_id"], p["match_id"]][:2] += p["play_id"] in kicked, 1
     for a in read(folder, "play_actions"):
@@ -48,6 +56,9 @@ def parts(folder, leaky=()):
         late = float(a["clock"]) > HOUR
         if kind == "kick" and a["kind"] in ATTACKING_KICKS:
             found["kick_left"][mine][:2] += float(a["end_y"]) < 34, 1
+            found["bombs"][mine][:2] += a["kind"] == "Bomb", 1
+        if kind == "kick" and a["kind"] == "Clearing":
+            found["kick_length"][mine][:2] += np.hypot(float(a["end_x"]) - float(a["x"]), float(a["end_y"]) - float(a["y"])), 1
         elif kind == "pass":
             if a["kind"] == "Offload":
                 found["offloads"][mine][0] += 1
@@ -56,8 +67,13 @@ def parts(folder, leaky=()):
         elif kind == "run":
             found["offloads"][mine][1] += 1
             found["knock_ons"][mine][1] += 1
+            found["edge_plays"][mine][:2] += a["kind"] == "Edge run", 1
+            found["dummy_half_runs"][mine][0] += a["kind"] == "Dummy-half run"
+            found["own_end_errors"][mine][1 if float(a["x"]) < 30 else 3] += 1
         elif kind == "error" and a["kind"].startswith("Knock-on"):
             found["knock_ons"][mine][0] += 1
+            if a["kind"] != "Knock-on from a kick":
+                found["own_end_errors"][mine][0 if float(a["x"]) < 30 else 2] += 1
         elif kind == "ruck":
             seconds = float(a["seconds"])
             found["late_ruck"][mine][[0, 1] if late else [2, 3]] += seconds, 1
@@ -68,6 +84,7 @@ def parts(folder, leaky=()):
         elif kind == "tackle":
             missed = a["outcome"] == "Missed"
             found["late_misses"][mine][[0, 1] if late else [2, 3]] += missed, 1
+            found["slow_start"][mine][[0, 1] if float(a["clock"]) < 1200 else [2, 3]] += missed, 1
             found["leak"][mine][[0, 1] if int(a["player_id"][-2:]) in leaky else [2, 3]] += missed, 1
     return found, {m: int(row["round"]) for m, row in matches.items()}
 
