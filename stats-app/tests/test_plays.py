@@ -545,6 +545,13 @@ def test_sets_and_bench_page_works(site):
             assert site.get(link).status_code == 200, link
 
 
+def test_a_page_without_trends_says_to_choose_a_team(db):
+    """Early signs and changes are only looked for with a team chosen, so say so."""
+    page = create_app(db.execute("PRAGMA database_list").fetchone()["file"]).test_client()
+    empty = [text for kind in ACTIONS if "Nothing stands out" in (text := page.get(f"/plays?type={kind}").text)]
+    assert empty and all("Choose a team above" in text for text in empty)
+
+
 def test_only_the_built_in_part_is_left_out(db):
     search = Search(db, PlayFilters("tackle", 2026, 1, 12, team="eels"))
     search._sorted = lambda found: found
