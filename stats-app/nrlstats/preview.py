@@ -17,6 +17,7 @@ from contextlib import closing
 from pathlib import Path
 
 from . import create_app
+from .packing import pack
 
 HERE = Path(__file__).parent
 PACKAGES = ["flask", "werkzeug", "jinja2", "markupsafe", "click", "blinker", "itsdangerous"]
@@ -39,7 +40,7 @@ def write_preview(db_path, engine, folder):
     with closing(sqlite3.connect(db_path)) as db:
         if not db.execute("SELECT is_sample FROM source").fetchone()[0]:
             raise ValueError("A preview holds the whole database, so it is only made from sample data")
-        data = _data(db)
+        data = pack(db)
     if folder.exists():
         shutil.rmtree(folder)
     folder.mkdir(parents=True)
@@ -87,12 +88,6 @@ def _app():
         for path in packages.glob(f"{name}-*.dist-info/METADATA"):
             files[f"{path.parent.name}/METADATA"] = path.read_text(encoding="utf-8")
     return files
-
-
-def _data(db):
-    """Every table as {name: rows}. Tables are in the order schema.sql makes them."""
-    names = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY rowid")]
-    return {name: db.execute(f"SELECT * FROM {name}").fetchall() for name in names}
 
 
 def _themed(css):

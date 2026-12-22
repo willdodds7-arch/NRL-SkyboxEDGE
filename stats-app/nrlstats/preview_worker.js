@@ -89,16 +89,16 @@ for name, source in json.loads(app_json).items():
     path.write_text(source, encoding="utf-8")
 sys.path.insert(0, "/app")
 
+from nrlstats import create_app
+from nrlstats.packing import unpack
+
 db = sqlite3.connect("/app/nrl.db")
 db.executescript(Path("/app/nrlstats/schema.sql").read_text(encoding="utf-8"))
-for table, rows in json.loads(data_json).items():
-    if rows:
-        db.executemany(f"INSERT INTO {table} VALUES ({', '.join('?' * len(rows[0]))})", rows)
+unpack(db, json.loads(data_json))
 db.commit()
 db.close()
 del app_json, data_json
 
-from nrlstats import create_app
 client = create_app("/app/nrl.db").test_client()
 
 def visit(address):
