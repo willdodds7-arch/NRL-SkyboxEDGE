@@ -19,6 +19,7 @@ from nrlstats.games import GameSearch
 from nrlstats.importer import ImportFailed, import_folder
 from nrlstats.play_pages import options_for, through_chart
 from nrlstats.sample_plays import write_play_sample
+from nrlstats.saved import save_all
 from nrlstats.wording import finding_sentence
 
 from test_importer import edit
@@ -670,3 +671,26 @@ def test_every_kind_of_trend_has_ideas(db, kind):
         for finding in search.habits("eels") + search.splits():
             for idea in advise(replace(finding, label="Trend", against=against), kind) or ():
                 assert idea.endswith(".") and "{" not in idea and "None" not in idea
+
+
+# --- saved findings ----------------------------------------------------------
+
+def test_saved_findings_give_the_same_pages(plays, tmp_path):
+    copy = shutil.copy(plays["db"], tmp_path / "nrl.db")
+    before = create_app(plays["db"]).test_client()
+    assert save_all(copy) == (1 + 2 * 4) * (len(ACTIONS) + 1)
+    after = create_app(copy).test_client()
+    for address in ("/plays?type=kick&team=raiders", "/plays?type=ruck&vs=eels", "/plays?type=pass&team=tigers", "/plays?type=run",
+                    "/plays/sets-and-bench", "/plays/sets-and-bench?team=raiders"):
+        assert after.get(address).text == before.get(address).text
+
+
+def test_other_filters_do_not_use_what_was_saved(plays, tmp_path):
+    copy = shutil.copy(plays["db"], tmp_path / "nrl.db")
+    save_all(copy)
+    with sqlite3.connect(copy) as db:
+        db.execute("UPDATE saved_findings SET compared = 987654")
+    client = create_app(copy).test_client()
+    assert "987654" in client.get("/plays?type=kick&team=raiders").text
+    for more in ("&side=Left", "&from=2", "&marked=yes", "&at=start"):
+        assert "987654" not in client.get(f"/plays?type=kick&team=raiders{more}").text

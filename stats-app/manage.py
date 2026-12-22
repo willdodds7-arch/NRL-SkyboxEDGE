@@ -9,6 +9,7 @@ from nrlstats.importer import ImportFailed, import_folder
 from nrlstats.preview import write_preview
 from nrlstats.sample import write_sample
 from nrlstats.sample_plays import write_play_sample
+from nrlstats.saved import save_all
 
 DATA = Path(__file__).resolve().parent / "data"
 DATABASE = DATA / "nrl.db"
@@ -34,6 +35,8 @@ def main():
     importing.add_argument("folder", type=Path)
     importing.add_argument("--add", action="store_true",
                            help="keep the current data and add this folder to it, such as a new round")
+    commands.add_parser("save-findings", help="work out the main play explorer pages now, so they open quickly."
+                                               " Run it after each import")
     tracking = commands.add_parser("add-tracks", help="copy a folder of CSV files, adding what its tracks folder shows")
     tracking.add_argument("folder", type=Path)
     tracking.add_argument("to", type=Path, help="the folder to write, which must not exist yet")
@@ -67,6 +70,11 @@ def main():
         print(f"Measured {plays:,} plays in {matches} matches. Now run: python manage.py import {args.to}")
     elif args.command == "import":
         load(args.folder, args.add)
+        print("To make the play explorer open quickly, now run: python manage.py save-findings")
+    elif args.command == "save-findings":
+        if not DATABASE.exists():
+            sys.exit("There is no data yet. Import some first")
+        print(f"Saved the findings of {save_all(DATABASE)} pages")
     else:
         create_app(DATABASE).run(host="127.0.0.1", port=args.port, debug=args.debug)
 

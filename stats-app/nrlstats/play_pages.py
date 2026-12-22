@@ -4,11 +4,12 @@ import math
 
 from flask import abort, g, render_template, request, url_for
 
-from . import explorer, findings, games, wording
+from . import explorer, findings, wording
 from .advice import advise
 from .behind import look_behind
 from .actions import ACTIONS, DIMENSIONS, dimensions_for
 from .explorer import PlayFilters
+from .saved import search_for
 
 LIST_SIZE = 25
 MAIN_FILTERS = ["kind", "outcome", "side", "area", "tackle"]  # the rest sit under "More filters"
@@ -35,7 +36,7 @@ def add_to(app, read_filters, filter_context, read_page):
                               vs=vs if vs in g.teams and not rounds.team else None, at="start")
         counts = explorer.type_counts(g.db, filters)
         return render_template("games.html", **{
-            **filter_context(rounds), "filters": filters, "findings": find_in_games(filters),
+            **filter_context(rounds), "filters": filters, "findings": find(filters, whole_games=True),
             "actions": shown_types(filters, counts), "counts": counts,
             "title": title(filters, None).replace(filters.action.label, "Sets and bench"),
             "team_options": [(team["team_id"], team["name"]) for team in g.teams.values()]})
@@ -166,25 +167,10 @@ def zone_cells(filters):
              "n": row["n"], "marked": row["marked"] or 0, "weight": row["n"] / most} for row in rows]
 
 
-def find(filters):
-    """Findings for these filters, in words and with links to the plays."""
-    search = findings.Search(g.db, filters)
-    if search.subject:
-        found = zip(("What stands out from other teams", "When it is different", "What has changed this season",
-                     "Players who stand out"), search.together(search.subject))
-    else:
-        # Early signs for every team at once would swamp the page.
-        habits = [f for team in g.teams for f in search.habits(team, trends_only=True)]
-        habits.sort(key=lambda f: (findings.LABELS.index(f.label), -abs(f.gap)))
-        found = [("What stands out from other teams", habits[:findings.SHOWN]), ("When it is different", search.splits())]
-    return as_cards(search, list(found))
-
-
-def find_in_games(filters):
-    """The same for whole sets and games."""
-    search = games.GameSearch(g.db, filters)
-    found = search.report(search.subject) if search.subject else {"What stands out from other teams": search.trends(list(g.teams))}
-    return as_cards(search, list(found.items()))
+def find(filters, whole_games=False):
+    """Findings for these filters, in words and with links to the plays. With `whole_games`
+    they are about whole sets and games."""
+    return as_cards(*search_for(g.db, filters, whole_games))
 
 
 def as_cards(search, lists):
