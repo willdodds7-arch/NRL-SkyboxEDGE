@@ -9,7 +9,7 @@
 {% block content %}
 <p><a href="{{ antistrat_link('antistrat', filters, us.team_id, them.team_id) }}">Back to all tells</a></p>
 <h1>{{ card.sentence }}</h1>
-<p><span class="sure{% if tell.label == 'Proven tell' %} sure-strong-trend{% elif tell.label == 'Possible tell' %} sure-early-sign{% endif %}">{{ tell.label }}</span></p>
+<p><span class="sure{% if tell.label == 'Proven tell' %} sure-strong-trend{% elif tell.label in ('Possible tell', 'Stopped tell') %} sure-early-sign{% endif %}">{{ tell.label }}</span></p>
 <div class="split">
   <section class="card" id="look">
     <h2>What to look for</h2>
@@ -19,6 +19,7 @@
   <section>
     <div class="card">{{ rates(tell, card.choice) }}
     {% if tell.others %}<p class="note">For the other teams the same cue takes it from {{ tell.others[1]|percent }} to {{ tell.others[0]|percent }}.</p>{% else %}<p class="note">Other teams show this cue too rarely to compare.</p>{% endif %}
+    {% if card.likely %}<p><strong>Still most likely:</strong> {{ card.likely[0] }} ({{ card.likely[1]|percent }}).</p>{% endif %}
     {% if card.response %}<p><strong>{{ 'What to change' if ours else 'What to try' }}:</strong> {{ card.response }}</p>{% endif %}</div>
     <h2 class="gap">What they did instead</h2>
     <div class="scroll"><table><thead><tr><th>Play</th><th class="n">Times</th><th class="n">Points to them, each</th></tr></thead><tbody>{% for choice, times, worth in instead %}<tr><td>{{ choice_words(choice)|capitalize }}</td><td class="n">{{ times }}</td><td class="n">{{ worth|points(2) }}</td></tr>{% endfor %}</tbody></table></div>
@@ -28,7 +29,7 @@
   <h2>Is it still there?</h2>
   <div class="scroll"><ol class="games">{% for line in games %}<li><span class="bars" data-value="{{ line.right }} of {{ line.times }}" data-label="Round {{ line.round }} v {{ line.opponent.name }}: {{ card.choice }} after the cue" tabindex="0"><i class="missed" style="height:{{ '%.0f'|format(100 * (line.times - line.right) / most) }}%"></i><i class="right" style="height:{{ '%.0f'|format(100 * line.right / most) }}%"></i></span><span>{{ line.round }}</span></li>{% endfor %}</ol></div>
   <p class="legend"><span class="side"><span class="key right"></span>Cue seen, {{ card.choice }} followed</span> <span class="side"><span class="key missed"></span>Cue seen, something else followed</span></p>
-  <p class="note">One column for each round played.{% if card.quiet %} <strong>It has gone quiet in the last few games, so they may have noticed.</strong>{% endif %}</p>
+  <p class="note">One column for each round played.{% if tell.stopped %} <strong>From round {{ tell.stopped }} it has been rare or has told little, so they may have noticed.</strong>{% endif %}</p>
 </section>
 <div class="split">
   <section><h2>Plays where the read was right</h2>{{ listed(right) }}</section>

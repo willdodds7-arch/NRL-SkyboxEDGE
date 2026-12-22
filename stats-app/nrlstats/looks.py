@@ -15,10 +15,11 @@ from statistics import median
 from .actions import FAST_RUCK, SLOW_RUCK
 
 MOMENT = 0.5  # seconds before the ball leaves dummy half
-WIDE = 12  # metres from the ruck to where the last pass ended, for a shift
+WIDE = 12  # metres from the ruck to where a single pass ended, for a shift
 BIG_GAIN, SMALL_GAIN = 12, 5  # metres gained by the play before
 ASIDE = 5  # metres to one side of the ruck
 MOVED, DEEPER, EDGE_DEEPER, EXTRA_MEN = 3, 2, 1.5, 2  # how far from usual counts
+NEARBY = 10  # plays before and after, to see who is playing dummy half at that time
 MIN_USUAL = 20  # looks needed before a team has a "usual"
 THIRD = 68 / 3
 
@@ -34,7 +35,7 @@ CUES = {
     "fast": "after a fast play-the-ball", "slow": "after a slow play-the-ball",
     "was left": "after a shift left", "was right": "after a shift right", "was close": "after a run close to the ruck",
     "big gain": f"after a gain of {BIG_GAIN} m or more", "small gain": f"after a gain under {SMALL_GAIN} m",
-    "back tackled": "when a back was the one tackled", "other dummy": "when the hooker is not at dummy half",
+    "back tackled": "when a back was the one tackled", "other dummy": "when someone other than the usual dummy half is there",
     **{f"{key} {side}": f"when the {name} stands to the {side} of the ruck"
        for key, (_, name) in MEN.items() for side in ("left", "right")},
     **{f"{key} more {side}": f"when the {name} stands further {side} than usual"
@@ -66,13 +67,28 @@ def call_of(y, actions):
         return "territory" if kick["kind"] in TERRITORY else "attack"
     if actions[0]["type"] == "run":
         return "dummy"
-    spot = y
+    ends = []  # where each pass went, up to the first offload
     for action in actions:
         if action["type"] == "pass":
             if action["kind"] == "Offload":
                 break
-            spot = action["end_y"] if action["end_y"] is not None else spot
-    return "close" if abs(spot - y) < WIDE else "left" if spot < y else "right"
+            if action["end_y"] is not None:
+                ends.append(action["end_y"])
+    # Any pass beyond the first receiver is a shift, however short. So is one long pass.
+    across = ends[-1] - ends[0] if len(ends) > 1 else ends[0] - y if ends and abs(ends[0] - y) >= WIDE else 0
+    return "left" if across < 0 else "right" if across > 0 else "close"
+
+
+def usual_dummy_half(passers):
+    """Who is playing dummy half at each play, given who did in every play of a team's match, in order.
+
+    A replacement hooker is listed as an interchange player, so positions alone would not say.
+    """
+    found = []
+    for number in range(len(passers)):
+        near = passers[max(0, number - NEARBY):number + NEARBY + 1]
+        found.append(max(near, key=near.count))
+    return found
 
 
 def third(y):
@@ -136,6 +152,15 @@ def add_looks(db):
         jerseys[match_id, team_id][jersey] = position
     stood = dict((row[0], row[1]) for row in db.execute("SELECT play_id, attack FROM formations"))
 
+    passers = defaultdict(list)  # {(match, team): [(play, who passed or ran from dummy half)]}
+    for play_id, match_id, team_id in db.execute("SELECT play_id, match_id, team_id FROM plays ORDER BY match_id, number"):
+        if moves[play_id] and moves[play_id][0]["kind"] in ("Dummy half", "Dummy-half run"):
+            passers[match_id, team_id].append((play_id, moves[play_id][0]["player_id"]))
+    stand_ins = set()
+    for listed in passers.values():
+        regulars = usual_dummy_half([player for _, player in listed])
+        stand_ins |= {play_id for (play_id, player), regular in zip(listed, regulars) if player != regular}
+
     looks, measured, before = [], {}, None
     for play in db.execute(
             "SELECT play_id, match_id, team_id, set_number, tackle, x, y, end_x, ruck_before FROM plays ORDER BY match_id, number"):
@@ -153,8 +178,7 @@ def add_looks(db):
                     cues |= {"big gain"} if before["gain"] >= BIG_GAIN else {"small gain"} if before["gain"] < SMALL_GAIN else set()
                 if positions.get((match_id, before["tackled"])) in BACKS:
                     cues.add("back tackled")
-            passer = positions.get((match_id, actions[0]["player_id"]))
-            if passer and passer != "Hooker":
+            if play_id in stand_ins:
                 cues.add("other dummy")
             men = unpack(stood.get(play_id))
             if men:

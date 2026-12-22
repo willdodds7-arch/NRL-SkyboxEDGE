@@ -29,6 +29,7 @@ RESPONSES = {
     "40/20 attempt": "Your winger covers the touchline as soon as the kicker sets.",
     "kick left": "Shade your fullback to your right, and warn that winger.",
     "kick middle": "Keep your fullback central, with both wingers ready to help.",
+    "kick": "Get your back three ready early, and send a middle defender at the kicker.",
     "kick right": "Shade your fullback to your left, and warn that winger.",
 }
 OWN_FIX = "Vary what you do from this look, or keep the look and use it as a decoy for something else."
@@ -87,14 +88,14 @@ def choice_words(choice):
     return next(names[choice] for names in QUESTIONS.values() if choice in names)
 
 
-LOOKS_TO = {"close": "run close to the ruck", "dummy": "run from dummy half", "left": "shift left", "right": "shift right",
-            "attack": "put up an attacking kick", "territory": "kick for territory"}
+DOES = {"close": "run close to the ruck", "dummy": "run from dummy half", "left": "shift left", "right": "shift right",
+            "attack": "put up an attacking kick", "territory": "kick for territory", "kick": "kick"}
 
 
 def sentence(tell, name):
     cue, where = CUES[tell.cue], SITUATIONS[tell.situation][0]
-    then = (f"{name} look to {LOOKS_TO[tell.choice]}" if tell.question == "call"
-            else f"a kick from {name} is more often a {choice_words(tell.choice)}")
+    then = (f"{name} {DOES[tell.choice]} more often than usual" if tell.question == "call"
+            else f"a kick from {name} is a {choice_words(tell.choice)} more often than usual")
     return f"{cue[0].upper()}{cue[1:]} {where}, {then}"
 
 
@@ -102,13 +103,15 @@ def card(filters, plays, tell, us, them, ours):
     """One tell, in words, with what a coach needs to act on it."""
     team = g.teams[tell.team]
     others = tells.instead(plays, tell)
-    solid = tell.label != "Possible tell"
+    live = tell.label in tells.LIVE
+    likely, share = tells.most_likely(plays, tell)
     return {
         "tell": tell, "sentence": sentence(tell, team["name"]), "choice": choice_words(tell.choice),
         "also": [CUES[cue] for cue in tell.also],
-        "response": (OWN_FIX if ours else RESPONSES[tell.choice]) if solid else None,
+        "response": (OWN_FIX if ours else RESPONSES[tell.choice]) if live else None,
         "wrong": others[0] if others else None,
-        "quiet": tells.gone_quiet(plays, tell), "person": person(tell, plays) if solid else None,
+        "likely": None if tells.is_choice(likely, tell.choice) else (choice_words(likely), share),
+        "person": person(tell, plays) if live else None,
         "link": antistrat_link("tell", filters, us, them, team=tell.team, situation=tell.situation, cue=tell.cue,
                                choice=tell.choice),
     }
@@ -141,7 +144,8 @@ def antistrat_page(filters, us, them, shared):
         plays, known, tried, last_early = search(filters, team)
         cards = [card(filters, plays, tell, us, them, ours) for tell in known]
         found[key] = {"team": g.teams[team], "tried": tried, "looks": sum(play.team == team for play in plays),
-                      "cards": [item for item in cards if item["tell"].label != "Possible tell"],
+                      "cards": [item for item in cards if item["tell"].label in tells.LIVE],
+                      "stopped": [item for item in cards if item["tell"].label == "Stopped tell"],
                       "possible": [item for item in cards if item["tell"].label == "Possible tell"]}
     return render_template(
         "antistrat.html", us=g.teams[us], them=g.teams[them], found=found, last_early=last_early,
@@ -209,7 +213,7 @@ def quiz_page(filters, us, them, shared):
     """Ten plays, each stopped just before the ball moves. Half show a tell, if there is one."""
     plays, known, *_ = search(filters, them)
     theirs = [play for play in plays if play.team == them]
-    solid = [tell for tell in known if tell.label != "Possible tell"]
+    solid = [tell for tell in known if tell.label in tells.LIVE]
     showing = {play.play_id for tell in solid for play in tells.seen(plays, tell)}
     turn = min(max(request.args.get("game", 1, type=int), 1), 999)
     rng = Random(f"{them} {filters} {turn}")  # the same link always asks the same plays

@@ -8,7 +8,7 @@ import pytest
 
 from nrlstats import create_app, tells
 from nrlstats.importer import ImportFailed, import_folder
-from nrlstats.looks import call_of, pack, unpack
+from nrlstats.looks import call_of, pack, unpack, usual_dummy_half
 from nrlstats.sample_plays import SEASON, write_play_sample
 from test_pages import Links
 
@@ -34,7 +34,7 @@ def site(data):
 
 
 def found(plays, team):
-    return [(tell.cue, tell.choice) for tell in tells.Search(plays).tells(team) if tell.label != "Possible tell"]
+    return [(tell.cue, tell.choice) for tell in tells.Search(plays).tells(team) if tell.label in tells.LIVE]
 
 
 def test_finds_the_planted_tells_and_no_others(plays):
@@ -55,11 +55,34 @@ def test_a_proven_tell_was_there_early_and_kept_working(plays):
     assert right > 2 * expected and times >= tells.MIN_CALLS
     games = tells.by_game(plays, tell)
     assert (sum(game[2] for game in games), sum(game[3] for game in games)) == tell.seen[:2]
-    assert not tells.gone_quiet(plays, tell)
-    # The same team without the cue in its last few games.
-    last = {game[0] for game in games[-tells.LATELY:]}
-    stopped = [replace(play, cues=play.cues - {tell.cue}) if play.match_id in last else play for play in plays]
-    assert tells.gone_quiet(stopped, tell)
+
+
+def test_a_tell_that_stops_is_dated_and_ranked_below_live_ones(plays):
+    """The Eels' fullback gives away a left shift until round 7 only."""
+    tell = next(tell for tell in tells.Search(plays).tells("eels") if tell.label == "Stopped tell")
+    assert (tell.cue, tell.choice) == ("full more left", "left")
+    assert 7 <= tell.stopped <= 9
+    for team in ("eels", "raiders"):
+        order = [tells.LABELS.index(tell.label) for tell in tells.Search(plays).tells(team)]
+        assert order == sorted(order)
+
+
+def test_a_tell_is_named_by_the_narrowest_situation(plays):
+    """With the Raiders' shifts right after the cue left only on tackles 3 and 4."""
+    def only_middle(play):
+        elsewhere = play.team == "raiders" and play.tackle not in (3, 4) and "half more right" in play.cues
+        return replace(play, call="close") if elsewhere and play.call == "right" else play
+    live = [tell for tell in tells.Search([only_middle(play) for play in plays]).tells("raiders") if tell.label in tells.LIVE]
+    assert [tell.key for tell in live if tell.choice == "right"] == [("middle", "half more right", "right")]
+
+
+def test_a_cue_for_both_kinds_of_kick_is_one_tell(plays):
+    def kicks(play):
+        if play.team != "tigers" or "fast" not in play.cues or int(play.play_id[-1]) % 2:
+            return play
+        return replace(play, call="territory" if play.x < 50 else "attack")
+    live = [tell for tell in tells.Search([kicks(play) for play in plays]).tells("tigers") if tell.label in tells.LIVE]
+    assert [(tell.cue, tell.choice) for tell in live] == [("fast", "kick")]
 
 
 def test_numbers_on_a_tell_match_the_plays(plays):
@@ -82,6 +105,21 @@ def test_a_play_with_nothing_from_dummy_half_has_no_call():
     assert call_of(34, []) is None
 
 
+def test_a_short_shift_is_still_a_shift():
+    def passes(*ends):
+        return [{"type": "pass", "kind": "Pass" if number else "Dummy half", "end_y": end} for number, end in enumerate(ends)]
+    assert call_of(34, passes(38)) == "close"
+    assert call_of(34, passes(47)) == "right"
+    assert call_of(34, passes(38, 43)) == "right"
+    assert call_of(34, passes(30, 26, 24)) == "left"
+
+
+def test_a_replacement_hooker_is_the_usual_dummy_half_while_on():
+    usual = usual_dummy_half([*["hooker"] * 20, "prop", *["bench"] * 20])
+    assert (usual[5], usual[35]) == ("hooker", "bench")
+    assert usual[20] != "prop"
+
+
 def test_every_antistrat_page_and_link_works(site):
     waiting, seen = ["/antistrat?us=dragons&them=raiders", "/antistrat/quiz?us=dragons&them=raiders"], set()
     while waiting and len(seen) < 60:
@@ -102,6 +140,12 @@ def test_possible_tells_give_no_advice(site):
     assert "Possible tell" in folded and "What to try" not in folded and "What to change" not in folded
     assert "What to try" in page and "What to change" in page
     assert "Possible tell" not in re.sub(r'<details class="early">.*?</details>', "", page, flags=re.S).split("What we give away")[0]
+
+
+def test_the_page_says_what_is_still_most_likely(site):
+    assert "Tells that have stopped" in site.get("/antistrat?us=dragons&them=eels").text
+    page = site.get("/antistrat?us=dragons&them=raiders").text
+    assert "look to" not in page and "more often than usual" in page
 
 
 def test_unknown_tells_and_teams(site):

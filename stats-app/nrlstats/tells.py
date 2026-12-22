@@ -15,6 +15,12 @@ THE RULES follow the project spec's section "Tells and anti-strat".
 - A PROVEN TELL was already a tell in the first two thirds of the rounds. In the later rounds,
   betting on it came off more often than the team's usual rate, by more than luck.
 
+- A STOPPED TELL was a tell, but from some round on the cue has been rare or has told little.
+  It is ranked below live tells and comes with no response.
+
+Each tell is named by the narrowest situation that explains it: if a cue says little outside
+tackles 3 and 4, the page says so. When a cue points to both kinds of kick, it is one tell, for a kick.
+
 Whole games are the unit for judging luck, because plays in one game are alike.
 Cues that appear together and point to the same choice are one tell, told once.
 """
@@ -34,13 +40,18 @@ MIN_RATE = 0.15  # a choice rarer than this after the cue is not worth a defende
 MIN_CALLS = 20  # later plays with the cue before a tell can be proven
 EARLY_PART = 2 / 3  # of the rounds
 OVERLAP = 0.5  # of the smaller group of plays, for two cues to be one tell
-LATELY = 4  # games
-FALSE_TELLS = "1 team in 100 showed a false tell over a season"  # 4 in 400, with team names shuffled
-LABELS = ["Proven tell", "Tell", "Possible tell"]
+LEAST_BEFORE, LEAST_AFTER = 6, 4  # games on each side of the round a tell stopped
+LUCK_STOPPED = 3.0  # for about 1 in 400, because several rounds are tried
+FADED = 0.25  # of its old strength or old frequency: the most a stopped tell, or one outside its situation, can keep
+LUCK_NARROW = 2.5758  # for 1 in 100, that a cue says more inside a situation than outside
+FALSE_TELLS = "1 team in 80 showed a false tell over a season"  # 5 in 400, with team names shuffled, and none proven
+LABELS = ["Proven tell", "Tell", "Stopped tell", "Possible tell"]
+LIVE = LABELS[:2]
 
 SITUATIONS = {
     "any": ("on any tackle", lambda play: True),
     "early": ("on tackles 1 to 3", lambda play: play.tackle <= 3),
+    "middle": ("on tackles 3 and 4", lambda play: play.tackle in (3, 4)),
     "late": ("on tackles 4 and 5", lambda play: play.tackle in (4, 5)),
     "last": ("on the last tackle", lambda play: play.tackle == 6),
     "own half": ("in their own half", lambda play: play.x < 50),
@@ -50,7 +61,8 @@ SITUATIONS = {
 KICK_KINDS = {"Bomb": "bomb", "Grubber": "grubber", "Crossfield": "crossfield kick", "Chip": "chip",
               "Clearing": "clearing kick", "40/20 attempt": "40/20 attempt"}
 # What is being chosen: every play, then the kind and the direction of a kick once they do kick.
-QUESTIONS = {"call": CALLS, "kind": KICK_KINDS, "side": KICK_SIDES}
+KICKS = {"attack", "territory"}
+QUESTIONS = {"call": {**CALLS, "kick": "kick"}, "kind": KICK_KINDS, "side": KICK_SIDES}
 
 
 @dataclass(slots=True)
@@ -87,6 +99,7 @@ class Tell:
     strength: float  # how far past luck, in standard errors
     others: tuple | None  # the other teams' two rates
     label: str
+    stopped: int | None = None  # the first round of the games since it stopped
     later: tuple | None = None  # (times right, plays, times expected at the usual rate, times right by guessing the usual play)
     also: tuple = field(default=())  # other cues that go with it
 
@@ -116,6 +129,16 @@ def _needed(z, freedom):
         return float("inf")
     return z + (z ** 3 + z) / (4 * freedom) + (5 * z ** 5 + 16 * z ** 3 + 3 * z) / (96 * freedom ** 2) \
         + (3 * z ** 7 + 19 * z ** 5 + 17 * z ** 3 - 15 * z) / (384 * freedom ** 3)
+
+
+def _names(choice):
+    """What a choice counts as: an attacking kick is also a kick."""
+    return (choice, "kick") if choice in KICKS else (choice,)
+
+
+def is_choice(made, choice):
+    """Whether what they did counts as this choice."""
+    return choice in _names(made)
 
 
 class _Group:
@@ -148,8 +171,9 @@ class _Group:
             for group, weight, is_seen in ((rest, -share, False), (seen, 1 - share, True)):
                 for play in group:
                     choice = getattr(play, question)
-                    made[choice, is_seen] += 1
-                    shares[play.match_id, choice] += weight
+                    for name in _names(choice):
+                        made[name, is_seen] += 1
+                        shares[play.match_id, name] += weight
                     balance[play.match_id] += weight
             for choice in choices:
                 without = made.get((choice, False), 0)
@@ -176,8 +200,18 @@ class _Group:
         return found
 
     def count(self, group, choice):
-        return (sum(getattr(play, self.question) == choice for play in group), len(group),
+        return (sum(is_choice(getattr(play, self.question), choice) for play in group), len(group),
                 len({play.match_id for play in group}))
+
+
+def _average(games):
+    """(what each play added, its error) for games of (round, plays, amount), judged by whole games."""
+    plays = sum(line[1] for line in games)
+    if not plays:
+        return 0.0, 0.0
+    average = sum(line[2] for line in games) / plays
+    spread = sum((line[2] - average * line[1]) ** 2 for line in games) * len(games) / (len(games) - 1)
+    return average, sqrt(spread) / plays
 
 
 class Search:
@@ -202,9 +236,44 @@ class Search:
             if tell.label == "Tell" and late:
                 record = self._record(late, tell)
                 if record and self._was_known(early, tell):
-                    tell = replace(tell, later=record[:4], label="Proven tell" if record[4] else tell.label)
-            checked.append(tell)
+                    faded = record[0] - record[2] <= FADED * tell.shift * record[1] and record[1] >= MIN_CALLS
+                    label = "Proven tell" if record[4] else "Stopped tell" if faded else tell.label
+                    tell = replace(tell, later=record[:4], label=label,
+                                   stopped=min(play.round for play in late) if label == "Stopped tell" else None)
+            checked.append(self._stopped(ours, tell))
         return self._grouped(ours, checked)
+
+    def _stopped(self, ours, tell):
+        """The tell marked as stopped, if there is a round after which it clearly faded."""
+        games, without = {}, defaultdict(lambda: [0, 0])
+        plays = [play for play in ours if fits(play, tell)]
+        for play in plays:
+            if tell.cue not in play.cues:
+                without[play.place][0] += came_off(play, tell)
+                without[play.place][1] += 1
+        for play in ours:
+            games.setdefault(play.match_id, [play.round, 0, 0.0])
+        for play in plays:
+            hits, n = without[play.place]
+            if tell.cue in play.cues and n:
+                games[play.match_id][1] += 1
+                games[play.match_id][2] += came_off(play, tell) - hits / n
+        games = list(games.values())
+        best = None
+        for start in range(LEAST_BEFORE, len(games) - LEAST_AFTER + 1):
+            before, after = games[:start], games[start:]
+            old, new = _average(before), _average(after)
+            old_often, new_often = (_average([(0, 1, line[1]) for line in part]) for part in (before, after))
+            for (was, was_error), (now, now_error) in ((old, new), (old_often, new_often)):
+                error = sqrt(was_error ** 2 + now_error ** 2)
+                if was > 0 and now <= FADED * was and error and (best is None or (was - now) / error > best[0]):
+                    best = (was - now) / error, games[start][0]
+        if best is None or best[0] < _needed(LUCK_STOPPED, len(games) - 2):
+            return tell
+        if tell.label == "Possible tell" and not self._was_known(
+                [play for play in ours if play.round < best[1]], tell, best[1] - 1):
+            return tell
+        return replace(tell, label="Stopped tell", stopped=best[1])
 
     def _find(self, ours, only=None):
         found = []
@@ -270,11 +339,11 @@ class Search:
             cache[key] = results
         return cache[key].get(choice)
 
-    def _was_known(self, early, tell):
+    def _was_known(self, early, tell, last=None):
         """Whether the early rounds alone would have shown it as a tell."""
         if len(early) < 2 * TREND_PLAYS:
             return False
-        search = Search([play for play in self.plays if play.round <= self.last_early])
+        search = Search([play for play in self.plays if play.round <= (last or self.last_early)])
         return any(found.choice == tell.choice and found.label == "Tell"
                    for found in search._find(early, (tell.question, tell.situation, tell.cue)))
 
@@ -288,7 +357,7 @@ class Search:
             if play.round <= self.last_early:
                 usual[play.place][getattr(play, tell.question)] += 1
                 if tell.cue not in play.cues:
-                    whole[play.place, getattr(play, tell.question) == tell.choice] += 1
+                    whole[play.place, is_choice(getattr(play, tell.question), tell.choice)] += 1
         hits = expected = guessed = calls = 0
         parts = defaultdict(float)
         for play in plays:
@@ -298,10 +367,10 @@ class Search:
                 continue
             choice, rate = getattr(play, tell.question), whole[place, True] / known
             calls += 1
-            hits += choice == tell.choice
+            hits += is_choice(choice, tell.choice)
             expected += rate
             guessed += choice == max(usual[place], key=usual[place].get)
-            parts[play.match_id] += (choice == tell.choice) - rate
+            parts[play.match_id] += is_choice(choice, tell.choice) - rate
         if not calls:
             return None
         games = len(parts)
@@ -318,19 +387,59 @@ class Search:
         kept = []
         for tell in found:
             plays = self.plays_with(ours, tell)
-            for place, (leader, theirs) in enumerate(kept):
+            for leaders, theirs in kept:
+                leader = leaders[0]
                 shared = len(plays & theirs) / min(len(plays), len(theirs))
-                if leader.choice == tell.choice and (tell.cue == leader.cue or shared >= OVERLAP):
-                    if tell.cue != leader.cue and tell.cue not in leader.also:
-                        kept[place] = replace(leader, also=(*leader.also, tell.cue)), theirs
+                if _family(leader.choice) == _family(tell.choice) and (tell.cue == leader.cue or shared >= OVERLAP):
+                    leaders.append(tell)
                     break
             else:
-                kept.append((tell, plays))
-        return [tell for tell, _ in kept]
+                kept.append(([tell], plays))
+        cards = []
+        for leaders, _ in kept:
+            same = [tell for tell in leaders if tell.cue == leaders[0].cue]
+            tell = self._narrowest(ours, self._kick(same), same)
+            cards.append(replace(tell, also=tuple(dict.fromkeys(
+                other.cue for other in leaders if other.cue != tell.cue))))
+        return sorted(cards, key=lambda tell: (LABELS.index(tell.label), -tell.strength))
+
+    @staticmethod
+    def _kick(same):
+        """The surest tell for one cue. It is for a kick of any kind only if the cue points to both kinds."""
+        leader, kinds = same[0], {tell.choice for tell in same} & KICKS
+        if _family(leader.choice) != "kick":
+            return leader
+        wanted = {"kick"} if len(kinds) == 2 or not kinds else kinds
+        return next((tell for tell in same if tell.choice in wanted and tell.label == leader.label), leader)
+
+    def _narrowest(self, ours, leader, same):
+        """The same tell in the smallest situation that holds nearly all of it."""
+        if leader.label in LIVE:  # start from the widest one that is as sure
+            leader = max((tell for tell in same if tell.choice == leader.choice and tell.label == leader.label),
+                         key=lambda tell: tell.seen[1])
+        best, size = leader, leader.seen[1]
+        plays = [play for play in ours if fits(play, leader)]
+        for tell in same:
+            if tell.choice != leader.choice or tell.label not in LIVE or leader.label not in LIVE or tell.seen[1] >= size:
+                continue
+            inside = _Group([play for play in plays if fits(play, tell)], tell.cue, tell.question).test([tell.choice])
+            rest = _Group([play for play in plays if not fits(play, tell)], tell.cue, tell.question)
+            if not rest.enough(MIN_PLAYS) or tell.choice not in inside:
+                continue
+            inside, outside = inside[tell.choice], rest.test([tell.choice]).get(tell.choice, {"shift": 0.0, "error": 0.0})
+            apart = inside["shift"] - outside["shift"]
+            if (outside["shift"] <= FADED * inside["shift"]
+                    and apart >= LUCK_NARROW * sqrt(inside["error"] ** 2 + outside["error"] ** 2)):
+                best, size = tell, tell.seen[1]
+        return best
 
     @staticmethod
     def plays_with(ours, tell):
         return {play.play_id for play in ours if tell.cue in play.cues and fits(play, tell)}
+
+
+def _family(choice):
+    return "kick" if choice in KICKS else choice
 
 
 def fits(play, tell):
@@ -343,7 +452,7 @@ def seen(plays, tell):
 
 
 def came_off(play, tell):
-    return getattr(play, tell.question) == tell.choice
+    return is_choice(getattr(play, tell.question), tell.choice)
 
 
 def by_game(plays, tell):
@@ -358,15 +467,11 @@ def by_game(plays, tell):
     return [tuple(line) for line in games.values()]
 
 
-def gone_quiet(plays, tell):
-    """Whether the last few games no longer show it, as when a team has noticed and stopped."""
-    games = by_game(plays, tell)
-    lately = games[-LATELY:]
-    if len(games) < 2 * LATELY:
-        return False
-    before = sum(line[3] for line in games[:-LATELY]) / (len(games) - LATELY)
-    right, times = sum(line[2] for line in lately), sum(line[3] for line in lately)
-    return times < before * LATELY / 4 or right / times < tell.usual_rate + tell.shift / 4
+def most_likely(plays, tell):
+    """(the commonest choice after the cue, its share). Often this is not the choice the cue points to."""
+    made = [getattr(play, tell.question) for play in seen(plays, tell)]
+    best = max(QUESTIONS[tell.question], key=made.count)
+    return best, made.count(best) / len(made)
 
 
 def instead(plays, tell):
