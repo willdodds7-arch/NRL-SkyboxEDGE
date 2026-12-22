@@ -1,5 +1,6 @@
 import csv
 import json
+import random
 import re
 import shutil
 import sqlite3
@@ -10,7 +11,7 @@ import pytest
 from nrlstats import create_app
 from nrlstats.actions import ACTIONS, dimensions_for
 from nrlstats.explorer import PlayFilters, breakdown, replace, summary
-from nrlstats.findings import Search, big_enough, compare_with_others, judge, smallest_gap
+from nrlstats.findings import Search, best_start, big_enough, compare_with_others, judge, judge_change, smallest_gap
 from nrlstats.importer import ImportFailed, import_folder
 from nrlstats.play_pages import options_for, through_chart
 from nrlstats.sample_plays import write_play_sample
@@ -316,3 +317,51 @@ def test_errors_per_game_are_compared_with_one_average_team(plays):
             lines.append([[float(point["value"]) for point in line["points"]] for line in chart["lines"]])
     for block, average in enumerate(lines[0][1]):
         assert sum(own[block] for own, _ in lines) / 4 == pytest.approx(average, abs=0.11)
+
+
+def season(rates, plays=40):
+    return {f"m{number:02d}": (round(rate * plays), plays) for number, rate in enumerate(rates)}
+
+
+def test_a_change_is_dated_from_the_game_it_began():
+    wobble = [0.03, -0.03, 0, 0.03, -0.03, 0]
+    games = season([0.2 + w for w in wobble * 2] + [0.5 + w for w in wobble[:5]])
+    label, _, recent, earlier = judge_change(games)
+    assert (len(recent), len(earlier)) == (5, 12)
+    assert label == "Trend"  # four games ago there was too little to find
+    longer = season([0.2 + w for w in wobble * 2] + [0.5 + w for w in wobble] + [0.5, 0.52, 0.48, 0.5])
+    assert judge_change(longer)[0] == "Strong trend"
+
+
+def test_a_change_leaves_enough_games_on_both_sides():
+    assert judge_change(season([0.1] * 4 + [0.9] * 3)) is None
+    recent = judge_change(season([0.1, 0.12, 0.08, 0.1] + [0.9] * 4))[2]
+    assert len(recent) == 4
+    # A change 12 games ago is too old to be dated, so at most 10 games count as recent.
+    assert len(judge_change(season([0.1] * 8 + [0.9] * 12))[2]) <= 10
+
+
+def test_trying_every_start_does_not_make_luck_a_trend():
+    rng, trends = random.Random(7), 0
+    for _ in range(300):
+        found = judge_change(season([min(1, max(0, rng.gauss(0.3, 0.1))) for _ in range(24)]))
+        trends += bool(found) and found[0] != "Early sign"
+    assert trends <= 9  # 3 expected at 1 in 100
+
+
+def test_how_sets_start_counts_each_set_once(db):
+    search = Search(db, PlayFilters("restart", 2026, 1, 12, team="raiders", at="end"))
+    sets = db.execute("SELECT COUNT(*) FROM (SELECT DISTINCT match_id, set_number, set_start FROM plays"
+                      " WHERE team_id = 'raiders' AND set_start IS NOT NULL)").fetchone()[0]
+    search._sorted = lambda found: found
+    found = [f for f in search.set_starts("raiders") if f.kind == "habit"]
+    assert all(f.of_sets and f.first[1] == sets for f in found)
+    for kind in ACTIONS:
+        other = Search(db, PlayFilters(kind, 2026, 1, 12, team="raiders", at="start"))
+        assert not any(f.dimension == "start" for f in other.habits("raiders") + other.changes("raiders"))
+
+
+def test_the_set_start_card_hides_when_a_player_is_chosen(db, plays):
+    player = rows(plays, "players")[0]["player_id"]
+    assert Search(db, PlayFilters("restart", 2026, 1, 12, team="raiders", at="end")).counts_every_set
+    assert not Search(db, PlayFilters("restart", 2026, 1, 12, team="raiders", player=player, at="end")).counts_every_set

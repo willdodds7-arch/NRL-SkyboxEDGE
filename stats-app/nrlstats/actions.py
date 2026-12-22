@@ -80,6 +80,7 @@ class Dimension:
     sql: str
     values: list | None = None  # in display order; None means whatever is in the data
     tendency: bool = True  # does choosing this say something about how a team plays?
+    # "start" is not one, or a single fact would repeat for every type of play. Search.set_starts counts sets instead.
 
 
 def _bands(column, edges, names):
@@ -122,7 +123,7 @@ DIMENSIONS = {
     "side": Dimension("Side", _bands("{Y}", (68 / 3, 136 / 3), SIDES), SIDES),
     "area": Dimension("Area", _bands("{X}", (20, 40, 60, 80, 100), AREAS), AREAS),
     "tackle": Dimension("Tackle", "CAST(p.tackle AS TEXT)", list("0123456")),
-    "start": Dimension("Set started from", "p.set_start", SET_STARTS),
+    "start": Dimension("Set started from", "p.set_start", SET_STARTS, tendency=False),
     "ended": Dimension("Play ended in", "p.result", RESULTS),
     "period": Dimension("Time in match", _bands("p.clock", (1200, 2400, 3600), PERIODS), PERIODS, tendency=False),
     "score": Dimension("Score", f"CASE WHEN {MARGIN} > 0 THEN 'Leading' WHEN {MARGIN} < 0 THEN 'Trailing'"
