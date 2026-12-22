@@ -1,0 +1,85 @@
+# NRL stats app
+
+A web app for clubs to study opponents and themselves: player pages, team pages
+with a scouting view, leaderboards and match pages, all filtered by season and
+round, and by team and position where that makes sense.
+
+**It ships with made-up sample data only.** Every club, player and number is
+invented, and a banner says so on every page.
+
+## Run it
+
+You need Python 3.11 or newer.
+
+```sh
+cd stats-app
+python3 -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python manage.py sample          # writes made-up data and loads it
+python manage.py run             # then open http://127.0.0.1:5000
+```
+
+On a Mac, port 5000 may be taken by AirPlay. Use `python manage.py run --port 5050`.
+
+Run the tests with `pip install -r requirements-dev.txt` and then `pytest`.
+
+## Why this stack
+
+Python with Flask, a SQLite database, and pages rendered on the server.
+
+- There is one package to install, no build step, and no database server.
+- Python is where most sports analysis happens, so models and reports can reuse this code.
+- Every page is a plain address, so an analyst can send a filtered view as a link.
+
+The trade-off: SQLite suits one server. If many clubs write data at once, or need
+separate private data, move to PostgreSQL. The SQL is mostly standard and sits in
+`queries.py` and `stats.py`.
+
+## How it fits together
+
+| File | Job |
+| --- | --- |
+| `nrlstats/importer.py` | Checks a folder of CSV files and loads it into the database |
+| `nrlstats/sample.py` | Writes made-up data in that same CSV format |
+| `nrlstats/schema.sql` | Tables. Statistics are stored per player per match |
+| `nrlstats/stats.py` | The list of positions and statistics, and how each is worked out |
+| `nrlstats/queries.py` | Every database query |
+| `nrlstats/web.py` | Filters and pages |
+
+## Add a real data source
+
+First check the source's terms. The [NRL's terms](https://nrl.com/terms-of-use)
+(read December 2026) limit its site to personal, non-commercial use and forbid copying without
+written consent, so its pages are not a source for a club product. The NRL's official
+data provider is [Stats Perform](https://www.statsperform.com/team-performance/rugby-league/).
+
+Then write a small script that turns the source into the files below, and run
+`python manage.py import path/to/folder`. Nothing else changes. An import replaces
+all the data, and only when every row is valid. Keep licensed files and keys out of
+git: `data/` and `.env` are already ignored.
+
+- `source.json`: `{"name": "...", "is_sample": false, "terms_url": "https://...", "terms_checked": true}`
+- `teams.csv`: `team_id, name, abbreviation, colour` (colour like `#1f4e79`)
+- `players.csv`: `player_id, name`
+- `matches.csv`: `match_id, season, round, stage, date, home_team_id, away_team_id, home_score, away_score`
+  (stage is `regular` or `finals`; finals carry on the round numbers)
+- `byes.csv`: `season, round, team_id`
+- `player_match_stats.csv`: `match_id, player_id, team_id, position, jersey`, then the
+  statistics in `RAW_STATS` in `stats.py`
+
+Leave a statistic blank, or leave out its column, when the source does not have it.
+The app shows "–" instead of zero.
+
+## Assumptions to confirm
+
+- Position means the position played in that match, so a bench player counts as Interchange.
+- Averages leave out players with few games, and rates such as tackle efficiency
+  need a minimum number of attempts. The leaderboard page states the minimum used.
+- The ladder gives 2 points for a win or a bye and 1 for a draw, then uses points difference.
+- The sample generator's averages are rough guesses at realistic shapes. Do not draw conclusions from them.
+
+## Not built yet
+
+There are no logins, so run it on your own computer only. Finals are supported by the
+format but not in the sample. There is no play-by-play or location data.

@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip, team_link, player_link, filter_bar, pager with context %}
+{% set by_team = by != 'players' %}
+{% set measure = (stat.label if stat.is_rate or mode == 'total' else stat.label ~ ' ' ~ mode_options[mode]|lower) ~ (' conceded' if by == 'conceded' else '') %}
+{% block title %}{{ measure }} leaderboard{% endblock %}
+{% block content %}
+<h1>{{ measure }}</h1>
+{% call filter_bar(filters, season_options, round_options, g.teams.values(), positions) %}
+  <label>Statistic
+    <select name="stat">
+      {% for group in stats.values()|groupby('group') %}
+      <optgroup label="{{ group.grouper }}">{% for option in group.list %}<option value="{{ option.key }}"{% if option.key == stat.key %} selected{% endif %}>{{ option.label }}</option>{% endfor %}</optgroup>
+      {% endfor %}
+    </select>
+  </label>
+  {% if not stat.is_rate %}
+  <label>Show
+    <select name="mode">{% for key, label in mode_options.items() %}<option value="{{ key }}"{% if key == mode %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  </label>
+  {% endif %}
+  <label>Rank
+    <select name="by">{% for key, label in rankings.items() %}<option value="{{ key }}"{% if key == by %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  </label>
+  <label>Minimum games
+    <select name="min">{% for number in min_games_options %}<option{% if number == min_games %} selected{% endif %}>{{ number }}</option>{% endfor %}</select>
+  </label>
+{% endcall %}
+<p class="note">
+  {{ total }} {{ 'team' if by_team else 'player' }}{{ '' if total == 1 else 's' }} with at least {{ min_games }} game{{ '' if min_games == 1 else 's' }}{% if stat.min_volume %} and an average of {{ stat.min_volume }} or more {{ stat.volume_label }} per game{% endif %}.
+  {% if by == 'conceded' %}These are the opponents' figures against each team. With a team chosen, they are that team's figures against each opponent.
+  {% elif stat.lower_is_better %}The most is listed first, and fewer is better.{% endif %}
+</p>
+{% if rows %}
+<div class="scroll"><table>
+  <thead><tr><th class="n">#</th><th>{{ 'Team' if by_team else 'Player' }}</th>{% if not by_team %}<th>Team</th>{% endif %}<th class="n">Games</th><th class="n">{{ measure }}</th></tr></thead>
+  <tbody>
+  {% for row in rows %}
+    <tr>
+      <td class="n rank">{{ row.rank }}</td>
+      {% if by_team %}<td>{{ team_link(g.teams[row.id], filters.season) }}</td>
+      {% else %}<td>{{ player_link(row.id, row.name, filters.season) }}</td><td>{% for team in team_rows(row.team_ids) %}{{ chip(team) }} {% endfor %}</td>{% endif %}
+      <td class="n">{{ row.games }}</td><td class="n strong">{{ show(stat.key, row.value, mode) }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% else %}
+<p class="empty">Nobody matches these filters. Try a lower minimum or more rounds.</p>
+{% endif %}
+{{ pager(page, page_size, total) }}
+{% endblock %}

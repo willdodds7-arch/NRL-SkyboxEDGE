@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip, player_link, filter_bar, tiles as stat_tiles with context %}
+{% block title %}{{ club.name }}{% endblock %}
+{% block content %}
+<h1>{{ chip(club) }} {{ club.name }}</h1>
+{% if record %}
+<p class="under">Place {{ place }} on the ladder: {{ record.won }} won, {{ record.drawn }} drawn, {{ record.lost }} lost, points difference {{ '%+d'|format(record.difference) }}</p>
+{% endif %}
+{{ filter_bar(filters, season_options, round_options, none, positions) }}
+{% if results %}
+{{ stat_tiles(tiles, totals) }}
+<section class="card">
+  <h2>Winning and losing margins by round</h2>
+  <div class="chart margins" style="--columns:{{ margins|length }}">
+    <div class="axis" aria-hidden="true"><span>+{{ top }}</span><span>0</span><span>−{{ top }}</span></div>
+    <div class="plot">
+      {% for column in margins %}
+      {% if column.row %}
+      <a class="column {{ column.row.result|lower }}" href="{{ url_for('match', match_id=column.row.match_id) }}" data-value="{{ column.row.result }} {{ column.row.scored }}–{{ column.row.conceded }}" data-label="Round {{ column.round }} {{ 'v' if column.row.at_home else 'at' }} {{ column.row.opponent.name }}" aria-label="Round {{ column.round }}: {{ column.row.result }} {{ column.row.scored }} to {{ column.row.conceded }}"><span class="bar" style="height:{{ '%.2f'|format(column.height / 2) }}%"></span></a>
+      {% else %}<span class="column"></span>{% endif %}
+      {% endfor %}
+    </div>
+    <div class="ticks" aria-hidden="true">{% for column in margins %}<span>{{ column.round }}</span>{% endfor %}</div>
+  </div>
+  <p class="note">Above the line is a win and below is a loss. A gap is a bye or a draw. Select a column to open the match.</p>
+</section>
+<div class="split">
+  <section>
+    <h2>Where {{ club.name }} rank</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Per game</th><th class="n">Own</th><th class="n">Rank</th><th class="n">Opponents'</th><th class="n">Rank</th></tr></thead>
+      <tbody>
+      {% for stat, own, against, size in ranks %}
+        <tr><td>{{ stat.label }}</td>{% for value, rank in (own, against) %}<td class="n">{{ show(stat.key, value, 'game') }}</td><td class="n">{% if rank %}<span class="place{% if rank <= 4 %} good{% elif rank > size - 4 %} poor{% endif %}">{{ rank }}</span>{% else %}–{% endif %}</td>{% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <p class="note">1 is always best for {{ club.name }}: most metres made, fewest given up, fewest own errors, most errors by opponents. Blue marks the top four and red the bottom four of {{ ranks[0][3] }} teams.</p>
+  </section>
+  <section>
+    <h2>What {{ club.name }} concede to each position</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Opposing</th>{% for key in conceded_keys %}<th class="n">{{ stats[key].label }}</th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for position in positions if position in conceded %}
+        <tr><td>{{ position }}</td>{% for key in conceded_keys %}{% set value, change, weak = conceded[position][key] %}<td class="n">{{ show(key, value, 'game') }} <small{% if weak %} class="place poor"{% endif %}>{{ '%+d%%'|format(change) if change is not none else '–' }}</small></td>{% endfor %}</tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+    <p class="note">Per game, with the difference from what an average team concedes. Red marks 15% or more above average, a possible place to attack. It is left off where an average team would have conceded fewer than 10 in these games, because that is too few to judge. Players in the same position are added together.</p>
+  </section>
+</div>
+<div class="split wide-left">
+  <section>
+    <h2>Players{% if filters.position %} used at {{ filters.position|lower }}{% endif %}</h2>
+    <div class="scroll"><table>
+      <thead><tr><th>Player</th><th>Positions played</th><th class="n">Games</th><th class="n">Tries</th><th class="n">Points</th><th class="n">Run metres per game</th><th class="n">Tackles per game</th></tr></thead>
+      <tbody>
+      {% for row in squad|sort(attribute='games', reverse=true) %}
+        <tr><td>{{ player_link(row.id, row.name, filters.season) }}</td><td>{{ row.positions|replace(',', ', ') }}</td><td class="n">{{ row.games }}</td><td class="n">{{ show('tries', row.tries) }}</td><td class="n">{{ show('points', row.points) }}</td><td class="n">{{ show('run_metres', row.run_metres, 'game') }}</td><td class="n">{{ show('tackles', row.tackles, 'game') }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+  <section>
+    <h2>Results</h2>
+    <div class="scroll"><table>
+      <thead><tr><th class="n">Round</th><th>Opponent</th><th>Result</th></tr></thead>
+      <tbody>
+      {% for row in results|reverse %}
+        <tr><td class="n">{{ row.round }}</td><td>{{ 'v' if row.at_home else 'at' }} {{ chip(row.opponent) }}</td><td><a href="{{ url_for('match', match_id=row.match_id) }}">{{ row.result }} {{ row.scored }}–{{ row.conceded }}</a></td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+</div>
+{% else %}
+<p class="empty">{{ club.name }} has no games in these rounds.</p>
+{% endif %}
+{% endblock %}

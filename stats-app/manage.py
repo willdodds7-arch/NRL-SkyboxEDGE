@@ -1,0 +1,47 @@
+"""Commands: `sample` loads made-up data, `import FOLDER` loads your own, `run` starts the site."""
+
+import argparse
+import sys
+from pathlib import Path
+
+from nrlstats import create_app
+from nrlstats.importer import ImportFailed, import_folder
+from nrlstats.sample import write_sample
+
+DATA = Path(__file__).resolve().parent / "data"
+DATABASE = DATA / "nrl.db"
+
+
+def load(folder):
+    try:
+        result = import_folder(folder, DATABASE)
+    except ImportFailed as problem:
+        sys.exit(f"Nothing was imported. Fix these and try again:\n{problem}")
+    counts = ", ".join(f"{count:,} {name.replace('_', ' ')}" for name, count in result["counts"].items())
+    print(f"Imported {result['source']}: {counts}")
+    for warning in result["warnings"]:
+        print(f"Warning: {warning}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("sample", help="write made-up data to data/sample and import it")
+    importing = commands.add_parser("import", help="replace the database with a folder of CSV files")
+    importing.add_argument("folder", type=Path)
+    running = commands.add_parser("run", help="start the site on this computer")
+    running.add_argument("--port", type=int, default=5000)
+    running.add_argument("--debug", action="store_true", help="reload when code changes")
+    args = parser.parse_args()
+
+    if args.command == "sample":
+        write_sample(DATA / "sample")
+        load(DATA / "sample")
+    elif args.command == "import":
+        load(args.folder)
+    else:
+        create_app(DATABASE).run(host="127.0.0.1", port=args.port, debug=args.debug)
+
+
+if __name__ == "__main__":
+    main()

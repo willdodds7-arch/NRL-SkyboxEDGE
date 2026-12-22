@@ -1,0 +1,77 @@
+import re
+from html.parser import HTMLParser
+
+import pytest
+
+from nrlstats import create_app
+from nrlstats.stats import STATS
+
+
+class Links(HTMLParser):
+    def __init__(self, html):
+        super().__init__()
+        self.found = set()
+        self.feed(html)
+
+    def handle_starttag(self, tag, attrs):
+        if tag == "a":
+            self.found.add(dict(attrs)["href"])
+
+
+def test_every_kind_of_page_and_its_links_work(client):
+    waiting, seen, kinds = ["/"], set(), {}
+    while waiting:
+        address = waiting.pop()
+        # A few of each kind of page is enough; there are hundreds of players.
+        kind = re.sub(r"(/\w+/)[^?]+", r"\1*", address).split("?")[0]
+        if address in seen or not address.startswith("/") or kinds.get(kind, 0) >= 15:
+            continue
+        seen.add(address)
+        kinds[kind] = kinds.get(kind, 0) + 1
+        response = client.get(address)
+        assert response.status_code == 200, address
+        assert "Sample data." in response.text, address
+        waiting.extend(sorted(Links(response.text).found))
+    assert set(kinds) == {"/", "/leaderboards", "/players", "/players/*", "/teams", "/teams/*", "/matches/*"}
+
+
+@pytest.mark.parametrize("stat", STATS)
+@pytest.mark.parametrize("by", ["players", "teams", "conceded"])
+def test_every_statistic_has_a_leaderboard(client, stat, by):
+    for mode in ("total", "game", "80"):
+        page = client.get(f"/leaderboards?stat={stat}&by={by}&mode={mode}")
+        assert page.status_code == 200
+        assert "<tbody>" in page.text
+
+
+@pytest.mark.parametrize("query", [
+    "season=1066&from=x&to=-4&team=nobody&position=Goalie&stat=drop&mode=x&min=7&page=-1",
+    "from=20&to=3", "page=99999999999999999999", "team=ash'--", "season=",
+])
+def test_nonsense_filters_do_not_break_pages(client, query):
+    for address in ("/", "/leaderboards", "/players", "/players/p001", "/teams", "/teams/ash"):
+        assert client.get(f"{address}?{query}").status_code == 200
+
+
+def test_filters_narrow_the_player_list(client):
+    def count(query):
+        return int(re.search(r'class="note">(\d+) player', client.get(f"/players?{query}").text)[1])
+    everyone, team, both = count(""), count("team=ash"), count("team=ash&position=Winger")
+    assert everyone > team > both > 0
+
+
+def test_search_is_literal_and_escaped(client):
+    assert "No players match" in client.get("/players?q=%25").text
+    page = client.get("/players?q=<script>alert(1)</script>").text
+    assert "<script>alert" not in page
+
+
+def test_unknown_things_are_not_found(client):
+    for address in ("/players/nobody", "/teams/nobody", "/matches/nobody", "/nowhere"):
+        assert client.get(address).status_code == 404
+
+
+def test_without_data_the_site_says_what_to_do(tmp_path):
+    response = create_app(tmp_path / "none.db").test_client().get("/")
+    assert response.status_code == 503
+    assert "manage.py sample" in response.text

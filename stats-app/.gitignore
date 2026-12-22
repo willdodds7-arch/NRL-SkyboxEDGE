@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+.pytest_cache/
+# The database and every data file are generated or licensed: never commit them.
+/data/
+*.db
+.env
