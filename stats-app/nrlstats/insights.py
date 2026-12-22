@@ -116,10 +116,10 @@ class Change:
         return self.topic.if_strong if self.good else self.topic.if_weak
 
 
-def needed_t(freedom):
-    """The t value that luck beats 1 time in 100 (Cornish-Fisher expansion)."""
-    z = Z_FOR_CHANCE
-    return z + (z**3 + z) / (4 * freedom) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * freedom**2)
+def needed_t(freedom, z=Z_FOR_CHANCE):
+    """The t value that luck beats 1 time in 100, or as often as `z` says (Cornish-Fisher expansion)."""
+    return (z + (z**3 + z) / (4 * freedom) + (5 * z**5 + 16 * z**3 + 3 * z) / (96 * freedom**2)
+            + (3 * z**7 + 19 * z**5 + 17 * z**3 - 15 * z) / (384 * freedom**3))
 
 
 def _t(first, second):

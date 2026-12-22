@@ -209,7 +209,7 @@ def games(rate, plays=20, count=12, wobble=0.0):
 
 def test_a_steady_big_gap_is_a_strong_trend():
     order = [f"m{n:02d}" for n in range(12)]
-    assert judge(games(0.6, wobble=0.05), games(0.4, wobble=-0.05), order=order)[0] == "Strong trend"
+    assert judge(games(0.6, wobble=0.02), games(0.4, wobble=-0.02), order=order)[0] == "Strong trend"
 
 
 def test_small_gaps_and_small_groups_say_nothing():
@@ -267,13 +267,14 @@ def test_planted_habits_are_found_and_never_explained(db):
     def search(team):
         return Search(db, PlayFilters("ruck", 2026, 1, 12, team=team, at="start"))
 
-    def tires(team):
-        return any(f.dimension in ("work", "spell", "period") and f.label != "Early sign" and f.gap > 0
+    def tires(team, labels):
+        return any(f.dimension in ("work", "spell", "period") and f.label in labels and f.gap > 0
                    for f in search(team).splits())
     raiders = search("raiders")
     overall = next(f for f in raiders.habits("raiders") if f.dimension is None)
     assert overall.label == "Strong trend" and overall.gap > 0.3
-    assert tires("tigers") and tires(None)
+    assert tires(None, ["Strong trend", "Trend"])
+    assert tires("tigers", ["Strong trend", "Trend", "Early sign"])  # 12 rounds are too few to be sure
     for finding in raiders.habits("raiders") + raiders.splits() + raiders.changes("raiders"):
         assert "because" not in finding_sentence(finding, "ruck", "Raiders")
 
@@ -348,7 +349,7 @@ def test_trying_every_start_does_not_make_luck_a_trend():
     for _ in range(300):
         found = judge_change(season([min(1, max(0, rng.gauss(0.3, 0.1))) for _ in range(24)]))
         trends += bool(found) and found[0] != "Early sign"
-    assert trends <= 9  # 3 expected at 1 in 100
+    assert trends <= 2  # 0.3 expected at 1 in 1,000
 
 
 def test_how_sets_start_counts_each_set_once(db):
@@ -415,3 +416,29 @@ def test_findings_about_the_same_plays_are_shown_once(db):
             for found in (search.habits(team), search.splits(), search.changes(team)):
                 for place, finding in enumerate(found):
                     assert not search._already_told(finding, found[:place])
+
+
+def test_longer_kicks_are_not_the_same_as_more_long_kicks(folder, tmp_path):
+    """Moving where the Eels' bombs land changes the distance of bombs only."""
+    def longer(rows):
+        for row in rows:
+            if row["type"] == "kick" and row["kind"] == "Bomb" and row["team_id"] == "eels":
+                row["x"] = max(0, float(row["x"]) - 12)
+    edit(folder, "play_actions", longer)
+    import_folder(folder, tmp_path / "longer.db")
+    with sqlite3.connect(tmp_path / "longer.db") as changed:
+        changed.row_factory = sqlite3.Row
+        search = Search(changed, PlayFilters("kick", 2026, 1, 12, team="eels", at="end"))
+        search._sorted = lambda found: found
+        found = [f for f in search.habits("eels") if f.metres and f.gap > 0]
+    assert [f.value for f in found] == ["Bomb"] and 5 <= found[0].gap <= 20
+    assert "m a kick, for bombs, against" in finding_sentence(found[0], "kick", "Eels")
+
+
+def test_a_bad_pass_is_told_only_as_an_error(db):
+    search = Search(db, PlayFilters("pass", 2026, 1, 12, team="raiders", at="start"))
+    search._sorted = lambda found: found
+    for finding in search.habits("raiders") + search.changes("raiders"):
+        assert finding.dimension and finding.value not in ("Caught", "Dropped", "Forward")
+    # A filter that the errors page does not have brings them back.
+    assert Search(db, PlayFilters("pass", 2026, 1, 12, team="raiders", at="start", chosen=(("kind", "Long"),)))._has_overall

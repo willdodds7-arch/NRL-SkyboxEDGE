@@ -12,7 +12,7 @@ How sure we are:
 - Nothing is said with fewer than MIN_PLAYS plays or MIN_GAMES games in a group.
 - An EARLY SIGN has a gap big enough to matter. It carries no advice.
 - A TREND also has TREND_PLAYS plays in each group, a 90% range that leaves out
-  zero, a gap that luck would produce in fewer than 1 in 100 comparisons, and the
+  zero, a gap that luck would produce in fewer than 1 in 1,000 comparisons, and the
   same direction whichever single game is removed.
 - A STRONG TREND was already a trend before the last LATER_GAMES games, and those
   later games show a big enough gap in the same direction.
@@ -25,17 +25,18 @@ more often on a support run, so that alone says nothing about a team.
 A change can start in any round that leaves CHANGE_GAMES games on each side. The start
 with the strongest evidence is kept. Trying several
 starts gives luck more chances, so the luck test shuffles the order of the games and
-picks the best start each time: a trend must beat 99 in 100 of the shuffles. It is
+picks the best start each time: a trend must beat 999 in 1,000 of the shuffles. It is
 strong only if it was already a trend LATER_GAMES games ago and those games show it too.
 A run of 4 or 5 games can only be an early sign.
 
 A habit or change is about a share of plays ("27% of kicks were bombs") or about how
 often something happens for each chance to do it ("5 penalties per 100 play-the-balls
-faced"). See CHANCES in actions.py.
+faced"). See CHANCES in actions.py. How far kicks go is compared as an average within each
+kind of kick, so that a new mix of kicks does not look like longer or shorter kicking.
 
 Each fact is told once. How sets start is compared by counting sets, not plays. What the
 tacklers' side of a play already shows for the runners, or the other way round, is listed
-in SKIP_HABITS. Findings about mostly the same plays are shown as one, the surest.
+in SKIP_HABITS. A dropped or forward pass is an error, so it is told under errors. Findings about mostly the same plays are shown as one, the surest.
 
 Plays in one game are alike, so whole games are the unit everywhere: they are
 what is resampled, removed, and used to judge luck.
@@ -46,20 +47,23 @@ differ between the two groups. They are places to look, not causes.
 
 from collections import defaultdict
 from dataclasses import dataclass, replace
-from math import sqrt
+from math import hypot, sqrt
 from random import Random
 
 from .actions import CHANCES, DIMENSIONS, dimensions_for
 from .explorer import ABOUT_THE_ERROR, FROM, PlayFilters
-from .insights import CHANCE, MIN_GAMES, RESAMPLES, needed_t
+from .insights import MIN_GAMES, RESAMPLES, needed_t
 
 MIN_PLAYS, TREND_PLAYS, LATER_GAMES = 20, 40, 4
+# A page makes hundreds of comparisons, so luck may pass only 1 in 1,000 of them.
+CHANCE, Z_FOR_CHANCE = 0.001, 3.2905
 MIN_POINTS = 0.10  # smallest gap that matters between two rates
 MIN_SECONDS = 0.3  # and between two play-the-ball speeds
+MIN_METRES = 5  # and between two average distances
 # 10 points would hide everything about uncommon things, such as errors. There the gap
 # must be PART_OF_RATE of the higher rate, and never under FEWEST_POINTS. The two rules
-# meet at 25%, so no rate falls between them.
-PART_OF_RATE, FEWEST_POINTS = 0.4, 0.02
+# meet at 30%, so no rate falls between them.
+PART_OF_RATE, FEWEST_POINTS = 1 / 3, 0.02
 # A team has hundreds of runs and passes in a game, so half an error per 100 is a lot.
 FEWEST_PER_CHANCE = 0.005
 # When both rates are under RARE, a trend also needs RARE_EVENTS, or one or two could make it.
@@ -70,7 +74,7 @@ MIN_EXPECTED = 5
 CHANGE_GAMES = 6  # games needed on each side of a change
 SHORT_RUNS = (4, 5)  # newer changes than that can only be early signs
 SAME_FACT = 0.6  # two findings are one fact when their plays overlap this much (phi coefficient)
-SHUFFLES = 1000
+SHUFFLES = 5000
 LABELS = ["Strong trend", "Trend", "Early sign"]
 SHOWN = 6
 
@@ -81,19 +85,24 @@ SKIP_SPLITS = {
     "run": {"ended", "outcome"}, "error": {"ended"} | ABOUT_THE_ERROR,
 }
 SKIP_HABITS = {
-    "kick": {"ended", "ruck"}, "pass": {"ruck"}, "run": {"ended", "ruck"}, "ruck": {"ended", "ruck"},
+    "kick": {"ended", "ruck", "length"}, "pass": {"ruck"}, "run": {"ended", "ruck"}, "ruck": {"ended", "ruck"},
     # These happen wherever the ball is, so their place follows from the runs and passes.
     "error": {"ended", "ruck", "contact", "side", "area", "tackle"},
     "penalty": {"ended", "ruck", "side", "area", "tackle"},
     "goal": {"ended", "ruck", "side", "area", "tackle", "length"},
     # The same plays as the other team's runs.
     "tackle": {"ended", "ruck", "side", "area", "tackle", "defenders", "outcome"},
-    "restart": {"ended"},
+    "restart": {"ended", "length"},
 }
+HOW_FAR = {"kick", "restart"}  # compared by average distance
+# With no other filter on, the errors page already covers these. (Going wrong is one of the outcomes.)
+IN_ERRORS = {"pass": {"Caught", "Dropped", "Forward"}, "run": {"Error"}}
+IN_ERRORS_SPLITS = {"pass": {"side", "area", "tackle", "start", "period", "score", "ruck", "work", "spell"}}
 
 NEXT_STEPS = {  # (type, kind of finding, dimension): only shown when it happens more
     ("kick", "habit", "kind"): "Practise defusing this kick in the week before you play them.",
     ("kick", "habit", "side"): "Have your back three ready on that side for the last tackle.",
+    ("kick", "habit", "metres"): "Set your back three deeper for this kick.",
     ("pass", "habit", "side"): "Number up early on that side, and rehearse it against their shape.",
     ("run", "habit", "side"): "Number up early on that side, and rehearse it against their shape.",
     ("run", "habit", "kind"): "Set your defensive line for this kind of run first.",
@@ -130,6 +139,7 @@ class Finding:
     since: str | None = None  # for a change, the first game of the recent ones
     of_sets: bool = False  # counts sets, not plays
     per: str | None = None  # counts how often, for each of these
+    metres: bool = False  # an average distance
 
     @property
     def rates(self):
@@ -147,8 +157,8 @@ def _rate(games):
 
 def smallest_gap(highest, measure="share"):
     """The smallest gap that matters when the highest rate involved is `highest`."""
-    if measure == "seconds":
-        return MIN_SECONDS
+    if measure in ("seconds", "metres"):
+        return MIN_SECONDS if measure == "seconds" else MIN_METRES
     return min(MIN_POINTS, max(FEWEST_PER_CHANCE if measure == "often" else FEWEST_POINTS, PART_OF_RATE * highest))
 
 
@@ -179,7 +189,7 @@ def beats_luck(first, second, others=None):
     gap = sum(sign * _rate(group.values()) for group, sign in groups)
     shared = first.keys() & second.keys()
     freedom = min(len(first), len(second)) - 1 if shared else games - 2
-    return abs(gap) / error >= needed_t(freedom)
+    return abs(gap) / error >= needed_t(freedom, Z_FOR_CHANCE)
 
 
 def likely_range(first, second):
@@ -250,7 +260,7 @@ def _includes_zero(likely):
 
 def _is_solid(first, second, measure, luck=beats_luck):
     """Every test for a trend except the 90% range, which takes much longer to work out."""
-    if measure != "seconds":
+    if measure not in ("seconds", "metres"):
         groups = first.values(), second.values()
         events = sum(total for group in groups for total, _ in group)
         plays = [sum(n for _, n in group) for group in groups]
@@ -370,7 +380,7 @@ class Search:
         if filters.strip is not None:
             skip |= {"side", "area"}
         self.dimensions = [key for key in dimensions_for(filters.action) if key not in skip]
-        self._cache, self._rows, self._often = {}, {}, None
+        self._cache, self._rows, self._often, self._kicks = {}, {}, None, None
         self.chance = CHANCES.get(filters.type) if self.follows_whole_games else None
 
     def _tables(self, dimension, how_it_went):
@@ -421,13 +431,14 @@ class Search:
             return team != subject and subject in self.sides[match_id]
         return team == subject
 
-    def _add(self, found, kind, dimension, value, team, first, second, is_share, others=None, per=None):
+    def _add(self, found, kind, dimension, value, team, first, second, is_share, others=None, per=None,
+             metres=False):
         first = {k: v for k, v in first.items() if v[1]}
         second = {k: v for k, v in second.items() if v[1]}
         if not enough(first, second):
             return
         self.compared += 1
-        measure = self._measure(is_share, per)
+        measure = self._measure(is_share, per, metres)
         verdict = judge(first, second, measure, self.order, self.trends_only)
         if verdict:
             label, likely = verdict
@@ -440,20 +451,22 @@ class Search:
                 if enough(*others):
                     usual = _rate(others[0].values()), _rate(others[1].values())
             found.append(Finding(kind, dimension, value, team, self.against, _size(first), _size(second),
-                                 likely, label, is_share, usual, per=per))
+                                 likely, label, is_share, usual, per=per, metres=metres))
 
-    def _add_change(self, found, dimension, value, team, games, is_share, per=None):
+    def _add_change(self, found, dimension, value, team, games, is_share, per=None, metres=False):
         games = {match_id: games[match_id] for match_id in self.order if games.get(match_id, (0, 0))[1]}
         if len(games) < MIN_GAMES + min(SHORT_RUNS):
             return
         self.compared += 1
-        verdict = judge_change(games, self._measure(is_share, per))
+        verdict = judge_change(games, self._measure(is_share, per, metres))
         if verdict:
             label, likely, recent, earlier = verdict
             found.append(Finding("change", dimension, value, team, self.against, _size(recent), _size(earlier),
-                                 likely, label, is_share, since=next(iter(recent)), per=per))
+                                 likely, label, is_share, since=next(iter(recent)), per=per, metres=metres))
 
-    def _measure(self, is_share, per):
+    def _measure(self, is_share, per, metres=False):
+        if metres:
+            return "metres"
         if per or (self.touches and not is_share):
             return "often"
         return "seconds" if self.seconds and not is_share else "share"
@@ -502,8 +515,10 @@ class Search:
             self._add(found, "habit", value and "kind", value, team, *groups, False, per=self.chance.label)
         for dimension in self._tendencies():
             for value, groups in self._shares(self._tables(dimension, False), ours, theirs).items():
-                if not self._is_counted_per_chance(dimension, value):
+                if not self._is_told_elsewhere(dimension, value):
                     self._add(found, "habit", dimension, value, team, *groups, True)
+        for value, groups in self._distances(ours, theirs).items():
+            self._add(found, "habit", "kind", value, team, *groups, False, metres=True)
         self.trends_only = False
         return self._sorted(found)
 
@@ -519,18 +534,43 @@ class Search:
             self._add_change(found, value and "kind", value, team, games, False, per=self.chance.label)
         for dimension in self._tendencies():
             for value, (games, _) in self._shares(self._tables(dimension, False), ours, self._nobody).items():
-                if not self._is_counted_per_chance(dimension, value):
+                if not self._is_told_elsewhere(dimension, value):
                     self._add_change(found, dimension, value, team, games, True)
+        for value, (games, _) in self._distances(ours, self._nobody).items():
+            self._add_change(found, "kind", value, team, games, False, metres=True)
         return self._sorted(found)
 
     @property
     def _has_overall(self):
         # What is marked for a penalty is only a group of kinds, and each kind is compared.
-        return self.filters.marked is None and self.filters.type != "penalty"
+        return (self.filters.marked is None and self.filters.type != "penalty"
+                and not (self.filters.type == "pass" and self.follows_whole_games))
 
-    def _is_counted_per_chance(self, dimension, value):
+    def _is_told_elsewhere(self, dimension, value):
+        if self.follows_whole_games:
+            if dimension == "outcome" and value in IN_ERRORS.get(self.filters.type, ()):
+                return True
+            if (self.filters.type, dimension, value) == ("pass", "ended", "Error"):
+                return True
         kinds = self.chance.kinds if self.chance else ()
         return dimension == "kind" and (kinds is None or value in kinds)
+
+    def _distances(self, in_first, in_second):
+        """For each kind of kick, two groups of {match: (total metres, kicks)}."""
+        groups = {}
+        if self.filters.type not in HOW_FAR or "kind" not in self.dimensions:
+            return groups
+        if self._kicks is None:
+            where, values = self.wide.where()
+            self._kicks = self.db.execute(
+                f"SELECT a.team_id, p.match_id, a.kind, a.x, a.y, a.end_x, a.end_y {FROM} WHERE {where}"
+                " AND a.x IS NOT NULL AND a.y IS NOT NULL AND a.end_x IS NOT NULL AND a.end_y IS NOT NULL",
+                values).fetchall()
+        for team, match_id, kind, x, y, end_x, end_y in self._kicks:
+            place = 0 if in_first(team, match_id) else 1 if in_second(team, match_id) else None
+            if place is not None:
+                self._merge(groups.setdefault(kind, ({}, {}))[place], match_id, (hypot(end_x - x, end_y - y), 1))
+        return groups
 
     def _how_often(self, in_first, in_second):
         """(kind or None for all kinds, two groups of {match: (times, chances)})."""
@@ -597,6 +637,8 @@ class Search:
         if self.filters.marked is not None:
             return found
         skip = SKIP_SPLITS.get(self.filters.type, set()) | {"outcome", "ended"}
+        if self.follows_whole_games:
+            skip |= IN_ERRORS_SPLITS.get(self.filters.type, set())
         for dimension in self.dimensions:
             if dimension in skip:
                 continue
@@ -630,7 +672,7 @@ class Search:
         found.sort(key=lambda f: (LABELS.index(f.label), -weight(f)))
         seen, kept = defaultdict(list), []
         for finding in found:
-            told = seen[finding.dimension, finding.team]
+            told = seen[finding.dimension, finding.team] if not finding.metres else []
             if told and (len(told) > 1 or (told[0].gap > 0) != (finding.gap > 0)):
                 continue
             if self._already_told(finding, kept):
@@ -643,6 +685,9 @@ class Search:
 
     def _already_told(self, finding, kept):
         """Whether a finding above this one is about mostly the same plays, or all the others."""
+        if finding.metres:
+            return False  # how far one kind of kick goes says nothing else on the page
+        kept = [other for other in kept if not other.metres]
         if self._counts_how_often(finding):
             # All of something together, and one kind of it.
             return any(self._counts_how_often(other) and other.team == finding.team and (other.gap > 0) == (finding.gap > 0)
@@ -678,7 +723,7 @@ class Search:
         return False
 
     def _counts_how_often(self, finding):
-        return finding.kind != "split" and self._measure(finding.is_share, finding.per) == "often"
+        return finding.kind != "split" and self._measure(finding.is_share, finding.per, finding.metres) == "often"
 
     def _which_plays(self, finding, touches):
         """SQL and values that pick the plays a finding is about, or None if it is about all of them."""
@@ -741,6 +786,6 @@ class Search:
     def next_step(self, finding):
         if finding.label == "Early sign" or not finding.team or self.against or finding.gap <= 0:
             return None
-        dimension = "" if finding.kind == "split" else finding.dimension
+        dimension = "" if finding.kind == "split" else "metres" if finding.metres else finding.dimension
         return NEXT_STEPS.get((self.filters.type, finding.kind, dimension))
 

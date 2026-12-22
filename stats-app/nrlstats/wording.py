@@ -63,7 +63,10 @@ def finding_sentence(finding, kind, team_name, since=None):
     """One sentence that says what happened, with both numbers. It never says why.
     `since` is the round a change starts from."""
     here, rest = finding.rates
-    if finding.per:
+    if finding.metres:
+        first, second = f"{here:.0f} m", f"{rest:.0f} m"
+        words = f"a kick, for {situation('kind', finding.value)}"
+    elif finding.per:
         first, second = f"{100 * here:.1f}", f"{100 * rest:.1f}"
         name = ACTIONS[kind].label.lower()
         if finding.value:
@@ -98,12 +101,16 @@ def evidence(finding, kind):
             return f"{plays:,} play-the-balls in {games} games"
         if kind == "error" and not finding.is_share:
             return f"{total:,} errors from {plays:,} runs and passes in {games} games"
+        if finding.metres:
+            return f"{plays:,} kicks in {games} games"
         if finding.per:
             return f"{total:,} from {plays:,} {finding.per} in {games} games"
         return f"{total:,} of {plays:,} in {games} games"
     seconds = kind == "ruck" and not finding.is_share
     scale, unit = (1, "seconds") if seconds else (100, f"per 100 {finding.per}" if finding.per else "points")
-    places = 2 if seconds else 1 if max(finding.rates) < 0.1 else 0
+    if finding.metres:
+        scale, unit = 1, "metres"
+    places = 2 if seconds else 1 if finding.metres else 1 if max(finding.rates) < 0.1 else 0
     low, high = (f"{scale * end:+.{places}f}" for end in finding.likely)
     words = f"{group(*finding.first)}, against {group(*finding.second)}. Likely gap: {low} to {high} {unit}."
     if finding.others:
