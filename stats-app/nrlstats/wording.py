@@ -59,14 +59,17 @@ def _measure(kind, rate):
     return percent(rate), f"of {action.label.lower()} {action.marked_label}"
 
 
-def finding_sentence(finding, kind, team_name):
-    """One sentence that says what happened, with both numbers. It never says why."""
+def finding_sentence(finding, kind, team_name, since=None):
+    """One sentence that says what happened, with both numbers. It never says why.
+    `since` is the round a change starts from."""
     here, rest = finding.rates
     if finding.is_share:
         first, second = percent(here), percent(rest)
         joined = situation(finding.dimension, finding.value)
         linking = "" if finding.dimension in ("outcome", "reason") or joined.startswith("for ") else "were "
         words = f"of {ACTIONS[kind].label.lower()} {linking}{joined}"
+        if finding.of_sets:
+            words = f"of sets started from: {finding.value[0].lower()}{finding.value[1:]}"
     else:
         (first, words), (second, _) = _measure(kind, here), _measure(kind, rest)
         if finding.dimension:
@@ -76,7 +79,7 @@ def finding_sentence(finding, kind, team_name):
               "split": "the rest of the time",
               "change": "in the earlier games"}[finding.kind]
     if finding.kind == "change":
-        words += f" in the last {finding.first[2]} games"
+        words += f" in the last {finding.first[2]} games" + (f", since round {since}" if since else "")
     who = "All teams" if not team_name else f"Against {team_name}" if finding.against else team_name
     return f"{who}: {first} {words}, against {second} {versus}."
 
