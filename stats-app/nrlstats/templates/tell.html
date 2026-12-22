@@ -20,7 +20,9 @@
     <div class="card">{{ rates(tell, card.choice) }}
     {% if tell.others %}<p class="note">For the other teams the same cue takes it from {{ tell.others[1]|percent }} to {{ tell.others[0]|percent }}.</p>{% else %}<p class="note">Other teams show this cue too rarely to compare.</p>{% endif %}
     {% if card.likely %}<p><strong>Still most likely:</strong> {{ card.likely[0] }} ({{ card.likely[1]|percent }}).</p>{% endif %}
-    {% if card.response %}<p><strong>{{ 'What to change' if ours else 'What to try' }}:</strong> {{ card.response }}</p>{% endif %}</div>
+    {% if card.response %}<p><strong>{{ 'What to change' if ours else 'What to try' }}:</strong> {{ card.response }}</p>{% endif %}
+    {% if card.response and not ours %}<p><strong>Who calls it:</strong> {{ card.caller }}</p>{% endif %}
+    {% if card.often %}<p><strong>How often:</strong> {{ card.often }}.</p>{% endif %}</div>
     <h2 class="gap">What they did instead</h2>
     <div class="scroll"><table><thead><tr><th>Play</th><th class="n">Times</th><th class="n">Points to them, each</th></tr></thead><tbody>{% for choice, times, worth in instead %}<tr><td>{{ choice_words(choice)|capitalize }}</td><td class="n">{{ times }}</td><td class="n">{{ worth|points(2) }}</td></tr>{% endfor %}</tbody></table></div>
   </section>

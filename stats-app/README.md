@@ -84,7 +84,7 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/analysis_pages.py` | The Analysis pages, which show those five |
 | `nrlstats/looks.py` | Notes what could be seen just before each ball left dummy half, as part of an import |
 | `nrlstats/tells.py` | Finds the cues that give away what a team does next, with the rules at the top |
-| `nrlstats/antistrat_pages.py` | The Anti-strat pages and quiz, and what to try against each tell |
+| `nrlstats/antistrat_pages.py` | The Anti-strat pages, game sheet and quiz, with what to try against each tell and who calls it |
 | `nrlstats/web.py` | Filters and pages |
 | `nrlstats/preview.py` | Saves the site as files that run in a browser, with `preview.js` and `preview_worker.js` |
 | `nrlstats/packing.py` | Shrinks the database into text for the preview, and unpacks it in the browser |
@@ -160,11 +160,12 @@ The app shows "–" instead of zero.
   is forced if a defender was close or in contact, unless whoever tagged the play said otherwise.
 - The match flow line lets a play fade over about four minutes. That is a choice of look, not a finding.
 - A tell compares plays with and without a cue on the same tackle and in the same part of the field, and must shift this team
-  more than others. The search was tuned on one simulated season. With team names shuffled, 416 team seasons gave
-  1 false tell and 1 false stopped tell. It does not yet allow for the score or time left.
+  more than others. The search was tuned on one simulated season. With team names shuffled, 420 team seasons gave
+  6 false tells (3 of them marked as proven) and 4 false stopped tells. Tells for whole seasons are found at import, which
+  takes under a minute for a full season; other round ranges are searched when a page asks. It does not yet allow for the score or time left.
 - A shift is any play with a pass beyond the first receiver, or one pass of 12 m or more. The usual dummy half is whoever
   did it most in the ten plays either side. Both are first guesses for coaches to correct.
-- The response shown for each tell is a first version for coaches to correct. Nothing has tested whether it works.
+- The response shown for each tell, and who is said to call it, are a first version for coaches to correct. Nothing has tested whether it works.
 - A mismatch is a strong runner facing a poor tackler in the same position. The exact rule is at the
   top of `matchup.py` and is a guess until coaches have said what matters to them.
 - The ladder gives 2 points for a win or a bye and 1 for a draw, then uses points difference.

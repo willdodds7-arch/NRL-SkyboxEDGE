@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_parts.html" import chip, filter_bar with context %}
-{% from "_antistrat.html" import tabs, sides, tell_card with context %}
+{% from "_antistrat.html" import tabs, sides, tell_card, usual_table with context %}
 {% block title %}Anti-strat: {{ them.name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='antistrat.css') }}">{% endblock %}
 {% macro group(side, ours) %}
@@ -16,6 +16,7 @@
 {% call filter_bar(filters, season_options, round_options) %}{{ sides(filters, us, them) }}{% endcall %}
 <section>
   <h2>{{ chip(them) }} Their tells</h2>
+  {% if found.theirs.cards|length > 1 %}<p class="note">Proven tells come first, then those that change the most plays a game.</p>{% endif %}
   {{ group(found.theirs, false) }}
 </section>
 <section>
@@ -24,10 +25,7 @@
 </section>
 <section>
   <h2>What {{ them.name }} usually do</h2>
-  <div class="scroll"><table class="usual">
-    <thead><tr><th>Tackle</th>{% for zone in zones %}<th>{{ zone }} m</th>{% endfor %}</tr></thead>
-    <tbody>{% for tackle in range(1, 7) %}<tr><th scope="row">{{ tackle }}</th>{% for zone in range(4) %}{% set cell = usual.get((tackle, zone)) %}<td>{% if cell and cell[2] >= rules.MIN_PLAYS %}<strong>{{ calls[cell[0]]|capitalize }}</strong> {{ cell[1]|percent }}<small>{% if cell[3] is not none %}others {{ cell[3]|percent }}{% endif %}</small>{% else %}–{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
-  </table></div>
+  {{ usual_table(usual, zones, calls, rules) }}
   <p class="note">The most common play from dummy half in each place, for when there is no tell to go on. Zones run from their own line. A dash means fewer than {{ rules.MIN_PLAYS }} plays.</p>
 </section>
 <details class="rules note">

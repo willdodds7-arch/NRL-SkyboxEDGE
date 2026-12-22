@@ -6,7 +6,8 @@ play went, and where both teams stood MOMENT seconds earlier. Nothing later is u
 the app would be reading the answer.
 
 Cues about where someone stood compare them with where they usually stand for that team, with
-the ruck in that place. Every distance here is a first guess for coaches to correct.
+the ruck in that place. One cut-off can water down a cue,
+so distances and times are tried at several. Every distance here is a first guess for coaches to correct.
 """
 
 from collections import defaultdict
@@ -25,6 +26,13 @@ FAR_ACROSS, FAR_BACK = 8, 6  # how far from usual is out of place
 SPREAD, GAP, DROPPED = 5, 4, 4  # the same for the width of the line, the space in it, and a defender's depth
 UNIT_MOVED, UNIT_DEEPER, UNIT_WIDER = 2.5, 1.5, 5  # the same for a group of players, on average
 BESIDE = 4  # metres apart, for two players to stand together
+# Other cut-offs to try, besides the first ones above. Each makes a cue of its own.
+MORE_FAST, MORE_SLOW = (2.7, 3.3), (3.6, 5)  # seconds for the play-the-ball
+MORE_BIG, MORE_SMALL, MORE_WENT = (8, 20), (1, 3), (16,)
+MORE_MOVED, MORE_DEEPER = (2, 6), (1, 3.5)
+MORE_UNIT_MOVED, MORE_UNIT_DEEPER = (1.5, 5), (0.8, 3)
+SPACING, MORE_SPACING = 3, (1.5, 5)  # the gap between two neighbours in the line
+RECENT = (180, 360)  # seconds, for something to have just happened
 MARKER = 3  # metres from the ruck
 IN_LINE = 18  # metres in front of the ruck: a defender further back is not in the line
 CLOSING, LEAD = 600, 6  # seconds left in a half, and points ahead or behind
@@ -59,16 +67,37 @@ UNITS = {
     "right unit": ("right edge three", ("rrow", "rcentre", "rwing"), True),
     "forwards": ("forwards", ("prop8", "prop10", "lock", "lrow", "rrow"), False),
 }
+# Neighbours in the line, from left to right.
+NEIGHBOURS = [("lwing", "lcentre"), ("lcentre", "lrow"), ("lrow", "five"), ("half", "rrow"), ("rrow", "rcentre"), ("rcentre", "rwing")]
+RECENTLY = {
+    "scored": "they scored a try", "conceded": "they conceded a try", "won ball": "the other team made an error",
+    "lost ball": "they made an error", "won penalty": "they were given a penalty", "gave penalty": "they gave away a penalty",
+    "break": "they broke the line", "broken": "their line was broken",
+    "sub": "they brought a player on", "their sub": "the other team brought a player on",
+}
 SET_STARTS = {
     "Scrum": "a scrum", "Penalty": "a penalty", "Set restart": "a set restart", "Error": "an error by the other team",
     "Handover": "a handover", "Kick return": "a kick return", "Drop-out": "a drop-out", "20 m tap": "a 20 m tap",
     "Kick-off": "a kick-off", "40/20": "a 40/20",
 }
 
+DEPTHS = (("deep", "deeper"), ("flat", "flatter"))
+
+
+def _levels(first, more):
+    """[(what is added to the cue's key, the cut-off)]. The first cut-off adds nothing."""
+    return [("", first), *((f" {limit}", limit) for limit in more)]
+
+
 # Left and right are always from the view of the team with the ball.
 CUES = {
     # the last play
     "fast": "after a fast play-the-ball", "slow": "after a slow play-the-ball",
+    **{f"fast {limit}": f"after a play-the-ball under {limit} seconds" for limit in MORE_FAST},
+    **{f"slow {limit}": f"after a play-the-ball of {limit} seconds or more" for limit in MORE_SLOW},
+    **{f"big gain {limit}": f"after a gain of {limit} m or more" for limit in MORE_BIG},
+    **{f"small gain {limit}": f"after a gain under {limit} m" for limit in MORE_SMALL},
+    **{f"went {side} {limit}": f"when the last play went {limit} m or more to the {side}" for side in SIDES for limit in MORE_WENT},
     "was left": "after a shift left", "was right": "after a shift right", "was close": "after a run close to the ruck",
     **{f"twice {way}": f"after two {words} in a row"
        for way, words in (("left", "shifts left"), ("right", "shifts right"), ("close", "runs close to the ruck"))},
@@ -83,13 +112,17 @@ CUES = {
     **{f"from {start}": f"in a set from {words}" for start, words in SET_STARTS.items()},
     "ahead": f"when they lead by more than {LEAD}", "behind": f"when they trail by more than {LEAD}",
     "closing": f"in the last {CLOSING // 60} minutes of a half",
+    **{f"{event} {limit}": f"in the {limit // 60} minutes after {words}" for event, words in RECENTLY.items() for limit in RECENT},
+    "defended": "after defending two or more sets in a row", "again": "when they have had two or more sets in a row",
+    **{f"last set {way}": f"when they shifted {way} in their last set" for way in SIDES},
+    **{f"sub {key}": f"when a replacement is playing {name}" for key, (_, name) in MEN.items()},
     # who is where in the attack
     "other dummy": "when someone other than the usual dummy half is there",
     **{f"{key} {side}": f"when the {MEN[key][1]} stands to the {side} of the ruck" for key in FLOATERS for side in SIDES},
-    **{f"{key} more {side}": f"when the {name} stands further {side} than usual"
-       for key, (_, name) in MEN.items() for side in SIDES},
-    **{f"{key} {how}": f"when the {name} stands {'deeper' if how == 'deep' else 'flatter'} than usual"
-       for key, (_, name) in MEN.items() for how in ("deep", "flat")},
+    **{f"{key} more {side}{level}": f"when the {name} stands {limit} m or more further {side} than usual"
+       for key, (_, name) in MEN.items() for side in SIDES for level, limit in _levels(MOVED, MORE_MOVED)},
+    **{f"{key} {how}{level}": f"when the {name} stands {limit} m or more {words} than usual"
+       for key, (_, name) in MEN.items() for how, words in DEPTHS for level, limit in _levels(DEEPER, MORE_DEEPER)},
     **{f"{key} away": f"when the {name} is well out of place" for key, (_, name) in MEN.items()},
     **{f"{key} moved": f"when the {name} stands further to one side than usual, either way" for key, (_, name) in MEN.items()},
     # how the attackers stand together
@@ -98,10 +131,17 @@ CUES = {
     **{f"{one} {two} together": f"when the {MEN[one][1]} and {MEN[two][1]} stand on the same side of the ruck" for one, two in PAIRS},
     **{f"{one} {two} split": f"when the {MEN[one][1]} and {MEN[two][1]} stand on opposite sides of the ruck" for one, two in PAIRS},
     **{f"{one} {two} beside": f"when the {MEN[one][1]} and {MEN[two][1]} stand within {BESIDE} m of each other" for one, two in PAIRS},
-    **{f"{unit} {how}": f"when the {words} stand {'deeper' if how == 'deep' else 'flatter'} than usual"
-       for unit, (words, _, _) in UNITS.items() for how in ("deep", "flat")},
-    **{f"{unit} {side}": f"when the {words} stand further {side} than usual"
-       for unit, (words, _, _) in UNITS.items() for side in SIDES},
+    **{f"{unit} {how}{level}": f"when the {name} stand {limit} m or more {words} than usual"
+       for unit, (name, _, _) in UNITS.items() for how, words in DEPTHS
+       for level, limit in _levels(UNIT_DEEPER, MORE_UNIT_DEEPER)},
+    **{f"{unit} {side}{level}": f"when the {words} stand {limit} m or more further {side} than usual"
+       for unit, (words, _, _) in UNITS.items() for side in SIDES for level, limit in _levels(UNIT_MOVED, MORE_UNIT_MOVED)},
+    **{f"{one} {two} {how}{level}": f"when the {MEN[one][1]} and {MEN[two][1]} stand {limit} m or more {words} than usual"
+       for one, two in NEIGHBOURS for how, words in (("gap", "further apart"), ("close", "closer together"))
+       for level, limit in _levels(SPACING, MORE_SPACING)},
+    **{f"their {one} {two} {how}{level}": f"when the defence's own {MEN[one][1]} and {MEN[two][1]} stand {limit} m or more {words} than usual"
+       for one, two in NEIGHBOURS for how, words in (("gap", "further apart"), ("close", "closer together"))
+       for level, limit in _levels(SPACING, MORE_SPACING)},
     **{f"{unit} moved": f"when the {words} stand further to one side than usual, either way"
        for unit, (words, _, _) in UNITS.items()},
     **{f"{unit} {how}": f"when the {words} stand {'further apart' if how == 'apart' else 'closer together'} than usual"
@@ -138,8 +178,30 @@ EITHER = {
 }
 # Cues about how players stand together. One about a single player is easier to watch for.
 TOGETHER = ({f"{one} {two} {how}" for one, two in PAIRS for how in ("left", "right", "together", "split", "beside")}
+            | {f"{one} {two} {how}{level}" for one, two in NEIGHBOURS for how in ("gap", "close")
+               for level, _ in _levels(SPACING, MORE_SPACING)}
             | {cue for cue in CUES for unit in UNITS if cue.startswith(f"{unit} ")})
+# Those about the whole line or a unit in it, which stand out when many players move.
+WHOLE = ({cue for cue in CUES for unit in UNITS if cue.startswith(f"{unit} ")}
+         | {"spread", "tight", "crowd", "no crowd", "extra", "extra left", "extra right"}
+         | {f"{side} edge {how}" for side in SIDES for how in ("deep", "flat")})
+TOGETHER |= WHOLE
 BACKS = {1, 2, 3, 4, 5, 6, 7}
+
+
+def plain(cue):
+    """A cue without its cut-off, so that cues which differ only in their cut-off read the same."""
+    return cue.rstrip("0123456789.").rstrip() if cue.rpartition(" ")[2].replace(".", "").isdigit() else cue
+
+
+def who_moves(cue):
+    """The places in the attack that a cue is about."""
+    unit = next((unit for unit in UNITS if cue.startswith(unit)), None)
+    if unit:
+        return UNITS[unit][1]
+    if cue.startswith(("their", "carried", "sub")):
+        return ()
+    return tuple(word for word in cue.split() if word in MEN)
 
 
 def pack(men):
@@ -215,6 +277,11 @@ def _measures(x, y, men, facing):
             found[unit, "across"] = sum(spot[1] for spot in there) / len(there) - y
             found[unit, "back"] = x - sum(spot[0] for spot in there) / len(there)
             found[unit, "width"] = max(spot[1] for spot in there) - min(spot[1] for spot in there)
+    for one, two in NEIGHBOURS:
+        for who, there in (("", men), ("their ", facing)):
+            first, second = MEN[one][0], MEN[two][0]
+            if first in there and second in there:
+                found[f"{who}{one} {two}", "space"] = abs(there[first][1] - there[second][1])
     spots = list(men.values())
     for side, sign in (("left", -1), ("right", 1)):
         edge = [x - spot[0] for spot in spots if sign * (spot[1] - y) > 10]
@@ -269,16 +336,17 @@ def _position_cues(now, y, usual):
 
     cues = set()
 
-    def compare(amount, limit, more, less):
-        if abs(amount) >= limit:
-            cues.add(more if amount > 0 else less)
+    def compare(amount, limit, more, less, *others):
+        for level, cut in _levels(limit, others):
+            if abs(amount) >= cut:
+                cues.add((more if amount > 0 else less) + level)
 
     for key in MEN:
         if key in FLOATERS and abs(now.get((key, "across"), 0)) > ASIDE:
             cues.add(f"{key} {'left' if now[key, 'across'] < 0 else 'right'}")
         across, back = off(key, "across"), off(key, "back")
-        compare(across, MOVED, f"{key} more right", f"{key} more left")
-        compare(back, DEEPER, f"{key} deep", f"{key} flat")
+        compare(across, MOVED, f"{key} more right", f"{key} more left", *MORE_MOVED)
+        compare(back, DEEPER, f"{key} deep", f"{key} flat", *MORE_DEEPER)
         if abs(across) >= FAR_ACROSS or abs(back) >= FAR_BACK:
             cues.add(f"{key} away")
     for one, two in PAIRS:
@@ -288,10 +356,13 @@ def _position_cues(now, y, usual):
             if abs(first - second) <= BESIDE and abs(now[one, "back"] - now[two, "back"]) <= BESIDE:
                 cues.add(f"{one} {two} beside")
     for unit, (_, _, close) in UNITS.items():
-        compare(off(unit, "across"), UNIT_MOVED, f"{unit} right", f"{unit} left")
-        compare(off(unit, "back"), UNIT_DEEPER, f"{unit} deep", f"{unit} flat")
+        compare(off(unit, "across"), UNIT_MOVED, f"{unit} right", f"{unit} left", *MORE_UNIT_MOVED)
+        compare(off(unit, "back"), UNIT_DEEPER, f"{unit} deep", f"{unit} flat", *MORE_UNIT_DEEPER)
         if close:
             compare(off(unit, "width"), UNIT_WIDER, f"{unit} apart", f"{unit} bunched")
+    for one, two in NEIGHBOURS:
+        for pair in (f"{one} {two}", f"their {one} {two}"):
+            compare(off(pair, "space"), SPACING, f"{pair} gap", f"{pair} close", *MORE_SPACING)
     if ("nearest", "side") in now:
         cues.add("near left" if now["nearest", "side"] < 0 else "near right")
     for side in SIDES:
@@ -347,6 +418,7 @@ def add_looks(db):
         regulars = usual_dummy_half([player for _, player in listed])
         stand_ins |= {play_id for (play_id, player), regular in zip(listed, regulars) if player != regular}
 
+    events, sets = _events(db), _sets(db, moves)
     looks, measured, before, last_call = [], {}, None, None
     for play in db.execute(
             "SELECT play_id, match_id, team_id, set_number, set_start, tackle, clock, score_for, score_against, x, y,"
@@ -362,10 +434,16 @@ def add_looks(db):
             cues = {"other dummy"} if play_id in stand_ins else set()
             if ruck is not None:
                 cues |= {"fast"} if ruck < FAST_RUCK else {"slow"} if ruck >= SLOW_RUCK else set()
+                cues |= {f"fast {limit}" for limit in MORE_FAST if ruck < limit} | {f"slow {limit}" for limit in MORE_SLOW if ruck >= limit}
             if set_start in SET_STARTS:
                 cues.add(f"from {set_start}")
             if ahead is not None and behind is not None and abs(ahead - behind) > LEAD:
                 cues.add("ahead" if ahead > behind else "behind")
+            for event, at in events[match_id]:
+                if at > clock or event[1] != team_id:
+                    continue
+                cues |= {f"{event[0]} {limit}" for limit in RECENT if clock - at <= limit}
+            cues |= sets[match_id, set_number, team_id]
             if clock % 2400 >= 2400 - CLOSING:
                 cues.add("closing")
             if before:
@@ -377,6 +455,8 @@ def add_looks(db):
                 by_place = {}
                 for jersey in sorted(men, reverse=True):  # a starter keeps his own place
                     by_place[place.get(jersey, jersey)] = men[jersey]
+                filled = {place.get(jersey, jersey): jersey for jersey in sorted(men, reverse=True)}
+                cues |= {f"sub {key}" for key, (jersey, _) in MEN.items() if filled.get(jersey, jersey) != jersey}
                 measured[play_id] = (team_id, third(y)), y, _measures(x, y, by_place, facing)
             kick = next((a for a in actions if a["type"] == "kick"), None)
             side = None
@@ -402,6 +482,49 @@ def add_looks(db):
         for play_id, call, kind, side, cues in looks])
 
 
+def _events(db):
+    """{match: [((what happened, which team it is a cue for), second)]}."""
+    sides = {match_id: (home, away) for match_id, home, away in db.execute("SELECT match_id, home_team_id, away_team_id FROM matches")}
+    events = defaultdict(list)
+
+    def add(match_id, clock, team_id, ours, theirs):
+        home, away = sides[match_id]
+        events[match_id] += [((ours, team_id), clock), ((theirs, away if team_id == home else home), clock)]
+    for match_id, team_id, clock, result, line_break in db.execute(
+            "SELECT match_id, team_id, clock, result, line_break FROM plays WHERE result = 'Try' OR line_break"):
+        if result == "Try":
+            add(match_id, clock + 1, team_id, "scored", "conceded")
+        if line_break:
+            add(match_id, clock + 1, team_id, "break", "broken")
+    for match_id, team_id, clock, kind in db.execute(
+            "SELECT p.match_id, a.team_id, p.clock, a.type FROM play_actions a JOIN plays p USING (play_id)"
+            " WHERE a.type IN ('error', 'penalty')"):
+        add(match_id, clock + 1, team_id, *(("lost ball", "won ball") if kind == "error" else ("gave penalty", "won penalty")))
+    for match_id, team_id, clock in db.execute(
+            "SELECT s.match_id, t.team_id, s.seconds_on FROM spells s JOIN player_match_stats t USING (match_id, player_id)"
+            " WHERE s.seconds_on > 0"):
+        add(match_id, clock, team_id, "sub", "their sub")
+    return events
+
+
+def _sets(db, moves):
+    """{(match, set, team): cues that hold for the whole set}, from the sets before it."""
+    found, last, calls = defaultdict(set), {}, defaultdict(set)
+    order = db.execute("SELECT match_id, set_number, team_id, y, play_id FROM plays ORDER BY match_id, number").fetchall()
+    for match_id, number, team_id, y, play_id in order:
+        this = match_id, number, team_id
+        if this not in found:
+            previous, runs = last.get(match_id, (None, 0))
+            row = runs + 1 if previous == team_id else 1
+            found[this] = {"again"} if row >= 2 else {"defended"} if previous != team_id and runs >= 2 else set()
+            found[this] |= {f"last set {way}" for way in calls.pop((match_id, team_id), ())}
+            last[match_id] = team_id, row
+        call = call_of(y, moves[play_id]) if y is not None else None
+        if call in SIDES:
+            calls[match_id, team_id].add(call)
+    return found
+
+
 def _either(cues):
     """The cues, with those that ignore the side added."""
     return cues | {cue for cue, sided in EITHER.items() if not cues.isdisjoint(sided)}
@@ -412,8 +535,10 @@ def _after(call, gain, across, line_break, offload, tacklers, carrier):
     cues = {f"was {call}"} if call in ("left", "right", "close") else set()
     if gain is not None:
         cues |= {"big gain"} if gain >= BIG_GAIN else {"small gain"} if gain < SMALL_GAIN else set()
-    if across is not None and abs(across) >= WENT:
-        cues.add("went left" if across < 0 else "went right")
+        cues |= {f"big gain {limit}" for limit in MORE_BIG if gain >= limit}
+        cues |= {f"small gain {limit}" for limit in MORE_SMALL if gain < limit}
+    if across is not None:
+        cues |= {f"went {'left' if across < 0 else 'right'}{level}" for level, limit in _levels(WENT, MORE_WENT) if abs(across) >= limit}
     if line_break:
         cues.add("broke")
     if offload:

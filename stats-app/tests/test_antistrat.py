@@ -7,7 +7,7 @@ from dataclasses import replace
 
 import pytest
 
-from nrlstats import antistrat_pages, create_app, tells
+from nrlstats import antistrat_pages, create_app, looks, tells
 from nrlstats.importer import ImportFailed, import_folder
 from nrlstats.looks import (CUES, _after, _either, _measures, _places, _position_cues, _usual, call_of, pack, unpack,
                             usual_dummy_half)
@@ -150,7 +150,7 @@ def test_a_replacement_fills_the_place_he_stands_in():
 
 def test_cues_from_the_last_play():
     assert _after("left", 14, -9, 1, True, 3, 7) == {
-        "was left", "big gain", "went left", "broke", "offload", "many tacklers", "back tackled", "carried half"}
+        "was left", "big gain", "went left", "broke", "offload", "many tacklers", "back tackled", "carried half", "big gain 8"}
     assert _after(None, None, None, None, False, None, None) == set()
 
 
@@ -303,3 +303,28 @@ def test_bad_formations_are_refused(data, tmp_path, column, value):
         writer.writerows(lines)
     with pytest.raises(ImportFailed, match="formations.csv"):
         import_folder(folder, tmp_path / "nrl.db")
+
+
+def test_the_game_sheet_holds_only_tells_to_act_on(site):
+    page = site.get("/antistrat/sheet?us=dragons&them=raiders").text
+    assert "When the halfback stands" in page and "Who calls it" in page and "times a game" in page
+    assert "Possible tell" not in page and "Vary them, or use them as decoys" in page
+    assert "No clear tells in these rounds" in site.get("/antistrat/sheet?us=dragons&them=tigers").text
+
+
+@pytest.mark.parametrize("cue, who", [
+    ("half more right 2", "Your halves"), ("lcentre deep", "Your edge defenders"), ("other dummy", "Your markers"),
+    ("right edge deep", "Your fullback"), ("full half left", "Your fullback"), ("their lrow five gap", "Your captain"),
+    ("gap left", "Your captain"), ("slow 3.6", "Everyone"), ("sub 180", "Everyone"), ("carried hooker", "Everyone")])
+def test_who_calls_a_cue(cue, who):
+    assert antistrat_pages.caller(cue).startswith(who)
+
+
+def test_how_often_in_words():
+    assert [antistrat_pages.how_often(times) for times in (8.2, 1, 0.3)] == [
+        "about 8 times a game", "about once a game", "about once every 3 games"]
+
+
+def test_every_cue_has_someone_to_call_it():
+    assert all(antistrat_pages.caller(cue) for cue in looks.CUES)
+    assert looks.plain("half more right 2") == "half more right" and looks.plain("carried prop8") == "carried prop8"

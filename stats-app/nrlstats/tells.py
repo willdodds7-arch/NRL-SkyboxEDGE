@@ -25,7 +25,8 @@ tackles 3 to 5, the page says tackles 3 to 5. When a cue points to both kinds of
 
 When a cue points the same way on either side of the ruck, it is one tell for both sides.
 
-A cue about one player is named ahead of one about several that says about as much. A cue that
+When several cues say about as much, the card leads with the easiest to spot: a group of players when
+three or more of them move, and one player when it is only one or two. A cue that
 says little once the plays with a surer cue are set aside is only an echo of it, and is left out.
 
 Whole games are the unit for judging luck, because plays in one game are alike.
@@ -39,10 +40,10 @@ from math import sqrt
 
 from .findings import MIN_PLAYS, TREND_PLAYS, smallest_gap
 from .insights import MIN_GAMES
-from .looks import CALLS, CUES, EITHER, KICK_SIDES, TOGETHER, third
+from .looks import CALLS, CUES, EITHER, KICK_SIDES, TOGETHER, WHOLE, plain, third, who_moves
 
 LUCK_POSSIBLE = 3.0902  # normal quantile for 1 in 500, both ways
-LUCK_TELL = 4.4172  # for 1 in 100,000, because the search makes about 15,000 comparisons for each team
+LUCK_TELL = 4.4172  # for 1 in 100,000, because the search makes about 27,000 comparisons for each team
 LUCK_EARLY = 3.4808  # for 1 in 2,000, on part of a season, once the whole of it has shown the tell
 LUCK_LATER = 1.6449  # for 1 in 20, one way, on the single tell being checked
 MIN_RATE = 0.10  # a choice rarer than this after the cue is not worth a defender's bet
@@ -56,8 +57,9 @@ FADED = 0.25  # of its old strength or old frequency: the most a stopped tell, o
 LUCK_NARROW = 2.5758  # for 1 in 100, that a cue says more inside a situation than outside
 # With team names shuffled between games, so that nothing found is real.
 SIMPLER = 0.75  # of the strength of the surest cue, for a simpler one to be named instead
+MANY = 3  # players moving together, for a cue about the group to be easier to spot
 ECHO = 0.5  # of its shift: what a cue must keep without the plays that show a surer one
-FALSE_TELLS = "416 team seasons gave 1 false tell and 1 false stopped tell"
+FALSE_TELLS = "420 team seasons gave 6 false tells and 4 false stopped tells"
 LABELS = ["Proven tell", "Tell", "Stopped tell", "Possible tell"]
 LIVE = LABELS[:2]
 
@@ -503,15 +505,26 @@ class Search:
         cards = []
         for leaders in groups:
             first = leaders[0]
-            simple = next((tell for tell in leaders if tell.cue not in TOGETHER and tell.label == first.label
-                           and tell.strength >= SIMPLER * first.strength), None)
-            if first.cue in TOGETHER and simple:
-                leaders.remove(simple)
-                leaders.insert(0, simple)
+            alike = [tell for tell in leaders if tell.label == first.label and tell.strength >= SIMPLER * first.strength]
+            movers = {who_moves(tell.cue) for tell in alike if len(who_moves(tell.cue)) == 1}
+            as_group = len(movers) >= MANY
+            if as_group != (first.cue in TOGETHER) or as_group:
+                easy = [tell for tell in alike if (tell.cue in WHOLE if as_group else tell.cue not in TOGETHER)]
+                if easy:
+                    leaders.remove(easy[0])
+                    leaders.insert(0, easy[0])
+            for tell in alike:  # the usual cut-off, unless another is clearly better
+                if tell.cue == plain(leaders[0].cue) != leaders[0].cue:
+                    leaders.remove(tell)
+                    leaders.insert(0, tell)
+                    break
             same = [tell for tell in leaders if tell.cue == leaders[0].cue]
             tell = self._tackles(ours, self._narrowest(ours, self._kick(same), same))
-            cards.append(replace(tell, also=tuple(dict.fromkeys(
-                other.cue for other in leaders if other.cue != tell.cue))))
+            also = {}  # each cue once, at its surest cut-off
+            for other in leaders:
+                if plain(other.cue) != plain(tell.cue):
+                    also.setdefault(plain(other.cue), other.cue)
+            cards.append(replace(tell, also=tuple(also.values())))
         return sorted(cards, key=lambda tell: (LABELS.index(tell.label), -tell.strength))
 
     @staticmethod
