@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip, team_link, filter_bar with context %}
+{% block title %}Insights{% endblock %}
+{% macro columns(change) %}
+{% set top = change['values']|map(attribute=2)|max %}
+<div class="mini" style="--columns:{{ change['values']|length }}">
+  {% for round, match_id, value, second in change['values'] %}
+  <a class="column{% if not second %} past{% endif %}" href="{{ url_for('match', match_id=match_id) }}" data-value="{{ show(change.topic.key, value, 'game' if change.topic.stat.is_rate else 'total') }}" data-label="Round {{ round }}" aria-label="Round {{ round }}: {{ show(change.topic.key, value) }}"><span class="bar" style="height:{{ '%.2f'|format(100 * value / top if top else 0) }}%"></span></a>
+  {% endfor %}
+</div>
+{% endmacro %}
+{% macro insight(change, first_group, second_group) %}
+{% set club = g.teams[change.team_id] %}
+<li class="card insight">
+  <div>
+    <h3><span class="place {{ 'good' if change.good else 'poor' }}">{{ 'Stronger' if change.good else 'Weaker' }}</span>{% if not change.is_trend %} Early sign.{% endif %} {% if change.topic.against %}{{ club.name }}' opponents: {% else %}{{ club.name }}: {% endif %}{{ change.topic.words }} {{ 'up' if change.after > change.before else 'down' }}</h3>
+    <p>{{ show(change.topic.key, change.after, 'game') }} a game in {{ change.after_games }} {{ second_group }}, against {{ show(change.topic.key, change.before, 'game') }} in {{ change.before_games }} {{ first_group }}{% if change.topic.stat.scale != 100 %} ({{ '%+d'|format(change.percent) }}%){% endif %}.</p>
+    <p class="note">Likely size of the change, allowing for opponents: {{ '%+.1f'|format(change.likely[0]) }} to {{ '%+.1f'|format(change.likely[1]) }}{% if change.topic.stat.scale == 100 %} percentage points{% endif %} a game.</p>
+    {% if change.is_trend %}<p><strong>To play them:</strong> {{ change.advice }}</p>
+    {% else %}<p>Not yet sure enough to act on. Watch the next few games.</p>{% endif %}
+  </div>
+  {{ columns(change) }}
+</li>
+{% endmacro %}
+{% block content %}
+<h1>{% if filters.team %}{{ g.teams[filters.team].name }} insights{% else %}Insights{% endif %}</h1>
+{{ filter_bar(filters, season_options, round_options, g.teams.values()) }}
+<section>
+  <h2>What has changed in the last {{ recent }} games</h2>
+  {% if trends %}
+  <ul class="insights">{% for change in trends %}{{ insight(change, 'earlier games', 'recent games') }}{% endfor %}</ul>
+  {% else %}
+  <p class="empty">Nothing has changed by more than normal game-to-game variation. A trend needs at least {{ recent + min_games }} games in the chosen rounds.</p>
+  {% endif %}
+  <p class="note">{{ compared }} comparisons were made, so expect about {{ '%.1f'|format(by_chance) }} to pass as trends by luck alone.{% if filters.team %} Early signs are much weaker: one or two per team are normal even when nothing has changed.{% endif %}{% if not filters.team %} Choose a team to see its early signs and what goes with its wins.{% endif %} Dark columns are the recent games and pale ones the earlier games. Opponents' strength is allowed for.</p>
+</section>
+{% if filters.team %}
+<section>
+  <h2>What happened more often when they won</h2>
+  {% if winning %}
+  <ul class="insights">{% for change in winning %}{{ insight(change, 'losses', 'wins') }}{% endfor %}</ul>
+  <p class="note">Dark columns are wins and pale ones losses. This shows what goes with winning, which does not prove what causes it: a team that is ahead also plays differently.</p>
+  {% else %}
+  <p class="empty">Nothing clearly separates their wins from their losses in these rounds.</p>
+  {% endif %}
+</section>
+{% endif %}
+<section>
+  <h2>How an insight gets on this page</h2>
+  <p class="note">A change must be at least 10% (2% for tackle efficiency), with at least {{ min_games }} games on each side. It is an early sign when its likely range, which covers 90% of resampled games, leaves out zero. It is a trend when it also holds with any one game removed, and luck would produce it in fewer than 1 in 100 comparisons. The numbers show what changed but not why, so check the video before acting on the advice. These rules and the advice are a first version for coaches to correct.</p>
+</section>
+{% endblock %}

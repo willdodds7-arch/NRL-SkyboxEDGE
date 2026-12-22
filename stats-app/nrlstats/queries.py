@@ -235,7 +235,7 @@ def by_position(db, filters, team_id, keys, conceded=False):
     Both wingers count together, as do centres, props and so on. Returns
     {position: {key: (per game, percent above or below the league average, stands_out)}}.
     `stands_out` needs 15% more than average, and an average of at least 10 over the
-    games played, so that one or two rare events are not called a pattern.
+    games played, and at least 4 games, so that one or two rare events are not called a pattern.
     """
     where, values = _where(filters.only_rounds())
     columns = ", ".join(f"{aggregate_sql(STATS[key], 'game')} AS {key}" for key in keys)
@@ -263,10 +263,26 @@ def by_position(db, filters, team_id, keys, conceded=False):
                 change = None
                 if own[key] is not None and row[key]:
                     change = round(100 * (own[key] / row[key] - 1))
-                stands_out = change is not None and change >= 15 and row[key] * own["games"] >= 10
+                stands_out = change is not None and change >= 15 and row[key] * own["games"] >= 10 and own["games"] >= 4
                 compared[key] = own[key], change, stands_out
             results[row["position"]] = compared
     return results
+
+
+def team_games(db, filters, keys):
+    """One row per team per match, oldest first, with that team's totals."""
+    where, values = _where(filters.only_rounds())
+    columns = ", ".join(f"{aggregate_sql(STATS[key], 'total')} AS {key}" for key in keys)
+    return db.execute(
+        f"""
+        SELECT s.team_id, s.match_id, m.round, {OPPONENT} AS opponent_id,
+               CASE WHEN m.home_team_id = s.team_id THEN m.home_score ELSE m.away_score END AS scored,
+               CASE WHEN m.home_team_id = s.team_id THEN m.away_score ELSE m.home_score END AS conceded,
+               {columns}
+        {FROM} WHERE {where} GROUP BY s.match_id, s.team_id ORDER BY m.round, m.date, s.match_id
+        """,
+        values,
+    ).fetchall()
 
 
 def ladder(db, filters):

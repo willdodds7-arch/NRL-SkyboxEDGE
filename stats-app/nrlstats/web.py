@@ -6,7 +6,7 @@ from pathlib import Path
 
 from flask import Flask, abort, g, render_template, request, url_for
 
-from . import matchup, queries
+from . import insights, matchup, queries
 from .queries import Filters
 from .stats import MODES, POSITIONS, STATS, format_value
 
@@ -63,6 +63,7 @@ def create_app(db_path):
     app.add_url_rule("/players/<player_id>", "player", player)
     app.add_url_rule("/teams", "teams", teams)
     app.add_url_rule("/teams/<team_id>", "team", team)
+    app.add_url_rule("/insights", "insights", insights_page)
     app.add_url_rule("/matchup", "matchup", matchup_page)
     app.add_url_rule("/matches/<match_id>", "match", match)
     app.register_error_handler(404, lambda _error: (render_template("not_found.html"), 404))
@@ -190,7 +191,7 @@ def player(player_id):
     chart_stat = STATS[read_choice("stat", CHARTABLE, "run_metres")]
     log = queries.player_log(g.db, filters, player_id)
     position = filters.position or queries.main_position(g.db, filters, player_id)
-    needed = min(3, filters.last_round - filters.first_round + 1)
+    needed = insights.MIN_GAMES
     profile, group_size = {}, 0
     if position:
         ratings = queries.position_ratings(g.db, filters, position, PROFILE, needed)
@@ -259,12 +260,29 @@ def team_result(row, team_id):
     }
 
 
+def insights_page():
+    filters = read_filters(position=False)
+    season = insights.Season(g.db, filters)
+    chosen = [filters.team] if filters.team else list(season.games)
+    # Early signs would swamp the page for the whole league, so they need a team.
+    trends = [change for team_id in chosen
+              for change in season.recent_changes(team_id, trends_only=not filters.team)]
+    trends.sort(key=lambda change: (not change.is_trend, -change.strength))
+    compared = sum(
+        len(insights.TOPICS) for team_id in chosen
+        if len(season.games.get(team_id, [])) >= insights.RECENT + insights.MIN_GAMES)
+    return render_template(
+        "insights.html", trends=trends, compared=compared, by_chance=compared * insights.CHANCE,
+        winning=season.winning_pattern(filters.team) if filters.team else [],
+        recent=insights.RECENT, min_games=insights.MIN_GAMES, **filter_context(filters))
+
+
 def matchup_page():
     filters = read_filters(team=False, position=False)
     us = read_choice("us", g.teams, next(iter(g.teams)))
     others = [team_id for team_id in g.teams if team_id != us]
     them = read_choice("them", others, others[0])
-    needed = min(3, filters.last_round - filters.first_round + 1)
+    needed = insights.MIN_GAMES
     ours, theirs, attack, threats = matchup.compare(g.db, filters, us, them, needed)
 
     def line_breaks(team_id, conceded):
@@ -293,5 +311,8 @@ def match(match_id):
         queries.summary(g.db, this_round, keys, match_id=match_id, team_id=club["team_id"])
         for club, _, _ in sides
     ]
-    return render_template("match.html", game=game, sides=sides, comparison=comparison,
+    whole = next(row for row in g.seasons if row["season"] == game["season"])
+    season = insights.Season(g.db, Filters(whole["season"], whole["first_round"], whole["last_round"]))
+    unusual = [(club, season.breakdown(match_id, club["team_id"])) for club, _, _ in sides]
+    return render_template("match.html", game=game, unusual=unusual, sides=sides, comparison=comparison,
                            comparison_keys=[key for key, _ in keys])

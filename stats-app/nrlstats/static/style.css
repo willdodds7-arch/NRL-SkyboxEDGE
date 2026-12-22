@@ -44,7 +44,7 @@ a { color: var(--link); text-underline-offset: .15em; }
 .top .wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2rem; }
 .top a { color: #fff; text-decoration: none; padding-block: .85rem; }
 .brand { font-weight: 800; font-size: 1.15rem; }
-.top nav { display: flex; gap: 1.25rem; }
+.top nav { display: flex; flex-wrap: wrap; gap: 0 1.25rem; }
 .top nav a { border-bottom: 3px solid transparent; }
 .top nav a:hover, .top nav a[aria-current] { border-color: #8fe3b8; }
 .sample { margin: 0; padding-block: .4rem; background: var(--sample); color: var(--sample-ink); font-size: .9rem; }
@@ -148,3 +148,12 @@ a.column:hover .bar, a.column:focus-visible .bar { filter: brightness(1.18); }
 .mismatches .why { color: var(--soft); font-size: .875rem; }
 .score-mark { font-size: 1.5rem; line-height: 1.2; }
 tbody th { color: inherit; font-size: inherit; vertical-align: top; }
+
+h3 { margin: 0 0 .4rem; font-size: 1rem; line-height: 1.4; }
+.insights { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
+.insight { display: grid; gap: 1rem 1.5rem; align-items: end; }
+.insight p { margin: .3rem 0 0; max-width: 42rem; }
+@media (min-width: 48rem) { .insight { grid-template-columns: 1fr 20rem; } }
+.mini { display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); height: 5rem; border-bottom: 1px solid var(--axis); }
+.past .bar { opacity: .4; }
+.different { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; }

@@ -45,6 +45,7 @@ separate private data, move to PostgreSQL. The SQL is mostly standard and sits i
 | `nrlstats/schema.sql` | Tables. Statistics are stored per player per match |
 | `nrlstats/stats.py` | The list of positions and statistics, and how each is worked out |
 | `nrlstats/queries.py` | Every database query |
+| `nrlstats/insights.py` | Finds trends, winning patterns and unusual games, with the rules at the top |
 | `nrlstats/matchup.py` | Finds player mismatches between two teams |
 | `nrlstats/web.py` | Filters and pages |
 
@@ -84,6 +85,8 @@ The app shows "–" instead of zero.
 - Position means the position played in that match, so a bench player counts as Interchange.
 - Averages leave out players with few games, and rates such as tackle efficiency
   need a minimum number of attempts. The leaderboard page states the minimum used.
+- A trend compares the last five games with the earlier ones, and must be too big to be luck. Weaker changes are called early signs. The
+  rules and the advice shown with each insight are a first version for coaches to correct.
 - A mismatch is a strong runner facing a poor tackler in the same position. The exact rule is at the
   top of `matchup.py` and is a guess until coaches have said what matters to them.
 - The ladder gives 2 points for a win or a bye and 1 for a draw, then uses points difference.

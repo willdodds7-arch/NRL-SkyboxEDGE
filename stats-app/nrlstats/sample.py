@@ -29,6 +29,16 @@ TEAMS = [
     ("Quarrytown Quolls", "QUA", "#3a5a40"),
 ]
 
+# Changes planted in the last five rounds of the newest season, so that there is
+# something for the insights page to find. Everyone else only varies by chance.
+LATE_FORM = {
+    "cbc": {"missed_tackles": 1.7},
+    "lon": {"run_metres": 0.84, "post_contact_metres": 0.84},
+    "jin": {"errors": 1.7},
+    "gum": {"run_metres": 1.15, "post_contact_metres": 1.15},
+}
+LATE_FROM = ROUNDS - 4
+
 LINE_UP = [
     "Fullback", "Winger", "Centre", "Centre", "Winger", "Five-eighth", "Halfback",
     "Prop", "Hooker", "Prop", "Second row", "Second row", "Lock",
@@ -212,6 +222,11 @@ def write_sample(folder, seed=13):
                     home: _side_stats(rng, _pick_side(rng, squads[home]), strength[home] * 1.05, strength[away]),
                     away: _side_stats(rng, _pick_side(rng, squads[away]), strength[away], strength[home] * 1.05),
                 }
+                if season == max(SEASONS) and number >= LATE_FROM:
+                    for team_id, lines in sides.items():
+                        for stat, factor in LATE_FORM.get(team_id, {}).items():
+                            for line in lines:
+                                line[stat] = round(line[stat] * factor)
                 tables["matches"].append({
                     "match_id": match_id, "season": season, "round": number, "stage": "regular",
                     "date": opening_day + timedelta(weeks=number - 1, days=min(3, game // 2)),

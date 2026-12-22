@@ -16,6 +16,24 @@
     </tbody>
   </table>
 </section>
+<section>
+  <h2>What was different in this game</h2>
+  <div class="split">
+    {% for club, items in unusual %}
+    <div class="card">
+      <h3>{{ chip(club) }} {{ club.name }}</h3>
+      {% if items %}
+      <ul class="different">
+        {% for item in items %}
+        <li><span class="place {{ 'good' if item.good else 'poor' }}">{{ 'Better' if item.good else 'Worse' }}</span> {% if item.unusual %}<strong>Unusual.</strong> {% endif %}{% if item.topic.against %}Opponents'{% else %}Own{% endif %} {{ item.topic.words }}: {{ show(item.topic.key, item.value) }}, against a normal {{ show(item.topic.key, item.normal, 'game') }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}<p>There are too few other games this season to compare.</p>{% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  <p class="note">These are the largest differences from each team's other games this season. Unusual means roughly 1 game in 20. The rest are within the team's normal range, so do not read much into them.</p>
+</section>
 {% for club, score, lines in sides %}
 <section>
   <h2>{{ team_link(club, game.season) }}</h2>

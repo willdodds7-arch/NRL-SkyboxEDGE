@@ -7,7 +7,7 @@
 <p class="under">Place {{ place }} on the ladder: {{ record.won }} won, {{ record.drawn }} drawn, {{ record.lost }} lost, points difference {{ '%+d'|format(record.difference) }}</p>
 {% endif %}
 {{ filter_bar(filters, season_options, round_options, none, positions) }}
-<p><a href="{{ url_for('matchup', them=club.team_id, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">Match {{ club.name }} up against another team</a></p>
+<p><a href="{{ url_for('matchup', them=club.team_id, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">Match {{ club.name }} up against another team</a> or <a href="{{ url_for('insights', team=club.team_id, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">see their trends</a></p>
 {% if results %}
 {{ stat_tiles(tiles, totals) }}
 <section class="card">
@@ -42,18 +42,18 @@
   </section>
   {% endfor %}
 </div>
-<p class="note">Per game, with the difference from an average team. The first table is what {{ club.name }} do from each position. The second is what opponents in each position do against them. Players in the same position are added together. Colour marks 15% or more above average, and is left off where an average team would have fewer than 10 in these games, because that is too few to judge.</p>
+<p class="note">Per game, with the difference from an average team. The first table is what {{ club.name }} do from each position. The second is what opponents in each position do against them. Players in the same position are added together. Colour marks 15% or more above average, and is left off where an average team would have fewer than 10 in these games or the team has played fewer than 4, because that is too few to judge.</p>
 <section>
   <h2>Where {{ club.name }} rank</h2>
   <div class="scroll"><table>
     <thead><tr><th>Per game</th><th class="n">Own</th><th class="n">Rank</th><th class="n">Opponents'</th><th class="n">Rank</th></tr></thead>
     <tbody>
     {% for stat, own, against, size in ranks %}
-      <tr><td>{{ stat.label }}</td>{% for value, rank in (own, against) %}<td class="n">{{ show(stat.key, value, 'game') }}</td><td class="n">{% if rank %}<span class="place{% if rank <= 4 %} good{% elif rank > size - 4 %} poor{% endif %}">{{ rank }}</span>{% else %}–{% endif %}</td>{% endfor %}</tr>
+      <tr><td>{{ stat.label }}</td>{% for value, rank in (own, against) %}<td class="n">{{ show(stat.key, value, 'game') }}</td><td class="n">{% if rank %}<span class="place{% if rank <= size // 4 %} good{% elif rank > size - size // 4 %} poor{% endif %}">{{ rank }}</span>{% else %}–{% endif %}</td>{% endfor %}</tr>
     {% endfor %}
     </tbody>
   </table></div>
-  <p class="note">1 is always best for {{ club.name }}: most metres made, fewest given up, fewest own errors, most errors by opponents. Blue marks the top four and red the bottom four of {{ ranks[0][3] }} teams.</p>
+  <p class="note">1 is always best for {{ club.name }}: most metres made, fewest given up, fewest own errors, most errors by opponents. Blue marks the top quarter and red the bottom quarter of {{ ranks[0][3] }} teams.</p>
 </section>
 <div class="split wide-left">
   <section>

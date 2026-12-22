@@ -14,7 +14,7 @@
     <div class="wrap">
       <a class="brand" href="{{ url_for('home') }}">NRL stats</a>
       <nav aria-label="Main">
-        {% for endpoint, label, section in [('leaderboards', 'Leaderboards', ['leaderboards']), ('players', 'Players', ['players', 'player']), ('teams', 'Teams', ['teams', 'team']), ('matchup', 'Match-up', ['matchup'])] %}
+        {% for endpoint, label, section in [('insights', 'Insights', ['insights']), ('leaderboards', 'Leaderboards', ['leaderboards']), ('players', 'Players', ['players', 'player']), ('teams', 'Teams', ['teams', 'team']), ('matchup', 'Match-up', ['matchup'])] %}
         <a href="{{ url_for(endpoint, season=filters.season if filters else none) }}"{% if request.endpoint in section %} aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
       </nav>
