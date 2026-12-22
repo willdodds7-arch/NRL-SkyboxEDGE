@@ -1,0 +1,4 @@
+out/
+viewer/match.json
+__pycache__/
+.pytest_cache/
