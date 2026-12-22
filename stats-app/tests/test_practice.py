@@ -1,4 +1,6 @@
+import html
 import json
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -7,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from nrlstats import motion, practice
+from nrlstats import create_app, motion, practice
 from nrlstats.importer import import_folder
 from nrlstats.sample_plays import write_play_sample
 
@@ -142,3 +144,45 @@ def test_adding_a_match_keeps_the_movement_of_others(tmp_path):
     # A new import starts again.
     assert motion.save(tmp_path / "none", both, db) == 0
     assert not motion.beside(db).exists()
+
+
+@pytest.fixture(scope="module")
+def site(plays):
+    return create_app(plays.execute("PRAGMA database_list").fetchone()[2]).test_client()
+
+
+def read(page):
+    return json.loads(html.unescape(re.search(r'data-practice="([^"]*)"', page)[1]))
+
+
+def test_ten_plays_are_dealt_one_at_a_time(site, plays):
+    address = "/antistrat/practice?us=dragons&them=raiders"
+    first = site.get(address).text
+    assert "Play 1 of 10." in first and read(first) == read(site.get(address).text)
+    onward = html.unescape(re.search(r'data-onward="([^"]+)"', first)[1])
+    second = site.get(f"{onward}yn").text
+    assert "Play 2 of 10. You got there on 1 of 1 so far" in second
+    team = "SELECT team_id FROM plays WHERE play_id = ?"
+    dealt = [read(page)["play_id"] for page in (first, second)]
+    assert len(set(dealt)) == 2 and all(plays.execute(team, [play_id]).fetchone()[0] == "raiders" for play_id in dealt)
+
+
+def test_the_end_counts_only_plays_that_were_tried(site):
+    address = "/antistrat/practice?us=dragons&them=raiders&done="
+    page = site.get(address + ".".join(["yn", "ny", "y-", *["--"] * 7])).text
+    assert "You got there on 2 of 3" in page and "1 of the 2 plays" in page and "data-practice" not in page
+    assert "Play 1 of 10" in site.get(address + "rubbish.<b>.yyy").text
+
+
+def test_any_play_from_dummy_half_can_be_defended(site, plays):
+    ran = one(plays, "p.result = 'Tackle'")["play_id"]
+    assert f'/plays/{ran}/practice"' in site.get(f"/plays/{ran}").text
+    page = site.get(f"/plays/{ran}/practice").text
+    assert read(page)["play_id"] == ran and "Nobody tracked this play" in page
+    assert site.get("/plays/nothing/practice").status_code == 404
+
+
+def test_the_page_offers_every_defender_and_hides_the_answer(site, plays):
+    page = site.get(f"/plays/{one(plays, 'p.tackle = 3')['play_id']}/practice").text
+    assert page.count("<option value=") == 13 + 2
+    assert "<div data-after hidden>" in page

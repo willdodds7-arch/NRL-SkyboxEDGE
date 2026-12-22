@@ -1,4 +1,6 @@
+import base64
 import json
+import shutil
 import sqlite3
 import zipfile
 from contextlib import closing
@@ -41,6 +43,16 @@ def test_the_preview_holds_the_app_and_all_its_data(sample, engine, tmp_path):
     assert "/static/" not in page and 'src="preview.js"' in page
     assert ":root[data-theme=dark]" in (out / "style.css").read_text()
     assert (out / "barlow-400.woff2").read_bytes().startswith(b"wOF2")
+
+
+def test_recorded_movement_goes_with_the_preview(sample, engine, tmp_path):
+    db = tmp_path / "nrl.db"
+    shutil.copyfile(sample["db"], db)
+    preview.write_preview(db, engine, tmp_path / "without")
+    assert json.loads((tmp_path / "without" / "motion.json").read_text()) is None
+    (tmp_path / "nrl-motion.db").write_bytes(b"moves")
+    preview.write_preview(db, engine, tmp_path / "with")
+    assert base64.b64decode(json.loads((tmp_path / "with" / "motion.json").read_text())) == b"moves"
 
 
 def test_real_data_is_never_put_in_a_preview(sample, engine, tmp_path):

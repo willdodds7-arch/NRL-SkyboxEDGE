@@ -7,6 +7,7 @@ Everything the visitor can open is in the folder, including the whole database,
 so never share a preview of private data.
 """
 
+import base64
 import importlib.util
 import json
 import re
@@ -16,7 +17,7 @@ import zipfile
 from contextlib import closing
 from pathlib import Path
 
-from . import create_app
+from . import create_app, motion
 from .packing import pack
 
 HERE = Path(__file__).parent
@@ -52,7 +53,9 @@ def write_preview(db_path, engine, folder):
     for path in (HERE / "static").iterdir():
         shutil.copyfile(path, folder / path.name)
     # Plain text, not archives: some hosts refuse those, and text can be read by whoever checks it.
-    for name, content in (("library.json", _library(engine)), ("app.json", _app()), ("data.json", data)):
+    moves = motion.beside(db_path)
+    movement = base64.b64encode(moves.read_bytes()).decode() if moves.exists() else None
+    for name, content in (("library.json", _library(engine)), ("app.json", _app()), ("data.json", data), ("motion.json", movement)):
         (folder / name).write_text(json.dumps(content, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     sizes = {path.name: path.stat().st_size for path in folder.iterdir() if path.suffix in (".json", ".wasm")}
     (folder / "sizes.json").write_text(json.dumps(sizes), encoding="utf-8")

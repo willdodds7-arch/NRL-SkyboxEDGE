@@ -111,6 +111,16 @@ function draw(html) {
   for (const link of document.querySelectorAll("link[rel=stylesheet]")) {
     link.disabled = !sheets.includes(link.getAttribute("href"));
   }
+  // Scripts that only some pages need. Each is loaded once, and told of later pages by the event.
+  for (const script of page.querySelectorAll("head script[src]")) {
+    const name = script.getAttribute("src").replace("/static/", "");
+    if (document.querySelector(`script[src="${name}"]`)) continue;
+    const copy = document.createElement("script");
+    copy.async = false;
+    copy.setAttribute("src", name);
+    document.head.append(copy);
+  }
+  document.dispatchEvent(new Event("drawn"));
   document.querySelector(".tip")?.setAttribute("hidden", "");
   shown = address();
   if (!keepPlace) scrollTo(0, places.get(shown) ?? 0);

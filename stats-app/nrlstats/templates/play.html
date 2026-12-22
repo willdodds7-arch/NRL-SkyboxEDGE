@@ -20,7 +20,7 @@
   {% endcall %}
   <p class="legend"><span class="key stroke pass"></span>Pass <span class="key stroke run"></span>Run <span class="key stroke kick"></span>Kick <span class="key marked bad"></span>Error</p>
   {{ save_button([play.play_id], ball.name ~ " play, tackle " ~ (play.tackle or "–")) }}
-  {% if has_look(play.play_id) %}<p><a class="more" href="{{ url_for('similar', play_id=play.play_id) }}">Find similar plays</a></p>{% endif %}
+  {% if has_look(play.play_id) %}<p><a class="more" href="{{ url_for('similar', play_id=play.play_id) }}">Find similar plays</a> &nbsp; <a class="more" href="{{ url_for('practice_play', play_id=play.play_id) }}">Defend this play</a></p>{% endif %}
 </section>
 <div class="split">
   <section>
