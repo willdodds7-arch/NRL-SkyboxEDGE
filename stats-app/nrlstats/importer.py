@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .actions import ACTIONS, CONTACT, REASONS, RESULTS, SET_STARTS
 from .stats import POSITIONS, RAW_STATS
+from .value import add_values
 
 SCHEMA = Path(__file__).with_name("schema.sql")
 MAX_ERRORS_SHOWN = 20
@@ -117,6 +118,7 @@ FILES = {
         "outcome": _optional(_text), "clock": _decimal(0, 10_000), "seconds": _decimal(0, 60), "defenders": _optional_integer,
         "contact": _optional(_one_of(CONTACT)), "reason": _optional(_one_of(REASONS)),
         "reason_by": _optional(_one_of(["tagger", "app"])),
+        "closest": _decimal(0, 150), "closest_player_id": _optional(_text),
     },
     "spells": {
         "match_id": _text, "player_id": _text, "seconds_on": _integer, "seconds_off": _integer,
@@ -126,7 +128,7 @@ PLAY_FILES = {"plays", "play_actions", "spells"}  # a source without play-by-pla
 OPTIONAL_COLUMNS = {
     "jersey", *RAW_STATS, "score_for", "score_against", "set_start", "tackle", "x", "y", "end_x", "end_y",
     "result", "line_break", "clip_start", "clip_end", "kind", "other_player_id", "outcome", "seconds", "defenders",
-    "contact", "reason", "reason_by",
+    "contact", "reason", "reason_by", "closest", "closest_player_id",
 }
 KEYS = {
     "teams": ["team_id"], "players": ["player_id"], "matches": ["match_id"],
@@ -267,7 +269,7 @@ def _check_plays(data, matches, players, errors):
             errors.append(f"{row['_where']}: unknown play_id {row['play_id']!r}")
         elif play["match_id"] in matches and row["team_id"] not in sides(matches[play["match_id"]]):
             errors.append(f"{row['_where']}: team {row['team_id']!r} did not play in this match")
-        for column in ("player_id", "other_player_id"):
+        for column in ("player_id", "other_player_id", "closest_player_id"):
             if row[column] is not None and row[column] not in players:
                 errors.append(f"{row['_where']}: unknown {column} {row[column]!r}")
         for column, options in (("kind", action.kinds), ("outcome", action.outcomes)):
@@ -389,6 +391,7 @@ def import_folder(folder, db_path, add=False):
                 values = ", ".join(f":{column}" for column in columns)
                 db.executemany(f"INSERT INTO {name} ({names}) VALUES ({values})", data[name])
             _add_context(db)
+            add_values(db)
         os.replace(temporary, db_path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)

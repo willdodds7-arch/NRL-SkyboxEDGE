@@ -41,6 +41,9 @@ def situation(dimension, value):
         "contact": lambda: {"None": "with no defender in contact", "One": "with one defender in contact"}.get(
             value, "with two or more defenders in contact"),
         "reason": lambda: f"tagged “{low}”",
+        "pressure": lambda: {"None": "under no pressure", "Contact": "with a defender in contact"}.get(
+            value, f"with a defender {low}"),
+        "forced": lambda: {"Unclear": "with no sign of whether they were forced"}.get(value, f"judged {low}"),
         "length": lambda: f"of {low}",
     }[dimension]()
 

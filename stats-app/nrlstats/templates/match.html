@@ -1,11 +1,21 @@
 {% extends "base.html" %}
 {% from "_parts.html" import chip, team_link, player_link with context %}
 {% set home, away = sides[0], sides[1] %}
+{% from "_analysis.html" import flow_chart with context %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='analysis.css') }}">{% endblock %}
 {% block title %}{{ home[0].name }} v {{ away[0].name }}{% endblock %}
 {% block content %}
 <h1 class="score"><span>{{ home[0].name }}</span> <strong>{{ home[1] }}–{{ away[1] }}</strong> <span>{{ away[0].name }}</span></h1>
 {% if has_plays() %}<p class="under center"><a href="{{ url_for('plays', season=game.season, match=game.match_id, type='pass') }}">See every play from this match</a></p>{% endif %}
 <p class="under center">{{ 'Finals round' if game.stage == 'finals' else 'Round' }} {{ game.round }}, season {{ game.season }}, played {{ game.date }}</p>
+{% set flow = match_flow(game) %}
+{% if flow %}
+<section class="card">
+  <h2>Who was on top</h2>
+  {{ flow_chart(flow, game) }}
+  <p class="note">The further the line is from the middle, the more that team had gained in recent minutes, in points. <a href="{{ url_for('analysis_flow', season=game.season, match=game.match_id) }}">See the biggest swings and the plays behind them</a></p>
+</section>
+{% endif %}
 <section class="card narrow">
   <h2>Team comparison</h2>
   <table class="versus">

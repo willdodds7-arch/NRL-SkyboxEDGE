@@ -1,0 +1,63 @@
+:root { --second: #f47230; --third: #00b894; }
+@media (prefers-color-scheme: dark) { :root { --second: #e76624; --third: #00a888; } }
+.lead { max-width: 46rem; margin: 0 0 1.25rem; }
+.bare { border: 0; border-radius: 0; background: none; }
+.picked-row { background: color-mix(in srgb, var(--link) 12%, transparent); }
+
+/* What each situation is worth: blue above zero, red below, stronger further from it. */
+.grid { border-collapse: separate; border-spacing: 2px; }
+.grid th, .grid td { border: 0; padding: .4rem .5rem; }
+.grid thead th { white-space: nowrap; font-weight: 500; }
+.grid td { text-align: right; font-variant-numeric: tabular-nums; border-radius: 3px; }
+.grid .up { background: color-mix(in srgb, var(--bar) var(--weight), var(--surface)); }
+.grid .down { background: color-mix(in srgb, var(--loss) var(--weight), var(--surface)); }
+.grid .thin { color: var(--soft); font-style: italic; }
+.grid tbody tr:hover { background: none; }
+
+.key.choice-1, .choice-1 { background: var(--bar); }
+.key.choice-2, .choice-2 { background: var(--second); }
+.key.choice-3, .choice-3 { background: var(--third); }
+.side { white-space: nowrap; margin-right: 1rem; }
+.side .key { display: inline-block; margin: 0 .5rem 0 0; }
+.guide { list-style: none; margin: 0; padding: 0; }
+.guide li { padding-block: .8rem; border-top: 1px solid var(--line); }
+.guide h3 { display: flex; flex-wrap: wrap; gap: .25rem .75rem; align-items: center; }
+.option { display: grid; grid-template-columns: 9rem 1fr 3.5rem 8rem; gap: .75rem; align-items: center; font-size: .9rem; padding-block: .15rem; }
+.track { position: relative; height: 1.5rem; background: linear-gradient(var(--axis), var(--axis)) var(--zero) 0 / 1px 100% no-repeat; }
+.track i { position: absolute; top: .3rem; height: .9rem; border-radius: 0 4px 4px 0; }
+.track i.minus { border-radius: 4px 0 0 4px; }
+.few { color: var(--soft); }
+.track.middle { background-position: 50% 0; }
+.middle i { left: 50%; }
+.middle i.minus { left: auto; right: 50%; }
+.middle .up { background: var(--bar); }
+.middle .down { background: var(--loss); }
+.ratings .wide { min-width: 11rem; width: 26%; text-align: center; }
+
+.flow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .5rem .6rem; align-items: center; }
+.flow .axis { margin-block: -.55rem; align-self: stretch; }
+.flow .plot { position: relative; display: block; height: 15rem; border: 0; background: linear-gradient(var(--axis), var(--axis)) 0 50% / 100% 1px no-repeat, linear-gradient(var(--axis), var(--axis)) 50% 0 / 1px 100% no-repeat; }
+.flow svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.flow polygon { opacity: .3; }
+.flow polyline { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.flow polygon.home { fill: var(--bar); } .flow polyline.home { stroke: var(--bar); }
+.flow polygon.away { fill: var(--second); } .flow polyline.away { stroke: var(--second); }
+.key.home, .lane .home { background: var(--bar); }
+.key.away, .lane .away { background: var(--second); }
+.minutes { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); }
+.minutes a:hover, .minutes .here { background: color-mix(in srgb, var(--ink) 10%, transparent); }
+.lane-name { font-size: .75rem; line-height: 1.15; color: var(--soft); max-width: 5.5rem; text-align: right; }
+.lane { position: relative; height: 1.5rem; border-bottom: 1px solid var(--line); }
+.lane > * { position: absolute; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; box-shadow: 0 0 0 2px var(--surface); }
+/* The two teams sit at different heights, so they never depend on colour alone. */
+.lane .home { top: 1px; }
+.lane .away { bottom: 1px; border-radius: 2px; }
+.scale { grid-column: 2; position: relative; height: 1.1rem; font-size: .75rem; color: var(--soft); font-variant-numeric: tabular-nums; }
+.scale span { position: absolute; transform: translateX(-50%); }
+@media (max-width: 40rem) {
+  .ratings .wide { display: none; }
+  .split td { white-space: normal; }
+  .option { grid-template-columns: 1fr 3.5rem 7.5rem; gap: 0 .5rem; }
+  .option .track, .option .few { grid-row: 2; grid-column: 1 / -1; }
+  .flow .plot { height: 12rem; }
+}

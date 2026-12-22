@@ -112,7 +112,7 @@ def big_enough(first, second, seconds=False):
     return gap >= MIN_POINTS
 
 
-def _beats_luck(first, second):
+def beats_luck(first, second):
     """Whether the gap is too big for luck, with the spread between games as the yardstick."""
     parts = defaultdict(float)
     for group, sign in ((first, 1), (second, -1)):
@@ -193,7 +193,7 @@ def _is_trend(first, second, likely):
     if max(map(_rate, groups)) < RARE and sum(total for group in groups for total, _ in group) < RARE_EVENTS:
         return False
     return (enough(first, second, TREND_PLAYS) and not likely[0] <= 0 <= likely[1]
-            and _beats_luck(first, second) and _holds_without_any_one_game(first, second))
+            and beats_luck(first, second) and _holds_without_any_one_game(first, second))
 
 
 class Search:
@@ -216,7 +216,7 @@ class Search:
         skip = {key for key, _ in filters.chosen}
         if filters.strip is not None:
             skip |= {"side", "area"}
-        self.dimensions = [key for key in dimensions_for(filters.action) if key not in skip]
+        self.dimensions = [key for key in dimensions_for(filters.action) if key not in skip and key != "pressure"]  # "defenders" already says it
         self._cache = {}
 
     def _tables(self, dimension, how_it_went):

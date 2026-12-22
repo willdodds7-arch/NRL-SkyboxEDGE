@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip, filter_bar with context %}
+{% from "_analysis.html" import tabs with context %}
+{% block title %}Kick ratings{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='analysis.css') }}">{% endblock %}
+{% macro kick_table(rows, heading, picked) %}
+<section>
+  <h2>{{ heading }}</h2>
+  <div class="scroll"><table>
+    <thead><tr><th class="n">Above usual</th><th>Kick</th><th>Match</th></tr></thead>
+    <tbody>{% for row in rows %}<tr><td class="n strong">{{ row.above|points }}</td><td>{{ chip(g.teams[row.team_id]) }} <a href="{{ url_for('play', play_id=row.play_id) }}">{% if not picked %}{{ row.player }}, {% endif %}{{ (row.kind or 'Kick') if picked else (row.kind or 'kick')|lower }}: {{ (row.outcome or 'not recorded')|lower }}</a></td><td>Round {{ row.round }} v {{ g.teams[row.opponent_id].name }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endmacro %}
+{% block content %}
+<h1>Kickers, allowing for how hard their kicks were</h1>
+{{ tabs(filters) }}
+<p class="lead">Each kick is compared with other players' kicks of the same kind, from the same part of the field, under the same pressure.</p>
+{{ filter_bar(filters, season_options, round_options, g.teams.values()) }}
+{% if lines %}
+<section>
+  <h2>Points above or below usual, for every 10 kicks</h2>
+  <div class="scroll"><table class="ratings">
+    <thead><tr><th>Kicker</th><th class="n">Rating</th><th>How sure</th><th class="wide">Worse than usual | better</th><th class="n">Kicks</th><th class="n">Won</th><th class="n">Usual for these kicks</th><th class="n">Under pressure</th></tr></thead>
+    <tbody>{% for line in lines %}<tr{% if line.player_id == player %} class="picked-row"{% endif %}><td>{{ chip(g.teams[line.team_id]) }} <a href="{{ analysis_link('analysis_kicking', filters, player=line.player_id) }}#kicker">{{ line.player }}</a></td><td class="n strong">{{ line.rating|points }}</td><td><span class="sure{% if not line.proven %} sure-early-sign{% endif %}">{% if line.proven %}Clearly {{ 'better' if line.rating > 0 else 'worse' }}{% else %}Could be luck{% endif %}</span></td><td class="wide"><div class="track middle" data-value="{{ line.rating|points }} points for every 10 kicks" data-label="{{ line.player }}, {{ line.n }} kicks in {{ line.games }} games"><i class="{{ 'up' if line.rating > 0 else 'down minus' }}" style="width:{{ '%.2f'|format(50 * line.rating|abs / furthest) }}%"></i></div></td><td class="n">{{ line.n }}</td><td class="n">{{ line.won|percent }}</td><td class="n">{{ line.expected_won|percent }}</td><td class="n">{{ line.pressed|percent }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="note">A kick is won when it ends in a try, a regather, a drop-out, a 40/20 or a knock-on by the other side. Under pressure means a defender was close or in contact. The rating uses points, so it also counts how far a kick pushed the other side back.{% if left_out %} {{ left_out }} kicker{{ '' if left_out == 1 else 's' }} with fewer than {{ needed }} kicks {{ 'is' if left_out == 1 else 'are' }} left out.{% endif %}</p>
+</section>
+{% else %}<p class="empty">No kicker has {{ needed }} or more kicks in these rounds. Choose more rounds.</p>{% endif %}
+{% if picked %}
+<section id="kicker">
+  <h2>{{ picked }}, by kind of kick</h2>
+  <div class="scroll narrow-table"><table>
+    <thead><tr><th>Kind</th><th class="n">Kicks</th><th class="n">For every 10 kicks</th><th class="n">Won</th><th class="n">Usual for these kicks</th></tr></thead>
+    <tbody>{% for kind, line in kinds %}<tr><td><a href="{{ url_for('plays', type='kick', kind=kind, player=player, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">{{ kind or 'Not recorded' }}</a></td><td class="n">{{ line.n }}</td><td class="n strong">{% if line.n >= needed %}{{ line.rating|points }}{% else %}Too few{% endif %}</td><td class="n">{{ line.won|percent }}</td><td class="n">{{ line.expected_won|percent }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="note"><a href="{{ analysis_link('analysis_kicking', filters) }}">Show all kickers</a></p>
+</section>
+{% endif %}
+<div class="split">{{ kick_table(best, (picked ~ "'s" if picked else 'The') ~ ' best kicks', picked) }}{{ kick_table(worst, (picked ~ "'s" if picked else 'The') ~ ' costliest kicks', picked) }}</div>
+{% endblock %}

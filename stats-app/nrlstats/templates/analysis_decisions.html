@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip, team_link, filter_bar with context %}
+{% from "_analysis.html" import tabs with context %}
+{% block title %}Last tackle{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='analysis.css') }}">{% endblock %}
+{% block content %}
+<h1>What to do on the last tackle</h1>
+{{ tabs(filters) }}
+<p class="lead">For each part of the field, this compares what followed when teams ran it, kicked to attack, or kicked for territory.</p>
+{{ filter_bar(filters, season_options, round_options, g.teams.values()) }}
+<section class="card">
+  <h2>What each choice was worth, in points</h2>
+  <p class="legend">{% for choice in choices %}<span class="side"><span class="key choice-{{ loop.index }}"></span>{{ choice }}</span> {% endfor %}</p>
+  <ul class="guide" style="--zero:{{ '%.2f'|format(zero) }}%">
+  {% for zone in zones if zone.n %}
+    <li>
+      <h3>{{ zone.label }} m <span class="sure{% if not zone.worse %} sure-early-sign{% endif %}">{% if zone.proven %}{{ zone.best }} is clearly best{% elif zone.worse %}{{ zone.worse|join(' and ') }} is clearly worse{% elif zone.known|length > 1 %}Too close to call{% else %}Not enough to compare{% endif %}</span></h3>
+      {% for choice in choices %}{% set cell = zone.cells[choice] %}{% if cell.n %}
+      <div class="option"><span class="name">{{ choice }}</span>
+        {% if choice in zone.known %}<div class="track" data-value="{{ cell.worth|points(2) }} points" data-label="{{ choice }}, {{ cell.n }} times in {{ cell.games|length }} games"><i class="choice-{{ loop.index }}{% if cell.worth < 0 %} minus{% endif %}" style="left:{{ '%.2f'|format([zero, place(cell.worth)]|min) }}%;width:{{ '%.2f'|format((place(cell.worth) - zero)|abs) }}%"></i></div><span class="n strong">{{ cell.worth|points(2) }}</span>{% else %}<div class="few">Too few to say</div><span class="n">–</span>{% endif %}
+        <span class="n times">{{ (cell.n / zone.n)|percent }} <small>{{ cell.n }} {{ "time" if cell.n == 1 else "times" }}</small></span></div>
+      {% endif %}{% endfor %}
+    </li>
+  {% endfor %}
+  </ul>
+  <p class="note">Uses every team's {{ '{:,}'.format(total) }} last tackles this season, whatever the filters. Clearly means luck would produce the gap in fewer than 1 in 100 comparisons. <strong>Read this with care:</strong> teams tend to run when they already see a chance, so part of what makes running look good is the chance and not the choice.</p>
+</section>
+{% set judged = zones|selectattr('worse')|list %}
+<section>
+  <h2>What each team chooses</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Team</th><th class="n">Last tackles</th>{% for choice in choices %}<th class="n">{{ choice }}</th>{% endfor %}<th class="n">Took a clearly worse choice</th><th class="n">Points given up per game</th></tr></thead>
+    <tbody>{% for team_id, line in teams %}<tr{% if team_id == filters.team %} class="picked-row"{% endif %}><td>{{ team_link(g.teams[team_id], filters.season) }}</td><td class="n">{{ line.n }}</td>{% for choice in choices %}<td class="n">{{ (line.choices[choice] / line.n)|percent }}</td>{% endfor %}<td class="n">{{ line.worse if judged else '–' }}</td><td class="n strong">{{ '%.2f'|format(line.per_game) if judged else '–' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="note">Points given up is the average gap between the choice made and the best one there. It counts only where the guide above calls one choice clearly worse, and it judges the choice, not how the play turned out.{% if not judged %} So far no choice is clearly worse anywhere, so nothing can be counted.{% endif %}</p>
+</section>
+{% if costly %}
+<section>
+  <h2>Last tackles to look at again</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Play</th><th>Match</th><th class="n">From their own line</th><th>Chose</th><th>Worth more on average</th><th class="n">Given up</th></tr></thead>
+    <tbody>{% for cost, play, best in costly %}<tr><td>{{ chip(g.teams[play.row.team_id]) }} <a href="{{ url_for('play', play_id=play.row.play_id) }}">{{ play.row.player or 'Unknown player' }}, {{ play.row.clock|clock }}</a></td><td>Round {{ play.row.round }} v {{ g.teams[play.row.opponent_id].name }}</td><td class="n">{{ '%.0f'|format(play.row.x) }} m</td><td>{{ play.choice }}</td><td>{{ best }}</td><td class="n strong">{{ '%.2f'|format(cost) }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% endblock %}

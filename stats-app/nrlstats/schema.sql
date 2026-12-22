@@ -97,6 +97,12 @@ CREATE TABLE plays (
     clip_end REAL,
     -- Worked out at import: seconds taken by the play-the-ball before this play.
     ruck_before REAL,
+    -- Worked out at import by value.py, from the view of the team with the ball:
+    -- points expected before and after the play, and who the change is credited to.
+    worth REAL,
+    worth_after REAL,
+    owner_id TEXT REFERENCES players,
+    owner_did TEXT, -- run, pass, kick, error or penalty
     UNIQUE (match_id, number)
 );
 
@@ -121,6 +127,8 @@ CREATE TABLE play_actions (
     contact TEXT, -- how many defenders were touching the player
     reason TEXT,
     reason_by TEXT CHECK (reason_by IN ('tagger', 'app')),
+    closest REAL, -- metres to the nearest defender who could reach the player
+    closest_player_id TEXT REFERENCES players,
     -- Worked out at import: the player's tackles and runs in the 10 minutes
     -- before, and the seconds since they last came onto the field.
     recent_work INTEGER,
@@ -128,6 +136,16 @@ CREATE TABLE play_actions (
     PRIMARY KEY (play_id, number)
 );
 CREATE INDEX actions_type ON play_actions (type, team_id);
+
+-- What a tackle is worth in each 5 metre strip of the field, for the team with
+-- the ball. Worked out at import by value.py.
+CREATE TABLE field_values (
+    tackle INTEGER NOT NULL,
+    strip INTEGER NOT NULL,
+    value REAL NOT NULL,
+    plays INTEGER NOT NULL,
+    PRIMARY KEY (tackle, strip)
+);
 
 -- When each player was on the field, in seconds of match time.
 CREATE TABLE spells (

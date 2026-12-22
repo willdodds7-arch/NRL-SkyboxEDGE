@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip, team_link, player_link, filter_bar with context %}
+{% from "_analysis.html" import tabs, play_table with context %}
+{% block title %}Points value{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='analysis.css') }}">{% endblock %}
+{% block content %}
+<h1>What each play is worth</h1>
+{{ tabs(filters) }}
+<p class="lead">Every tackle and place on the field has a value in points. A play is worth the difference it makes to that value, plus any points it scores.</p>
+{{ filter_bar(filters, season_options, round_options, g.teams.values()) }}
+<section class="card">
+  <h2>What having the ball is worth</h2>
+  <div class="scroll bare"><table class="grid">
+    <thead><tr><th>Tackle</th>{% for cell in grid[0][1] %}<th class="n">{{ cell.from }}–{{ cell.from + 10 }} m</th>{% endfor %}</tr></thead>
+    <tbody>{% for tackle, cells in grid %}<tr><th>{{ tackle }}</th>{% for cell in cells %}<td class="{{ 'up' if cell.worth > 0 else 'down' }}{% if cell.plays < 20 %} thin{% endif %}" style="--weight:{{ (60 * cell.weight)|round|int }}%" data-value="{{ cell.worth|points(2) }} points" data-label="Tackle {{ tackle }}, {{ cell.from }} to {{ cell.from + 10 }} m from its own line, {{ '{:,}'.format(cell.plays) }} plays">{{ cell.worth|points }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="note">Metres are from the ball side's own line, so the right-hand column is next to the line they attack. The value is the average next score from there: above zero when the side with the ball is more likely to score next, below zero when the other side is. Faint numbers come from fewer than 20 plays. This table uses every match loaded and does not change with the filters.</p>
+</section>
+<section>
+  <h2>Points gained by each team, per game</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Team</th><th class="n">Runs</th><th class="n">Kicks</th><th class="n">Errors</th><th class="n">Penalties</th><th class="n">With the ball</th><th class="n">Opponents gained</th><th class="n">Overall</th></tr></thead>
+    <tbody>{% for team_id, line in teams %}<tr{% if team_id == filters.team %} class="picked-row"{% endif %}><td>{{ team_link(g.teams[team_id], filters.season) }}</td>{% for key in ('run', 'kick', 'error', 'penalty', 'attack', 'against', 'net') %}<td class="n{% if key == 'net' %} strong{% endif %}">{{ line[key]|points }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="note">Each play counts once, under what ended it. A dropped pass is an error, not a run.</p>
+</section>
+<section>
+  <h2>Players who gained the most</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Player</th><th class="n">Points gained</th><th class="n">Per game</th><th class="n">From runs</th><th class="n">From kicks</th><th class="n">From errors</th><th class="n">Plays</th></tr></thead>
+    <tbody>{% for row in players %}<tr><td>{{ chip(g.teams[row.team_id]) }} {{ player_link(row.id, row.name, filters.season) }}</td><td class="n strong">{{ row.gained|points }}</td><td class="n">{{ (row.gained / row.games)|points }}</td><td class="n">{{ row.runs|points }}</td><td class="n">{{ row.kicks|points }}</td><td class="n">{{ row.errors|points }}</td><td class="n">{{ row.n }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="note">All of a play's value goes to whoever ran, kicked or lost the ball. Passers and defenders get no credit yet, so this undersells them.</p>
+</section>
+<div class="split">{{ play_table(best, 'Plays that gained the most') }}{{ play_table(worst, 'Plays that cost the most') }}</div>
+<details class="note rules"><summary>How this is worked out, and what it leaves out</summary>
+  <p>The value of a situation is the average of what happened next, over every play that started there. A try counts as {{ try_points }} points, which allows for conversions. When the ball changes hands, what the other side has now counts against you.</p>
+  <p>It knows only the tackle, the distance to the line and who has the ball. It ignores which side of the field the play is on, the score, the time left and who is playing. The last play of each half has no value, because nothing followed it.</p>
+</details>
+{% endblock %}
