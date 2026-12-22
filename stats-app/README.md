@@ -90,6 +90,9 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/search_pages.py` | The search and similar-plays pages |
 | `nrlstats/playbook.py` | The club's saved plays, kept in `data/playbook.db` so that an import does not remove them |
 | `nrlstats/playbook_pages.py` | The playbook pages |
+| `nrlstats/motion.py` | How everyone moved in each play, read from tracking data into `data/nrl-motion.db`, or rebuilt roughly without it |
+| `nrlstats/practice.py` | Gathers an opponent's play for practice mode |
+| `nrlstats/static/practice.js` | Runs that play, moves the defender you control and marks what you did. No page uses it yet |
 | `nrlstats/web.py` | Filters and pages |
 | `nrlstats/static/style.css` | The shared look. Every colour is set once at the top, for light and dark |
 | `nrlstats/templates/_field.html` | Draws the field that the pages share |
@@ -141,6 +144,9 @@ Without it, the import works these out from tracking data in a `tracks` folder, 
 match in the match simulator's format. That needs `pip install numpy`, which nothing else here does. With neither, tells use
 only cues such as the speed of the last play-the-ball.
 
+The same tracking data gives practice mode every player's real movement. A season of it takes about 40 MB. Without it, practice
+mode rebuilds each play from `formations.csv` and what happened in the play, and does not say what the real defender did.
+
 `clock` is match seconds from 0 to 4800. Positions are metres from the view of the team with the
 ball: `x` from its own try line, `y` from its left touchline. `seconds` is the play-the-ball time or
 the time a kick is in the air. `closest` is the metres to the nearest defender when the ball was passed,
@@ -176,6 +182,9 @@ The app shows "–" instead of zero.
   for tells. Words that are not understood are listed on the page and left out.
 - Similar plays have the same call, from a ruck within 20 m up or down the field and 12 m across. They are ranked by the path
   of the ball and where the attackers stood. No coach has yet checked that the ranking matches what they would call alike.
+- In practice mode the attack follows the path it took on the day and does not react to you. You take over one second before the
+  ball leaves dummy half. Getting there means within 1.5 m of whoever kicked or last carried the ball, or 2 m of where a kick lands.
+  Of 1,500 simulated plays, the real defender got there on 88% of runs, and someone who stood still on 16%. No coach has checked the limits.
 - The response shown for each tell, and who is said to call it, are a first version for coaches to correct. Nothing has tested whether it works.
 - A mismatch is a strong runner facing a poor tackler in the same position. The exact rule is at the
   top of `matchup.py` and is a guess until coaches have said what matters to them.

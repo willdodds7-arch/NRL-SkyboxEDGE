@@ -18,6 +18,7 @@ from contextlib import closing
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from . import motion
 from .actions import ACTIONS, CONTACT, REASONS, RESULTS, SET_STARTS
 from .looks import add_looks, from_tracks
 from .stats import POSITIONS, RAW_STATS
@@ -384,6 +385,7 @@ def import_folder(folder, db_path, add=False):
     counts = {name: len(rows) for name, rows in data.items()}
     if add and not any(counts.values()):
         errors.append(f"{folder} has no rows to add")
+    new = {name: data[name] for name in ("plays", "play_actions")}
     if not errors and add:
         data = _merge_existing(db_path, source, data, errors)
     if not errors:
@@ -417,4 +419,9 @@ def import_folder(folder, db_path, add=False):
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
+    try:
+        motion.save(folder, {**data, **new}, db_path, add)
+    except ImportError:
+        motion.beside(db_path).unlink(missing_ok=True)
+        warnings.append("tracks: install numpy to keep how players moved. Without it, practice plays are rebuilt roughly")
     return {"source": source["name"], "warnings": warnings, "counts": counts}
