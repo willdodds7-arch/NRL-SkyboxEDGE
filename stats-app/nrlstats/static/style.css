@@ -151,6 +151,8 @@ tbody th { color: inherit; font-size: inherit; vertical-align: top; }
 
 h3 { margin: 0 0 .4rem; font-size: 1rem; line-height: 1.4; }
 .insights { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
+.insights + h3, .insights + details { margin-top: 1rem; }
+.insights + details .insights { margin-top: .75rem; }
 .insight { display: grid; gap: 1rem 1.5rem; align-items: end; }
 .insight p { margin: .3rem 0 0; max-width: 42rem; }
 @media (min-width: 48rem) { .insight { grid-template-columns: 1fr 20rem; } }

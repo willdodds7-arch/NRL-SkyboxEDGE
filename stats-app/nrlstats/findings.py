@@ -58,18 +58,17 @@ from math import sqrt
 from random import Random
 
 from .actions import AVERAGES, CHANCES, DIMENSIONS, MOVEMENT, dimensions_for
+from .evidence import (
+    CHANCE, CHANGE_GAMES, FEWEST_POINTS, LATER_GAMES, MIN_POINTS, PART_OF_RATE, SHORT_RUNS, beats_shuffles, best_start,
+    needed_t)
 from .explorer import ABOUT_THE_ERROR, FROM, PlayFilters
-from .insights import MIN_GAMES, RESAMPLES, needed_t
+from .insights import MIN_GAMES, RESAMPLES
 
-MIN_PLAYS, TREND_PLAYS, LATER_GAMES = 20, 40, 4
-# A page makes hundreds of comparisons, so luck may pass only 1 in 1,000 of them.
-CHANCE, Z_FOR_CHANCE = 0.001, 3.2905
-MIN_POINTS = 0.10  # smallest gap that matters between two rates
-MIN_SECONDS = 0.3  # and between two play-the-ball speeds
-# 10 points would hide everything about uncommon things, such as errors. There the gap
+MIN_PLAYS, TREND_PLAYS = 20, 40
+MIN_SECONDS = 0.3  # smallest gap that matters between two play-the-ball speeds
+# A gap of MIN_POINTS between two rates always matters. But 10 points would hide everything about uncommon things, such as errors. There the gap
 # must be PART_OF_RATE of the higher rate, and never under FEWEST_POINTS. The two rules
 # meet at 30%, so no rate falls between them.
-PART_OF_RATE, FEWEST_POINTS = 1 / 3, 0.02
 # A team has hundreds of runs and passes in a game, so half an error per 100 is a lot.
 FEWEST_PER_CHANCE = 0.005
 # When both rates are under RARE, a trend also needs RARE_EVENTS, or one or two could make it.
@@ -77,10 +76,7 @@ RARE, RARE_EVENTS = 0.10, 10
 # If both groups went alike, each should hold at least this many of the rarer result.
 # With fewer, "none out of 60" can look certain when it is only luck.
 MIN_EXPECTED = 5
-CHANGE_GAMES = 6  # games needed on each side of a change
-SHORT_RUNS = (4, 5)  # newer changes than that can only be early signs
 SAME_FACT = 0.6  # two findings are one fact when their plays overlap this much (phi coefficient)
-SHUFFLES = 5000
 LABELS = ["Strong trend", "Trend", "Early sign"]
 SHOWN = 6
 
@@ -216,7 +212,7 @@ def evidence_for(first, second, others=None):
     gap = sum(sign * _rate(group.values()) for group, sign in groups)
     shared = first.keys() & second.keys()
     freedom = min(len(first), len(second)) - 1 if shared else games - 2
-    return abs(gap) / error / needed_t(freedom, Z_FOR_CHANCE)
+    return abs(gap) / error / needed_t(freedom)
 
 
 def likely_range(first, second):
@@ -323,49 +319,6 @@ def compare_with_others(label, first, second, others, measure="share"):
     return label if beats_luck(first, second, others) else "Early sign"
 
 
-def best_start(games, cuts=None):
-    """(strength of evidence, where the recent games begin) for the start that divides
-    the games most clearly, or None. `games` is a list of (total, plays), oldest first.
-    `cuts` limits which starts are tried.
-
-    Running sums make each start cheap to try, because the luck test does it thousands of times.
-    """
-    sums, running = [(0, 0, 0, 0, 0)], (0, 0, 0, 0, 0)
-    for total, n in games:
-        a, b, c, d, e = running
-        running = a + total, b + n, c + total * total, d + total * n, e + n * n
-        sums.append(running)
-    best = None
-    for cut in cuts or range(CHANGE_GAMES, len(games) - CHANGE_GAMES + 1):
-        rates, error = [], 0
-        for count, (total, n, squares, crossed, plays_squared) in (
-                (cut, sums[cut]), (len(games) - cut, [end - start for end, start in zip(running, sums[cut])])):
-            if n < MIN_PLAYS:
-                break
-            rate = total / n
-            rates.append(rate)
-            error += max(0, squares - 2 * rate * crossed + rate * rate * plays_squared) / (n * n) * count / (count - 1)
-        if len(rates) == 2:
-            gap = abs(rates[1] - rates[0])
-            evidence = gap / sqrt(error) if error > 1e-18 else float("inf") if gap > 1e-9 else 0
-            if best is None or evidence > best[0]:
-                best = evidence, cut
-    return best
-
-
-def _beats_shuffles(games, evidence):
-    rng, games = Random(0), list(games)
-    allowed = SHUFFLES * CHANCE
-    for _ in range(SHUFFLES):
-        rng.shuffle(games)
-        found = best_start(games)
-        if found and found[0] >= evidence:
-            allowed -= 1
-            if allowed <= 0:
-                return False  # no need to finish: luck already does it too often
-    return True
-
-
 def judge_change(games, measure="share"):
     """(label, likely range, recent games, earlier games) or None. `games` is
     {match: (total, plays)} for one team, oldest first."""
@@ -386,7 +339,7 @@ def judge_change(games, measure="share"):
     recent, earlier = groups
     likely = likely_range(recent, earlier)
     if _includes_zero(likely) or not _is_solid(
-            recent, earlier, measure, lambda *_: _beats_shuffles(games.values(), found[0])):
+            recent, earlier, measure, lambda *_: beats_shuffles(games.values(), found[0])):
         return "Early sign", likely, recent, earlier
     label = "Trend"
     before = judge_change({match_id: games[match_id] for match_id in played[:-LATER_GAMES]}, measure)

@@ -68,6 +68,7 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/schema.sql` | Tables. Statistics are stored per player per match |
 | `nrlstats/stats.py` | The list of positions and statistics, and how each is worked out |
 | `nrlstats/queries.py` | Every database query |
+| `nrlstats/evidence.py` | The limits and luck tests behind every trend |
 | `nrlstats/insights.py` | Finds trends, winning patterns and unusual games, with the rules at the top |
 | `nrlstats/actions.py` | The list of play types and the ways to filter and split them |
 | `nrlstats/explorer.py` | The play explorer's queries |
@@ -128,11 +129,12 @@ The app shows "–" instead of zero.
 - Position means the position played in that match, so a bench player counts as Interchange.
 - Averages leave out players with few games, and rates such as tackle efficiency
   need a minimum number of attempts. The leaderboard page states the minimum used.
-- A trend compares the last five games with the earlier ones, and must be too big to be luck. Weaker changes are called early signs. The
-  rules and the advice shown with each insight are a first version for coaches to correct.
 - A fast play-the-ball is under 3 seconds and a slow one 4 or more. Heavy recent work is 8 or more tackles
   and runs in 10 minutes. These limits, in `actions.py`, are guesses for coaches to correct.
 - A kick is "won" when the kicking team scores, gets the ball back, or forces a drop-out, an error or a 40/20.
+- A trend must be big enough to matter and so clear that luck would produce it in fewer than 1 in 1,000 comparisons.
+  A change can start at any game with 6 on each side. Weaker differences are early signs. The 10% limit for metres,
+  and the advice shown with each trend, are guesses for coaches to correct.
 - A mismatch is a strong runner facing a poor tackler in the same position. The exact rule is at the
   top of `matchup.py` and is a guess until coaches have said what matters to them.
 - The ladder gives 2 points for a win or a bye and 1 for a draw, then uses points difference.

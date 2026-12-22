@@ -410,6 +410,37 @@ def _stats(game, squads):
     return list(lines.values())
 
 
+def _add_measures(tables, seed):
+    """What only tracking and careful tagging record. Every club is alike in these. They
+    have their own random numbers, so adding one does not change the plays."""
+    rng = random.Random(seed + 1)
+
+    def about(middle, spread, low=0, high=200):
+        return round(min(high, max(low, rng.gauss(middle, spread))), 2)
+    for match in tables["matches"]:
+        match["weather"] = rng.choice(["Dry", "Dry", "Wet"])
+    for play in tables["plays"]:
+        if play["tackle"]:
+            play.update(line_back=about(10, 1, 5, 16), line_width=about(48, 5), line_speed=about(1.6, 0.5),
+                        attack_back=about(7, 2))
+    for move in tables["play_actions"]:
+        kind = move["type"]
+        if kind == "run":
+            move["contact_x"] = round(move["x"] + rng.uniform(0.4, 0.8) * (move["end_x"] - move["x"]), 1)
+        elif kind in ("pass", "kick", "error"):
+            move["closest"] = about(6, 2)
+        elif kind == "penalty":
+            move["restart"] = 1 if rng.random() < 0.6 else None
+        if kind in ("kick", "restart"):
+            move["contested"] = int(rng.random() < 0.2)
+        if kind == "tackle" and move["outcome"] == "Made":
+            move["seconds"] = about(1.5, 0.4)
+    for line in tables["player_match_stats"]:
+        minutes = line["minutes"]
+        line.update(distance=round(minutes * about(105, 6)), high_speed_metres=round(minutes * about(7, 1)),
+                    sprints=round(minutes * about(0.15, 0.03)), top_speed=about(8.3, 0.4))
+
+
 def write_play_sample(folder, seed=26):
     rng = random.Random(seed)
     folder = Path(folder)
@@ -443,6 +474,7 @@ def write_play_sample(folder, seed=26):
             tables["play_actions"].extend(game.actions)
             tables["spells"].extend(game.spells)
             tables["player_match_stats"].extend(_stats(game, squads))
+    _add_measures(tables, seed)
     for name, columns in FILES.items():
         with (folder / f"{name}.csv").open("w", newline="", encoding="utf-8") as handle:
             writer = csv.DictWriter(handle, columns, extrasaction="ignore")

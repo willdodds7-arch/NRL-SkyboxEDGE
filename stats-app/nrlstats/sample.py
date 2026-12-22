@@ -29,7 +29,7 @@ TEAMS = [
     ("Quarrytown Quolls", "QUA", "#3a5a40"),
 ]
 
-# Changes planted in the last five rounds of the newest season, so that there is
+# Changes planted in the last ten rounds of the newest season, so that there is
 # something for the insights page to find. Everyone else only varies by chance.
 LATE_FORM = {
     "cbc": {"missed_tackles": 1.7},
@@ -37,7 +37,7 @@ LATE_FORM = {
     "jin": {"errors": 1.7},
     "gum": {"run_metres": 1.15, "post_contact_metres": 1.15},
 }
-LATE_FROM = ROUNDS - 4
+LATE_FROM = ROUNDS - 9
 
 LINE_UP = [
     "Fullback", "Winger", "Centre", "Centre", "Winger", "Five-eighth", "Halfback",

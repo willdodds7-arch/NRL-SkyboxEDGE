@@ -247,8 +247,8 @@ def test_one_fact_is_not_told_from_both_ends(db):
         for team in ("raiders", "tigers"):
             told = {}
             for finding in Search(db, PlayFilters(kind, 2026, 1, 12, team=team, at="start")).habits(team):
-                told.setdefault(finding.dimension, set()).add(finding.gap > 0)
-            assert all(len(ways) == 1 for ways in told.values())
+                told.setdefault((finding.dimension, finding.within), set()).add(finding.gap > 0)
+            assert all(len(ways) == 1 for (dimension, _), ways in told.items() if dimension)
 
 
 def test_a_handful_of_rare_events_is_not_a_trend():
@@ -430,15 +430,95 @@ def test_longer_kicks_are_not_the_same_as_more_long_kicks(folder, tmp_path):
         changed.row_factory = sqlite3.Row
         search = Search(changed, PlayFilters("kick", 2026, 1, 12, team="eels", at="end"))
         search._sorted = lambda found: found
-        found = [f for f in search.habits("eels") if f.metres and f.gap > 0]
-    assert [f.value for f in found] == ["Bomb"] and 5 <= found[0].gap <= 20
-    assert "m a kick, for bombs, against" in finding_sentence(found[0], "kick", "Eels")
+        found = [f for f in search.habits("eels") if f.average and f.average.key == "far" and f.gap > 0]
+    assert [f.within for f in found] == [("kind", "Bomb")] and 5 <= found[0].gap <= 20
+    assert "m a kick for bombs, against" in finding_sentence(found[0], "kick", "Eels")
+
+
+def add_measures(folder, tmp_path, name, change):
+    """The sample again, with `change` made to one of its files."""
+    edit(folder, name, change)
+    import_folder(folder, tmp_path / "changed.db")
+    changed = sqlite3.connect(tmp_path / "changed.db")
+    changed.row_factory = sqlite3.Row
+    return changed
+
+
+def trends(found):
+    return [f for f in found if f.label != "Early sign"]
+
+
+def test_metres_after_contact_are_compared(folder, tmp_path):
+    def stronger(rows):
+        for row in rows:
+            if row["type"] == "run" and row["team_id"] == "eels":
+                row["contact_x"] = max(-15, float(row["contact_x"]) - 3)
+    db = add_measures(folder, tmp_path, "play_actions", stronger)
+    found = trends(Search(db, PlayFilters("run", 2026, 1, 12, team="eels")).habits("eels"))
+    after = next(f for f in found if f.average and f.average.key == "after")
+    assert after.within is None and 2 <= after.gap <= 4
+    assert "m after contact a run, against" in finding_sentence(after, "run", "Eels")
+
+
+def test_line_speed_after_60_minutes_is_compared(folder, tmp_path):
+    def slower(rows):
+        for row in rows:
+            if row["team_id"] != "eels" and "eels" in row["match_id"] and float(row["clock"]) >= 3600 and row["line_speed"]:
+                row["line_speed"] = float(row["line_speed"]) - 0.8
+    db = add_measures(folder, tmp_path, "plays", slower)
+    search = Search(db, PlayFilters("tackle", 2026, 1, 12, team="eels"))
+    habits, splits, _ = search.together("eels")
+    late = [f for f in trends(habits + splits) if f.average and f.average.key == "line_speed"]
+    assert late[0].within == ("period", "60+ min") and late[0].gap < -0.5
+
+
+def test_one_players_change_is_noticed(folder, tmp_path):
+    def faster(rows):
+        for row in rows:
+            if row["player_id"] == "par09" and int(row["match_id"][6:8]) >= 7:
+                row["distance"] = float(row["distance"]) * 1.2
+    db = add_measures(folder, tmp_path, "player_match_stats", faster)
+    change = Search(db, PlayFilters("run", 2026, 1, 12, team="eels")).movement("eels")[0]
+    assert change.kind == "change"
+    assert (change.player, change.average.key) == ("par09", "distance")
+    assert finding_sentence(change, "run", "Eels", 7, "Abe").startswith("Abe (Eels): ")
+
+
+def test_only_the_built_in_part_is_left_out(db):
+    search = Search(db, PlayFilters("tackle", 2026, 1, 12, team="eels"))
+    search._sorted = lambda found: found
+    search._add = lambda found, kind, team, question, *groups: found.append(question)
+    compared = {f.value for f in search.splits() if f.dimension == "area"}
+    assert "Their last 20" in compared and "In-goal" not in compared
+
+
+def test_the_closest_early_signs_come_first(db, site):
+    search = Search(db, PlayFilters("run", 2026, 1, 12, team="eels"))
+    near = [f.closeness for f in search.habits("eels") if f.label == "Early sign"]
+    assert near == sorted(near, reverse=True) and all(0 <= n <= 1 for n in near)
+    page = site.get("/plays?type=run&team=eels").get_data(as_text=True)
+    assert page.index("Closest to being a trend, but not proven") < page.index('<details class="early">')
+
+
+def test_tracks_measure_the_defensive_line():
+    np = pytest.importorskip("numpy")
+    from nrlstats.tracks import measure
+    moments = np.zeros((30, 26, 2), dtype=np.int16)
+    moments[:, :13, 0] = 2500  # the attack stands 5 m behind the ball at 30
+    for moment in range(30):
+        moments[moment, 13:, 0] = 4000 - 20 * moment  # the defence is 10 m back and moves up 2 m a second
+    moments[:, 13:, 1] = np.linspace(1000, 5800, 13)
+    assert measure(moments, 10, 0, 30, True) == pytest.approx((10, 48, 2, 5), abs=0.01)
+    mirrored = moments[:, [*range(13, 26), *range(13)]].copy()
+    mirrored[:, :, 0] = 10000 - mirrored[:, :, 0]
+    assert measure(mirrored, 10, 0, 30, False) == pytest.approx((10, 48, 2, 5), abs=0.01)
+    assert measure(moments, 10, 2.5, 30, True) is None  # the tracks end first
 
 
 def test_a_bad_pass_is_told_only_as_an_error(db):
     search = Search(db, PlayFilters("pass", 2026, 1, 12, team="raiders", at="start"))
     search._sorted = lambda found: found
     for finding in search.habits("raiders") + search.changes("raiders"):
-        assert finding.dimension and finding.value not in ("Caught", "Dropped", "Forward")
+        assert (finding.dimension or finding.average) and finding.value not in ("Caught", "Dropped", "Forward")
     # A filter that the errors page does not have brings them back.
     assert Search(db, PlayFilters("pass", 2026, 1, 12, team="raiders", at="start", chosen=(("kind", "Long"),)))._has_overall
