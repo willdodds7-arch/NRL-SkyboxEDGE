@@ -5,15 +5,25 @@
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='search.css') }}">{% endblock %}
 {% macro link(who) %}{{ url_for('similar', play_id=play.play_id, season=filters.season, who=who, **{'from': filters.first_round, 'to': filters.last_round}) }}{% endmacro %}
 {% block content %}
-<h1>Plays like this {{ call }}</h1>
-<p class="under"><a href="{{ url_for('play', play_id=play.play_id) }}">{{ team.name }}, round {{ play.round }} against {{ g.teams[play.opponent_id].name }}, {{ play.clock|clock }}</a><span>Tackle {{ play.tackle }}</span></p>
-<p class="switch"><a href="{{ link(none) }}"{% if not anyone %} aria-current="true"{% endif %}>{{ team.name }} only</a><a href="{{ link('anyone') }}"{% if anyone %} aria-current="true"{% endif %}>Any team</a></p>
+<div class="stage">
+  <div>
+<header class="top-line">
+  <h1>Plays like this {{ call }}</h1>
+  <p class="under"><a href="{{ url_for('play', play_id=play.play_id) }}">{{ team.name }}, round {{ play.round }} against {{ g.teams[play.opponent_id].name }}, {{ play.clock|clock }}</a><span>Tackle {{ play.tackle }}</span></p>
+  <p class="switch"><a href="{{ link(none) }}"{% if not anyone %} aria-current="true"{% endif %}>{{ team.name }} only</a><a href="{{ link('anyone') }}"{% if anyone %} aria-current="true"{% endif %}>Any team</a></p>
+</header>
 {% call filter_bar(filters, season_options, round_options) %}{% if anyone %}<input type="hidden" name="who" value="anyone">{% endif %}{% endcall %}
+{% if close %}
+<details class="note rules"><summary>How likeness is measured</summary>
+  <p>Only plays with the same call are compared, from a ruck within {{ rules.UPFIELD }} m up or down the field and {{ rules.ACROSS }} m across. The number is how far apart the ball was, on average, along its path{% if close[0].line_up_gap is not none %}, averaged with how far apart the attackers stood just before the ball left dummy half{% endif %}. The limits are first guesses for coaches to correct. It shows that two plays looked alike, not that they were the same plan.</p>
+</details>
+{% endif %}
+  </div>
+  <div class="middle">
 {% if not close %}
 <p class="empty">Nothing to compare it with in these rounds.{% if not anyone %} <a href="{{ link('anyone') }}">Look at every team</a>{% endif %}</p>
 {% else %}
-<div class="split wide-left">
-  <section class="card good">
+  <section class="card of-field">
     {% call canvas('The path of the ball in this play and in the plays most like it, all from the same ruck', window, true) %}
     {% for one in lines %}<a href="{{ url_for('play', play_id=one.play.play_id) }}" data-value="Round {{ one.play.round }} v {{ g.teams[one.play.opponent_id].name }}" data-label="{{ '%.1f'|format(close[loop.index0].gap) }} m apart">{{ paths(one, 'plain') }}</a>{% endfor %}
     {{ paths(line, 'marked') }}
@@ -21,17 +31,19 @@
     <p class="legend"><span class="key marked"></span>This play <span class="key plain"></span>The {{ close|length }} most like it. Attacking to the right.</p>
     <p class="note">Every play is moved so its ruck is in one spot, on the heavy line. The lines are 10 m apart.</p>
   </section>
-  <section>
+{% endif %}
+  </div>
+  <div>
+{% if close %}
+  <section class="card answer">
     <h2>Most alike first</h2>
-    <div class="scroll"><table>
+    <div class="scroll bare"><table>
       <thead><tr><th>Play</th><th class="n">Metres apart</th><th>Ended</th></tr></thead>
       <tbody>{% for match in close %}<tr><td>{{ chip(g.teams[match.row.team_id]) }} <a href="{{ url_for('play', play_id=match.row.play_id) }}">Round {{ match.row.round }}, {{ match.row.clock|clock }}</a></td><td class="n">{{ '%.1f'|format(match.gap) }}</td><td>{{ match.row.result or 'Not recorded' }}</td></tr>{% endfor %}</tbody>
     </table></div>
     <p class="note">{{ '{:,}'.format(compared) }} plays were compared, and the middle one was {{ '%.1f'|format(middle) }} m apart. A play much closer than that is a real likeness. One near it is only the same kind of play.</p>
   </section>
-</div>
-<details class="note rules"><summary>How likeness is measured</summary>
-  <p>Only plays with the same call are compared, from a ruck within {{ rules.UPFIELD }} m up or down the field and {{ rules.ACROSS }} m across. The number is how far apart the ball was, on average, along its path{% if close[0].line_up_gap is not none %}, averaged with how far apart the attackers stood just before the ball left dummy half{% endif %}. The limits are first guesses for coaches to correct. It shows that two plays looked alike, not that they were the same plan.</p>
-</details>
 {% endif %}
+  </div>
+</div>
 {% endblock %}

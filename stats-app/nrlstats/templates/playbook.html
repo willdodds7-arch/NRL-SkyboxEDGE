@@ -1,25 +1,35 @@
 {% extends "base.html" %}
 {% from "_playbook.html" import forgets with context %}
+{% from "_paths.html" import canvas, steps_on with context %}
 {% block title %}Playbook{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='search.css') }}">{% endblock %}
 {% block content %}
-<h1>Playbook</h1>
-<p class="lead">Plays your club has saved to study, train against or copy.</p>
-{{ forgets() }}
-{% if not total %}
-<p class="empty">Nothing saved yet. <a href="{{ url_for('search') }}">Search for a play</a>, then choose “Save to playbook”.</p>
-{% else %}
+<div class="stage two">
+  <div>
+<header class="top-line">
+  <h1>Playbook</h1>
+  <p class="lead">Plays your club has saved to study, train against or copy.</p>
+{% if total %}
 <nav class="types" aria-label="Folders">
   <a href="{{ url_for('playbook') }}"{% if not chosen %} aria-current="page"{% endif %}>All <span>{{ total }}</span></a>
   {% for folder, items in folders.items() %}<a href="{{ url_for('playbook', folder=folder) }}"{% if folder == chosen %} aria-current="page"{% endif %}>{{ folder }} <span>{{ items|length }}</span></a>{% endfor %}
 </nav>
+{% endif %}
+</header>
+{{ forgets() }}
+  </div>
+  <div class="middle">
+{% if not total %}
+<p class="empty">Nothing saved yet. <a href="{{ url_for('search') }}">Search for a play</a>, then choose “Save to playbook”.</p>
+{% endif %}
 {% for folder, items in folders.items() if not chosen or folder == chosen %}
 <section>
   <h2>{{ folder }}</h2>
-  <ul class="results saved">{% for item in items %}<li>
-    <a href="{{ url_for('saved_play', number=item.id) }}"><strong>{{ item.title }}</strong><span>{{ item.copy.team }} v {{ item.copy.opponent }}, round {{ item.copy.round }}, {{ item.copy.season }}</span>{% if item.notes %}<span>{{ item.notes|truncate(120) }}</span>{% endif %}</a>
+  <ul class="saved">{% for item in items %}<li>
+    <a class="card" href="{{ url_for('saved_play', number=item.id) }}">{% call canvas('How ' ~ item.title ~ ' went', drawing_window(item["copy"].steps)) %}{{ steps_on(item["copy"].steps, drawing_window(item["copy"].steps)) }}{% endcall %}<strong>{{ item.title }}</strong><span>{{ item["copy"].team }} v {{ item["copy"].opponent }}, round {{ item["copy"].round }}, {{ item["copy"].season }}</span>{% if item.notes %}<span>{{ item.notes|truncate(120) }}</span>{% endif %}</a>
   </li>{% endfor %}</ul>
 </section>
 {% endfor %}
-{% endif %}
+  </div>
+</div>
 {% endblock %}

@@ -2,8 +2,16 @@
 {% from "_parts.html" import filter_bar, ladder_table with context %}
 {% block title %}Teams{% endblock %}
 {% block content %}
-<h1>Teams</h1>
+<div class="stage two">
+  <div>
+<header class="top-line">
+  <h1>Teams</h1>
+</header>
 {{ filter_bar(filters, season_options, round_options) }}
 <p class="note">Ladder for regular season rounds {{ filters.first_round }} to {{ filters.last_round }}. A win or a bye is worth 2 points and a draw 1. Level teams are split by points difference.</p>
+  </div>
+  <div class="middle">
 {{ ladder_table(ladder, filters.season) }}
+  </div>
+</div>
 {% endblock %}

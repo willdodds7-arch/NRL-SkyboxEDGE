@@ -1,5 +1,9 @@
 /* The search pages. They also use plays.css. */
 .searching { margin-bottom: 1.25rem; }
+.stage .searching { margin: 0; }
+.stage .searching div { flex-wrap: wrap; }
+.stage .searching input { flex-basis: 100%; }
+.stage .read-as { font-size: .9rem; }
 .searching label { display: block; margin-bottom: .35rem; color: var(--soft); font-size: .9rem; }
 .searching div { display: flex; gap: .5rem; max-width: 46rem; }
 .searching input { flex: 1; min-width: 0; min-height: 2.8rem; padding: .3rem .75rem; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 10px; }
@@ -25,10 +29,14 @@
 .fitted .path, .fitted g > .path { stroke-width: calc(.35 * var(--scale)); }
 .fitted .path.marked, .fitted g > .path.run { stroke-width: calc(.55 * var(--scale)); }
 .fitted g > .path.pass { stroke-dasharray: calc(1.4 * var(--scale)) calc(.9 * var(--scale)); }
+.fitted .many .path { opacity: .5; stroke-width: calc(.3 * var(--scale)); }
 @media (max-width: 40rem) { .fitted text { font-size: calc(4px * var(--scale)); } .field .step text { font-size: calc(2.1px * var(--scale)); } }
 
 /* The playbook. */
-.saved a { display: grid; grid-template-columns: 1fr; gap: .1rem; }
+.saved { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 1rem; margin: 0; padding: 0; list-style: none; }
+.saved a { display: grid; gap: .1rem; height: 100%; align-content: start; color: inherit; text-decoration: none; }
+.saved a:hover strong { text-decoration: underline; }
+.saved .field { aspect-ratio: 8 / 5; margin-bottom: .5rem; }
 .saved span { color: var(--soft); }
 .save { margin: .75rem 0; }
 .edit { display: grid; gap: .75rem; }

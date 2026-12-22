@@ -6,8 +6,12 @@
 <label>{{ label }} <select name="{{ name }}"><option value="">All teams</option>{% for value, words in team_options %}<option value="{{ value }}"{% if value == picked %} selected{% endif %}>{{ words }}</option>{% endfor %}</select></label>
 {% endmacro %}
 {% block content %}
-<h1>{{ title }}</h1>
-{{ types_nav('games') }}
+<div class="stage two">
+  <div>
+<header class="top-line">
+  <h1>{{ title }}</h1>
+  {{ types_nav('games') }}
+</header>
 <form class="filters" method="get" data-autosubmit>
   <label>Season <select name="season">{% for season in season_options %}<option{% if season == filters.season %} selected{% endif %}>{{ season }}</option>{% endfor %}</select></label>
   {% for name, label, picked in [('from', 'From round', filters.first_round), ('to', 'To round', filters.last_round)] %}
@@ -18,5 +22,9 @@
   <button>Apply</button>
 </form>
 <p class="note">What is not about one play: how sets start, end and flow, when changes are made, how long players stay on, and how far and fast they move.</p>
+  </div>
+  <div class="middle">
 {{ all_findings(findings) }}
+  </div>
+</div>
 {% endblock %}

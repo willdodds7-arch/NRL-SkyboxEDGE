@@ -28,7 +28,7 @@
     <thead><tr><th>Team</th><th class="n">Last tackles</th>{% for choice in choices %}<th class="n">{{ choice }}</th>{% endfor %}<th class="n">Took a clearly worse choice</th><th class="n">Points given up per game</th></tr></thead>
     <tbody>{% for team_id, line in teams %}<tr{% if team_id == filters.team %} class="picked-row"{% endif %}><td>{{ team_link(g.teams[team_id], filters.season) }}</td><td class="n">{{ line.n }}</td>{% for choice in choices %}<td class="n">{{ (line.choices[choice] / line.n)|percent }}</td>{% endfor %}<td class="n">{{ line.worse if judged else '–' }}</td><td class="n strong">{{ '%.2f'|format(line.per_game) if judged else '–' }}</td></tr>{% endfor %}</tbody>
   </table></div>
-  <p class="note">Points given up is the average gap between the choice made and the best one there. It counts only where the guide above calls one choice clearly worse, and it judges the choice, not how the play turned out.{% if not judged %} So far no choice is clearly worse anywhere, so nothing can be counted.{% endif %}</p>
+  <p class="note">Points given up is the average gap between the choice made and the best one there. It counts only where the guide calls one choice clearly worse, and it judges the choice, not how the play turned out.{% if not judged %} So far no choice is clearly worse anywhere, so nothing can be counted.{% endif %}</p>
 </section>
 {% if costly %}
 <section class="card">

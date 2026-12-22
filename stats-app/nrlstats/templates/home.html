@@ -1,11 +1,17 @@
 {% extends "base.html" %}
 {% from "_parts.html" import chip, player_link, filter_bar, ladder_table with context %}
+{% from "_map.html" import map_card, kept with context %}
 {% block title %}Season {{ filters.season }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
 {% block content %}
-<h1>Season {{ filters.season }}{% if filters.first_round != round_options[0] or filters.last_round != round_options[-1] %}, rounds {{ filters.first_round }} to {{ filters.last_round }}{% endif %}</h1>
-{{ filter_bar(filters, season_options, round_options) }}
+<div class="stage">
+  <div>
+<header class="top-line">
+  <h1>Season {{ filters.season }}{% if filters.first_round != round_options[0] or filters.last_round != round_options[-1] %}, rounds {{ filters.first_round }} to {{ filters.last_round }}{% endif %}</h1>
+</header>
+{% call filter_bar(filters, season_options, round_options) %}{{ kept() }}{% endcall %}
 {% if has_looks() %}
-<section class="card read">
+<section class="card read choices">
   <h2>Read your next opponent</h2>
   <p>See what gives away their next play before the ball moves, and what your own team gives away.</p>
   <form action="{{ url_for('antistrat') }}">
@@ -18,6 +24,20 @@
   </form>
 </section>
 {% endif %}
+  </div>
+  <div class="middle">
+{% if map %}{{ map_card(map) }}{% endif %}
+  <section class="card">
+    <h2>Round {{ filters.last_round }} results</h2>
+    <ul class="results flat">
+      {% for row in latest %}
+      {% set home, away = g.teams[row.home_team_id], g.teams[row.away_team_id] %}
+      <li><a href="{{ url_for('match', match_id=row.match_id) }}">
+        <span>{{ chip(home) }} {{ home.name }}</span><strong>{{ row.home_score }}–{{ row.away_score }}</strong><span>{{ chip(away) }} {{ away.name }}</span>
+      </a></li>
+      {% endfor %}
+    </ul>
+  </section>
 <div class="boards">
   {% for stat, mode, rows in boards %}
   <section class="card">
@@ -31,22 +51,13 @@
   </section>
   {% endfor %}
 </div>
-<div class="split">
-  <section>
+  </div>
+  <div>
+  <section class="card">
     <h2>Ladder</h2>
     {{ ladder_table(ladder, filters.season, short=true) }}
     <a class="more" href="{{ url_for('teams', season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">All teams</a>
   </section>
-  <section>
-    <h2>Round {{ filters.last_round }} results</h2>
-    <ul class="results">
-      {% for row in latest %}
-      {% set home, away = g.teams[row.home_team_id], g.teams[row.away_team_id] %}
-      <li><a href="{{ url_for('match', match_id=row.match_id) }}">
-        <span>{{ chip(home) }} {{ home.name }}</span><strong>{{ row.home_score }}–{{ row.away_score }}</strong><span>{{ chip(away) }} {{ away.name }}</span>
-      </a></li>
-      {% endfor %}
-    </ul>
-  </section>
+  </div>
 </div>
 {% endblock %}

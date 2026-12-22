@@ -1,3 +1,12 @@
+{% from "_field.html" import mark, pitch with context %}
+{# Plays drawn one after another, with the last one picked out. #}
+{% macro steps_on(steps, window) %}
+{% for step in steps %}{% set last = loop.last %}
+  {% for action in step.actions if action.type in ('pass', 'run', 'kick', 'error', 'penalty') %}<g data-value="{{ action|sentence }}" data-label="Tackle {{ step.tackle or '–' }}">{{ mark(action, last, action.type in ('pass', 'run', 'kick')) }}</g>{% endfor %}
+  {% if steps|length > 1 and step.x is not none and step.y is not none %}<g class="step"><circle cx="{{ step.x }}" cy="{{ step.y }}" r="{{ 1.7 * window.width / 122 }}"/><text x="{{ step.x }}" y="{{ step.y + 0.75 * window.width / 122 }}">{{ loop.index }}</text></g>{% endif %}
+{% endfor %}
+{% endmacro %}
+
 {# The path of the ball in one play, with a wide unseen line so that it is easy to point at. #}
 {% macro paths(line, look) %}
 <polyline class="hit" points="{{ line.points }}"/><polyline class="path {{ look }}" points="{{ line.points }}" marker-end="url(#end-{{ look }})"/>
@@ -9,8 +18,8 @@
   <defs>{% for name in ('plain', 'marked') %}<marker id="end-{{ name }}" class="{{ name }}" viewBox="0 0 4 4" refX="3.4" refY="2" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 4 2 0 4z"/></marker>{% endfor %}</defs>
   {% if ruck %}<rect class="grass" x="-120" y="-80" width="240" height="160"/>
   <g class="lines">{% for x in range(-120, 121, 10) %}<line x1="{{ x }}" x2="{{ x }}" y1="-80" y2="80"{% if x == 0 %} class="strong"{% endif %}/>{% endfor %}</g>
-  {% else %}<rect class="ingoal" x="-10" y="0" width="120" height="68"/><rect class="grass" x="0" y="0" width="100" height="68"/>
-  <g class="lines">{% for x in range(0, 101, 10) %}<line x1="{{ x }}" x2="{{ x }}" y1="0" y2="68"{% if x in (0, 50, 100) %} class="strong"{% endif %}/>{% if window.left + 2 < x < window.left + window.width - 2 and 0 < x < 100 %}<text x="{{ x }}" y="{{ [window.top + window.height, 68]|min - 1 }}">{{ x if x <= 50 else 100 - x }}</text>{% endif %}{% endfor %}</g>{% endif %}
+  {% else %}{{ pitch(false) }}
+  <g>{% for x in range(0, 101, 10) %}{% if window.left + 2 < x < window.left + window.width - 2 and 0 < x < 100 %}<text x="{{ x }}" y="{{ [window.top + window.height, 68]|min - 1 }}">{{ x if x <= 50 else 100 - x }}</text>{% endif %}{% endfor %}</g>{% endif %}
   {{ caller() }}
 </svg>
 {% endmacro %}

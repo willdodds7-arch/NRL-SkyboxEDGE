@@ -65,7 +65,7 @@
 {{ finding_cards(findings.early) }}
 </details>
 {% elif not findings.lists %}
-<section><h2>What stands out</h2><p class="empty">{% if filters.match %}One match is too few to call anything a trend. <a href="{{ play_link(filters, match=none) }}">Look across all matches</a>{% else %}Nothing stands out by more than normal variation, or there are too few plays to say. It takes at least {{ findings.limits.MIN_PLAYS }} plays from {{ findings.limits.MIN_GAMES }} games on each side.{% if not findings.subject %} Choose a team above to see its early signs and what has changed this season.{% endif %}{% endif %}</p></section>
+<section><h2>What stands out</h2><p class="empty">{% if filters.match %}One match is too few to call anything a trend. <a href="{{ play_link(filters, match=none) }}">Look across all matches</a>{% else %}Nothing stands out by more than normal variation, or there are too few plays to say. It takes at least {{ findings.limits.MIN_PLAYS }} plays from {{ findings.limits.MIN_GAMES }} games on each side.{% if not findings.subject %} Choose a team to see its early signs and what has changed this season.{% endif %}{% endif %}</p></section>
 {% endif %}
 <details class="note rules"><summary>How a finding gets on this page</summary>
   <p>{{ findings.compared }} comparisons were made. The more there are, the more luck can fake, so a trend has to be rarer than that number would explain. The aim is about {{ findings.limits.LUCKY_PER_TEAM }} lucky trend for each team over all {{ findings.limits.PAGES_PER_TEAM }} pages about it{% if findings.subject %}. Early signs are much weaker, and some are always luck{% else %}. Choose a team to see its early signs and recent changes{% endif %}.</p>

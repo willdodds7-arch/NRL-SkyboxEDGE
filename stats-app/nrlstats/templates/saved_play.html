@@ -1,32 +1,35 @@
 {% extends "base.html" %}
-{% from "_field.html" import mark with context %}
-{% from "_paths.html" import canvas with context %}
+{% from "_paths.html" import canvas, steps_on with context %}
 {% from "_playbook.html" import forgets with context %}
 {% block title %}{{ item.title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='search.css') }}">{% endblock %}
 {% block content %}
-<p class="screen"><a href="{{ url_for('playbook', folder=item.folder) }}">Back to {{ item.folder }}</a></p>
-<h1>{{ item.title }}</h1>
-<p class="under"><span>{{ copy.team }} against {{ copy.opponent }}, round {{ copy.round }}, {{ copy.season }}, {{ copy.clock|clock }}</span>{% if in_data %}<a class="screen" href="{{ url_for('play', play_id=copy.steps[0].play_id) }}">Open in the match</a>{% endif %}</p>
+<div class="stage">
+  <div>
+<header class="top-line">
+  <p class="screen"><a href="{{ url_for('playbook', folder=item.folder) }}">Back to {{ item.folder }}</a></p>
+  <h1>{{ item.title }}</h1>
+  <p class="under"><span>{{ copy.team }} against {{ copy.opponent }}, round {{ copy.round }}, {{ copy.season }}, {{ copy.clock|clock }}</span>{% if in_data %}<a class="screen" href="{{ url_for('play', play_id=copy.steps[0].play_id) }}">Open in the match</a>{% endif %}</p>
+</header>
 {{ forgets() }}
-<section class="card good">
+  </div>
+  <div class="middle">
+<section class="card of-field">
   {% call canvas('The saved play, drawn on the field. The steps are listed below.', window) %}
-  {% for step in steps %}{% set last = loop.last %}
-    {% for action in step.actions if action.type in ('pass', 'run', 'kick', 'error', 'penalty') %}<g data-value="{{ action|sentence }}" data-label="Tackle {{ step.tackle or '–' }}">{{ mark(action, last, action.type in ('pass', 'run', 'kick')) }}</g>{% endfor %}
-    {% if steps|length > 1 and step.x is not none and step.y is not none %}<g class="step"><circle cx="{{ step.x }}" cy="{{ step.y }}" r="{{ 1.7 * window.width / 122 }}"/><text x="{{ step.x }}" y="{{ step.y + 0.75 * window.width / 122 }}">{{ loop.index }}</text></g>{% endif %}
-  {% endfor %}
+  {{ steps_on(steps, window) }}
   {% endcall %}
   <p class="legend"><span class="key stroke pass"></span>Pass <span class="key stroke run"></span>Run <span class="key stroke kick"></span>Kick. The team with the ball attacks to the right.</p>
 </section>
-<div class="split">
-  <section>
+  <section class="card">
     <h2>Step by step</h2>
     {% for step in steps %}
     <h3>{% if steps|length > 1 %}{{ loop.index }}. {% endif %}Tackle {{ step.tackle or '–' }}{% if step.result %}, ended in: {{ step.result|lower }}{% endif %}</h3>
     <ol class="steps">{% for action in step.actions %}<li>{{ action|sentence }}</li>{% endfor %}</ol>
     {% endfor %}
-    {% if item.notes %}<h2 class="gap">Notes</h2><p class="written">{{ item.notes }}</p>{% endif %}
   </section>
+{% if item.notes %}<section class="card"><h2>Notes</h2><p class="written">{{ item.notes }}</p></section>{% endif %}
+  </div>
+  <div>
   <section class="card screen">
     <h2>Make it yours</h2>
     <form method="get" class="filters" data-autosubmit><label>Fill the parts from a team's latest line-up
@@ -42,5 +45,6 @@
     </form>
     <details><summary>Remove from playbook</summary><form method="post" action="{{ url_for('remove_saved', number=item.id) }}"><button class="button remove">Remove for good</button></form></details>
   </section>
+  </div>
 </div>
 {% endblock %}

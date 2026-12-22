@@ -44,11 +44,9 @@ def add_to(app, path):
         fill = fill if fill in g.teams else None
         parts = suggested_parts(g.db, item["copy"], fill) if fill else item["parts"]
         steps = with_parts({**item, "parts": parts})
-        spots = [spot for step in steps for thing in step["actions"]
-                 for spot in ((thing["x"], thing["y"]), (thing["end_x"], thing["end_y"])) if None not in spot]
         return render_template(
             "saved_play.html", item=item, copy=item["copy"], steps=steps, parts=parts, fill=fill, limits=LIMITS,
-            window=window(spots or [(50, 34)]), folders=sorted({other["folder"] for other in book.all()}),
+            window=drawing_window(steps), folders=sorted({other["folder"] for other in book.all()}),
             in_data=queries.match_of_play(g.db, item["copy"]["steps"][0]["play_id"]) is not None)
 
     def remove(number):
@@ -58,4 +56,12 @@ def add_to(app, path):
     app.add_url_rule("/playbook", "playbook", playbook, methods=["GET", "POST"])
     app.add_url_rule("/playbook/<int:number>", "saved_play", saved_play, methods=["GET", "POST"])
     app.add_url_rule("/playbook/<int:number>/remove", "remove_saved", remove, methods=["POST"])
+    app.jinja_env.globals["drawing_window"] = drawing_window
     app.jinja_env.globals["playbook_forgets"] = lambda: current_app.config.get("PLAYBOOK_FORGETS", False)
+
+
+def drawing_window(steps):
+    """The part of the field that holds everything in these steps."""
+    spots = [spot for step in steps for thing in step["actions"]
+             for spot in ((thing["x"], thing["y"]), (thing["end_x"], thing["end_y"])) if None not in spot]
+    return window(spots or [(50, 34)])

@@ -155,7 +155,7 @@ def home():
         for key, mode in HEADLINE_BOARDS
     ]
     return render_template(
-        "home.html", boards=boards, latest=latest, ladder=queries.ladder(g.db, filters)[:8],
+        "home.html", map=play_pages.field_map(filters, [("", "", "by all teams", {})]), boards=boards, latest=latest, ladder=queries.ladder(g.db, filters)[:8],
         **filter_context(filters))
 
 
