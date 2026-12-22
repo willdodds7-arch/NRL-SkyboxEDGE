@@ -23,6 +23,7 @@ status.classList.add("wrap");
 let ready = false;
 let turn = 0;
 let keepPlace = false;
+let slow; // timer for pages that take a while
 const places = new Map(); // how far down each address was scrolled
 
 function tell(text, fraction) {
@@ -30,6 +31,12 @@ function tell(text, fraction) {
   words.textContent = text;
   bar.hidden = fraction === undefined;
   if (fraction !== undefined) bar.value = fraction;
+}
+
+// Keeps the message in sight when the visitor is far down the page.
+function float(on) {
+  status.style.cssText = on ? "position: fixed; inset: auto 0 1rem; z-index: 9; width: max-content; margin: auto; "
+    + "padding: .6rem 1rem; border-radius: 2rem; background: var(--ink); color: var(--page);" : "";
 }
 
 const address = () => {
@@ -49,7 +56,7 @@ worker.onmessage = ({ data }) => {
     if (address() !== "/" || turn) ask();
   } else if (data.failed) {
     if (!ready) fail(data.failed);
-    else if (data.turn === turn) { main.style.opacity = ""; tell("That page did not open. Go back and try another."); }
+    else if (data.turn === turn) { settle(); tell("That page did not open. Go back and try another."); }
     console.error(data.failed);
   } else if (data.turn === turn) {
     draw(data.html);
@@ -61,15 +68,26 @@ function fail() {
   tell("The app could not start in this browser, so only this page can be seen. Update the browser, or try another one.");
 }
 
+function settle() {
+  clearTimeout(slow);
+  float(false);
+  main.style.opacity = "";
+  status.hidden = true;
+}
+
 function ask() {
   turn += 1;
   main.style.opacity = ".5";
-  if (ready) worker.postMessage({ turn, address: address() });
+  if (!ready) return;
+  clearTimeout(slow);
+  slow = setTimeout(() => { tell("Working it out…"); float(true); }, 500);
+  worker.postMessage({ turn, address: address() });
 }
 
 function draw(html) {
   const page = new DOMParser().parseFromString(html, "text/html");
   document.title = page.title;
+  settle();
   main.replaceChildren(...page.getElementById("main").childNodes);
   document.querySelector(".top nav").replaceChildren(...page.querySelector(".top nav").childNodes);
   const sheets = [...page.querySelectorAll("link[rel=stylesheet]")]
@@ -85,8 +103,6 @@ function draw(html) {
   for (const link of document.querySelectorAll("link[rel=stylesheet]")) {
     link.disabled = !sheets.includes(link.getAttribute("href"));
   }
-  main.style.opacity = "";
-  status.hidden = true;
   document.querySelector(".tip")?.setAttribute("hidden", "");
   shown = address();
   if (!keepPlace) scrollTo(0, places.get(shown) ?? 0);
