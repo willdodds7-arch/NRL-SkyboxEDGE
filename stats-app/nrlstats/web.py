@@ -6,7 +6,7 @@ from pathlib import Path
 
 from flask import Flask, abort, g, render_template, request, url_for
 
-from . import queries
+from . import matchup, queries
 from .queries import Filters
 from .stats import MODES, POSITIONS, STATS, format_value
 
@@ -63,6 +63,7 @@ def create_app(db_path):
     app.add_url_rule("/players/<player_id>", "player", player)
     app.add_url_rule("/teams", "teams", teams)
     app.add_url_rule("/teams/<team_id>", "team", team)
+    app.add_url_rule("/matchup", "matchup", matchup_page)
     app.add_url_rule("/matches/<match_id>", "match", match)
     app.register_error_handler(404, lambda _error: (render_template("not_found.html"), 404))
     return app
@@ -192,8 +193,8 @@ def player(player_id):
     needed = min(3, filters.last_round - filters.first_round + 1)
     profile, group_size = {}, 0
     if position:
-        profile, group_size = queries.percentiles(
-            g.db, filters, player_id, position, PROFILE, needed)
+        ratings = queries.position_ratings(g.db, filters, position, PROFILE, needed)
+        profile, group_size = ratings.get(player_id, {}), len(ratings)
     return render_template(
         "player.html", person=person, log=log, position=position, profile=profile,
         group_size=group_size, needed=needed, chart_stat=chart_stat, chartable=CHARTABLE,
@@ -256,6 +257,24 @@ def team_result(row, team_id):
         "scored": scored, "conceded": conceded, "margin": margin,
         "result": "Won" if margin > 0 else "Lost" if margin < 0 else "Drew",
     }
+
+
+def matchup_page():
+    filters = read_filters(team=False, position=False)
+    us = read_choice("us", g.teams, next(iter(g.teams)))
+    others = [team_id for team_id in g.teams if team_id != us]
+    them = read_choice("them", others, others[0])
+    needed = min(3, filters.last_round - filters.first_round + 1)
+    ours, theirs, attack, threats = matchup.compare(g.db, filters, us, them, needed)
+
+    def line_breaks(team_id, conceded):
+        return queries.by_position(g.db, filters, team_id, ["line_breaks"], conceded=conceded)
+    return render_template(
+        "matchup.html", us=g.teams[us], them=g.teams[them], ours=ours, theirs=theirs,
+        attack=attack, threats=threats, starters=matchup.STARTERS, flag_at=matchup.FLAG_AT,
+        needed=needed, we_make=line_breaks(us, False), we_concede=line_breaks(us, True),
+        they_make=line_breaks(them, False), they_concede=line_breaks(them, True),
+        **filter_context(filters))
 
 
 def match(match_id):

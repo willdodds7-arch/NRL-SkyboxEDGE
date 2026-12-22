@@ -7,6 +7,7 @@
 <p class="under">Place {{ place }} on the ladder: {{ record.won }} won, {{ record.drawn }} drawn, {{ record.lost }} lost, points difference {{ '%+d'|format(record.difference) }}</p>
 {% endif %}
 {{ filter_bar(filters, season_options, round_options, none, positions) }}
+<p><a href="{{ url_for('matchup', them=club.team_id, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">Match {{ club.name }} up against another team</a></p>
 {% if results %}
 {{ stat_tiles(tiles, totals) }}
 <section class="card">

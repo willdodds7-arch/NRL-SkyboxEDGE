@@ -1,6 +1,7 @@
 """Read-only queries. All values are bound parameters; the only SQL built from
 text comes from the definitions in stats.py, never from a request."""
 
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, replace
 
 from .stats import STATS, aggregate_sql
@@ -164,11 +165,12 @@ def main_position(db, filters, player_id):
     return row["position"] if row else None
 
 
-def percentiles(db, filters, player_id, position, keys, min_games):
-    """How the player compares with others when playing `position`, per game.
+def position_ratings(db, filters, position, keys, min_games):
+    """Rates everyone who has played `position` against each other, per game.
 
-    Returns {key: (value, percentile)} and the size of the comparison group.
-    100 is always best, so statistics where low is good are turned around.
+    Returns {player_id: {key: (value, rating)}}. The rating is the percentage of
+    the other players beaten, so 100 is best, and statistics where low is good
+    are turned around.
     """
     where, values = _where(replace(filters, team=None, position=position))
     columns = ", ".join(f"{aggregate_sql(STATS[key], 'game')} AS {key}" for key in keys)
@@ -177,18 +179,33 @@ def percentiles(db, filters, player_id, position, keys, min_games):
         " GROUP BY s.player_id HAVING COUNT(*) >= ?",
         [*values, min_games],
     ).fetchall()
-    own = next((row for row in group if row["player_id"] == player_id), None)
-    if own is None or len(group) < 2:
-        return {}, len(group)
-    results = {}
+    ratings = {row["player_id"]: {} for row in group}
     for key in keys:
-        others = [row[key] for row in group if row["player_id"] != player_id and row[key] is not None]
-        if own[key] is None or not others:
+        known = sorted(row[key] for row in group if row[key] is not None)
+        if len(known) < 2:
             continue
-        beaten = sum(value < own[key] for value in others) + sum(value == own[key] for value in others) / 2
-        share = 100 * beaten / len(others)
-        results[key] = own[key], round(100 - share if STATS[key].lower_is_better else share)
-    return results, len(group)
+        for row in group:
+            if row[key] is None:
+                continue
+            below = bisect_left(known, row[key])
+            equal = bisect_right(known, row[key]) - below - 1  # not counting this player
+            share = 100 * (below + equal / 2) / (len(known) - 1)
+            rating = round(100 - share if STATS[key].lower_is_better else share)
+            ratings[row["player_id"]][key] = row[key], rating
+    return ratings
+
+
+def position_use(db, filters, team_id):
+    """Who a team has used in each position, most games first, then most recent."""
+    where, values = _where(filters.only_rounds(), team_id=team_id)
+    return db.execute(
+        f"""
+        SELECT s.player_id, p.name, s.position, COUNT(*) AS games
+        {FROM} JOIN players p USING (player_id) WHERE {where}
+        GROUP BY s.player_id, s.position ORDER BY games DESC, MAX(m.round) DESC, p.name
+        """,
+        values,
+    ).fetchall()
 
 
 def team_ranks(db, filters, team_id, keys):

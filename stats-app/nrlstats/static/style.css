@@ -140,3 +140,11 @@ a.column:hover .bar, a.column:focus-visible .bar { filter: brightness(1.18); }
 .narrow { max-width: 34rem; margin-inline: auto; }
 .versus th:nth-child(2), .versus td:nth-child(2) { text-align: center; color: var(--soft); }
 .versus th:first-child, .versus td:first-child, .versus th:last-child, .versus td:last-child { width: 28%; }
+
+.mismatches { list-style: none; margin: 0; padding: 0; }
+.mismatches li { display: grid; grid-template-columns: 2.75rem 1fr; gap: .75rem; padding-block: .7rem; border-top: 1px solid var(--line); }
+.mismatches li:first-child { border-top: 0; padding-top: 0; }
+.mismatches p { margin: 0; }
+.mismatches .why { color: var(--soft); font-size: .875rem; }
+.score-mark { font-size: 1.5rem; line-height: 1.2; }
+tbody th { color: inherit; font-size: inherit; vertical-align: top; }

@@ -32,7 +32,7 @@ def test_every_kind_of_page_and_its_links_work(client):
         assert response.status_code == 200, address
         assert "Sample data." in response.text, address
         waiting.extend(sorted(Links(response.text).found))
-    assert set(kinds) == {"/", "/leaderboards", "/players", "/players/*", "/teams", "/teams/*", "/matches/*"}
+    assert set(kinds) == {"/", "/leaderboards", "/players", "/players/*", "/teams", "/teams/*", "/matches/*", "/matchup"}
 
 
 @pytest.mark.parametrize("stat", STATS)
@@ -49,7 +49,7 @@ def test_every_statistic_has_a_leaderboard(client, stat, by):
     "from=20&to=3", "page=99999999999999999999", "team=ash'--", "season=",
 ])
 def test_nonsense_filters_do_not_break_pages(client, query):
-    for address in ("/", "/leaderboards", "/players", "/players/p001", "/teams", "/teams/ash"):
+    for address in ("/", "/leaderboards", "/players", "/players/p001", "/teams", "/teams/ash", "/matchup"):
         assert client.get(f"{address}?{query}").status_code == 200
 
 
@@ -64,6 +64,11 @@ def test_search_is_literal_and_escaped(client):
     assert "No players match" in client.get("/players?q=%25").text
     page = client.get("/players?q=<script>alert(1)</script>").text
     assert "<script>alert" not in page
+
+
+def test_a_team_is_never_matched_up_with_itself(client):
+    page = client.get("/matchup?us=ash&them=ash").text
+    assert "<h1>Ashbourne Anchors against Banksia Bushrangers</h1>" in page
 
 
 def test_unknown_things_are_not_found(client):

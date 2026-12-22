@@ -144,7 +144,6 @@ def test_percentiles_turn_around_low_is_good_stats(db):
     filters = Filters(2026, 1, 27, position="Prop")
     rows, _ = queries.leaderboard(db, filters, STATS["errors"], "game", min_games=3, limit=1000)
     worst, best = rows[0]["id"], rows[-1]["id"]
-    worst_result, size = queries.percentiles(db, filters, worst, "Prop", ["errors"], 3)
-    best_result, _ = queries.percentiles(db, filters, best, "Prop", ["errors"], 3)
-    assert size == len(rows)
-    assert worst_result["errors"][1] < 5 < 95 < best_result["errors"][1]
+    ratings = queries.position_ratings(db, filters, "Prop", ["errors"], 3)
+    assert len(ratings) == len(rows)
+    assert ratings[worst]["errors"][1] < 5 < 95 < ratings[best]["errors"][1]
