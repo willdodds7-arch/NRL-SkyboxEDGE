@@ -109,7 +109,7 @@ def test_team_ranks_put_the_best_team_first(db):
 
 def test_conceded_by_position_adds_up(db, lines):
     filters = Filters(2026, 1, 10)
-    conceded = queries.conceded_by_position(db, filters, "ash", ["run_metres"])
+    conceded = queries.by_position(db, filters, "ash", ["run_metres"], conceded=True)
     in_range = [row for row in lines if row["season"] == 2026 and row["round"] <= 10]
     games = {row["match_id"] for row in in_range if row["team_id"] == "ash"}
     wingers = [row for row in in_range if row["position"] == "Winger"]
@@ -120,13 +120,13 @@ def test_conceded_by_position_adds_up(db, lines):
     assert change == round(100 * (value / average - 1))
 
 
-def test_rare_events_are_not_called_a_weakness(db):
+def test_rare_events_are_not_called_a_pattern(db):
     seen = set()
     for team in queries.teams(db):
-        for cells in queries.conceded_by_position(db, Filters(2026, 1, 27), team["team_id"], ["tries"]).values():
-            value, change, weak = cells["tries"]
-            seen.add(weak)
-            if weak:
+        for cells in queries.by_position(db, Filters(2026, 1, 27), team["team_id"], ["tries"]).values():
+            value, change, stands_out = cells["tries"]
+            seen.add(stands_out)
+            if stands_out:
                 assert change >= 15 and value * 26 > 10
     assert seen == {True, False}
 

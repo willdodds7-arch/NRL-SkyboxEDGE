@@ -56,7 +56,14 @@ data provider is [Stats Perform](https://www.statsperform.com/team-performance/r
 
 Then write a small script that turns the source into the files below, and run
 `python manage.py import path/to/folder`. Nothing else changes. An import replaces
-all the data, and only when every row is valid. Keep licensed files and keys out of
+all the data, and only when every row is valid.
+
+Each week, put the new round in a folder of its own and add it:
+`python manage.py import path/to/round --add`. It needs `source.json` with the same
+name, plus only the files that have something new. Adding a match again replaces
+it, so corrections are safe to load. Real data can never be added to sample data.
+
+ Keep licensed files and keys out of
 git: `data/` and `.env` are already ignored.
 
 - `source.json`: `{"name": "...", "is_sample": false, "terms_url": "https://...", "terms_checked": true}`

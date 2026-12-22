@@ -2,8 +2,9 @@
 
 This is the seam for a real data source: write a small adapter that produces
 these files, and nothing else in the app has to change. The format is described
-in README.md. An import replaces the whole database, and only if every row is
-valid, so a bad file can never leave the app half updated.
+in README.md. An import either replaces everything or adds
+to what is there, and only if every row is valid, so a bad file can never leave
+the app half updated.
 """
 
 import csv
@@ -92,11 +93,12 @@ KEYS = {
 }
 
 
-def _read_csv(folder, name, errors, warnings):
+def _read_csv(folder, name, errors, warnings, optional=False):
     path = folder / f"{name}.csv"
     columns = FILES[name]
     if not path.exists():
-        errors.append(f"{path.name}: file is missing")
+        if not optional:
+            errors.append(f"{path.name}: file is missing")
         return []
     rows, seen = [], set()
     with path.open(newline="", encoding="utf-8-sig") as handle:
@@ -198,14 +200,54 @@ def _check_references(data, errors, warnings):
         warnings.append(f"{mismatched} team scores differ from the points of the players in that match")
 
 
-def import_folder(folder, db_path):
-    """Validate `folder` and swap it in as the new database. Returns a summary."""
+def _merge_existing(db_path, source, data, errors):
+    """Put the rows already in the database underneath the new ones.
+
+    A new row replaces the old one with the same key. When a match has new
+    player rows they replace all its old ones, so a corrected line-up leaves
+    nobody behind.
+    """
+    with closing(sqlite3.connect(db_path)) as db:
+        db.row_factory = sqlite3.Row
+        current = db.execute("SELECT name, is_sample FROM source").fetchone()
+        if (current["name"], bool(current["is_sample"])) != (source["name"], source["is_sample"]):
+            errors.append(
+                f"source.json: the database holds {current['name']!r}, so {source['name']!r} cannot be"
+                " added to it. Import without --add to replace it")
+            return data
+        replaced = {row["match_id"] for row in data["player_match_stats"]}
+        merged = {}
+        for name, columns in FILES.items():
+            rows = {}
+            for old in db.execute(f"SELECT {', '.join(columns)} FROM {name}"):
+                if name == "player_match_stats" and old["match_id"] in replaced:
+                    continue
+                rows[tuple(old[key] for key in KEYS[name])] = {**dict(old), "_where": f"existing {name}"}
+            for new in data[name]:
+                rows[tuple(new[key] for key in KEYS[name])] = new
+            merged[name] = list(rows.values())
+    return merged
+
+
+def import_folder(folder, db_path, add=False):
+    """Validate `folder` and load it. Returns a summary.
+
+    Replaces the database, or with `add` keeps what is there and adds to it. An
+    addition only needs the files that have something new in them.
+    """
     folder, db_path = Path(folder), Path(db_path)
     errors, warnings = [], []
     if not folder.is_dir():
         raise ImportFailed([f"{folder} is not a folder"])
     source = _read_source(folder, errors)
-    data = {name: _read_csv(folder, name, errors, warnings) for name in FILES}
+    if add and not db_path.exists():
+        errors.append("There is no data to add to yet. Import without --add first")
+    data = {name: _read_csv(folder, name, errors, warnings, optional=add) for name in FILES}
+    counts = {name: len(rows) for name, rows in data.items()}
+    if add and not any(counts.values()):
+        errors.append(f"{folder} has no rows to add")
+    if not errors and add:
+        data = _merge_existing(db_path, source, data, errors)
     if not errors:
         _check_references(data, errors, warnings)
         if not data["matches"]:
@@ -233,5 +275,4 @@ def import_folder(folder, db_path):
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
         raise
-    return {"source": source["name"], "warnings": warnings,
-            "counts": {name: len(rows) for name, rows in data.items()}}
+    return {"source": source["name"], "warnings": warnings, "counts": counts}

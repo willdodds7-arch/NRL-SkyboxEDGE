@@ -212,26 +212,27 @@ def team_ranks(db, filters, team_id, keys):
     return results
 
 
-def conceded_by_position(db, filters, team_id, keys):
-    """What opponents in each position do against a team, next to the league average.
+def by_position(db, filters, team_id, keys, conceded=False):
+    """What a team does from each position, or concedes to it, next to the league average.
 
     Both wingers count together, as do centres, props and so on. Returns
-    {position: {key: (per game, percent above or below the league average, weak)}}.
-    `weak` needs 15% more than average, and an average of at least 10 over the
-    games played, so that one or two rare events are not called a weakness.
+    {position: {key: (per game, percent above or below the league average, stands_out)}}.
+    `stands_out` needs 15% more than average, and an average of at least 10 over the
+    games played, so that one or two rare events are not called a pattern.
     """
     where, values = _where(filters.only_rounds())
     columns = ", ".join(f"{aggregate_sql(STATS[key], 'game')} AS {key}" for key in keys)
+    side = OPPONENT if conceded else "s.team_id"
     results = {}
     for row in db.execute(
         f"""
         SELECT s.position, COUNT(DISTINCT s.match_id) AS games, {columns} {FROM}
-        WHERE {where} AND {OPPONENT} = ? GROUP BY s.position
+        WHERE {where} AND {side} = ? GROUP BY s.position
         """,
         [*values, team_id],
     ):
         results[row["position"]] = dict(row)
-    # Every team in every match concedes to someone, so the league average is per team per match.
+    # Both sides of a match count, so the league average is per team per match.
     average_columns = ", ".join(
         f"SUM({STATS[key].value}) * 1.0 / NULLIF(COUNT(DISTINCT CASE WHEN {STATS[key].value}"
         f" IS NOT NULL THEN s.match_id || ' ' || s.team_id END), 0) AS {key}" for key in keys)
@@ -245,8 +246,8 @@ def conceded_by_position(db, filters, team_id, keys):
                 change = None
                 if own[key] is not None and row[key]:
                     change = round(100 * (own[key] / row[key] - 1))
-                weak = change is not None and change >= 15 and row[key] * own["games"] >= 10
-                compared[key] = own[key], change, weak
+                stands_out = change is not None and change >= 15 and row[key] * own["games"] >= 10
+                compared[key] = own[key], change, stands_out
             results[row["position"]] = compared
     return results
 

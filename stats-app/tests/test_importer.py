@@ -1,6 +1,7 @@
 import csv
 import json
 import shutil
+import sqlite3
 
 import pytest
 
@@ -64,6 +65,71 @@ def test_real_data_needs_its_terms_checked(folder, tmp_path):
     import_folder(folder, tmp_path / "nrl.db")
     page = create_app(tmp_path / "nrl.db").test_client().get("/").text
     assert "Sample data." not in page and "Some provider" in page
+
+
+def only_rounds(sample, target, rounds, season="2026"):
+    """A folder with just these rounds of one season, and the teams and players."""
+    shutil.copytree(sample["csv"], target)
+    ids = set()
+
+    def pick(rows):
+        chosen = [r for r in rows if r["season"] == season and int(r["round"]) in rounds]
+        ids.update(r.get("match_id") for r in chosen)
+        return chosen
+    edit(target, "matches", pick)
+    edit(target, "byes", pick)
+    edit(target, "player_match_stats", lambda rows: [r for r in rows if r["match_id"] in ids])
+    return target
+
+
+def tables(database):
+    with sqlite3.connect(database) as db:
+        return {name: sorted(db.execute(f"SELECT * FROM {name}"))
+                for name in ("teams", "players", "matches", "byes", "player_match_stats")}
+
+
+def test_adding_a_week_equals_importing_it_all_at_once(sample, tmp_path):
+    import_folder(only_rounds(sample, tmp_path / "both", {1, 2}), tmp_path / "both.db")
+    import_folder(only_rounds(sample, tmp_path / "one", {1}), tmp_path / "weekly.db")
+    second = only_rounds(sample, tmp_path / "two", {2})
+    (second / "teams.csv").unlink()
+    (second / "players.csv").unlink()
+    result = import_folder(second, tmp_path / "weekly.db", add=True)
+    assert result["counts"]["matches"] == 8
+    assert tables(tmp_path / "weekly.db") == tables(tmp_path / "both.db")
+    # Adding the same week again changes nothing.
+    import_folder(second, tmp_path / "weekly.db", add=True)
+    assert tables(tmp_path / "weekly.db") == tables(tmp_path / "both.db")
+
+
+def test_a_corrected_match_replaces_its_old_line_up(sample, tmp_path):
+    week = only_rounds(sample, tmp_path / "week", {1})
+    import_folder(week, tmp_path / "nrl.db")
+    before = tables(tmp_path / "nrl.db")["player_match_stats"]
+    removed = {}
+
+    def drop_first(rows):
+        removed.update(rows[0])
+        return rows[1:]
+    edit(week, "player_match_stats", drop_first)
+    import_folder(week, tmp_path / "nrl.db", add=True)
+    after = tables(tmp_path / "nrl.db")["player_match_stats"]
+    gone = set(before) - set(after)
+    assert [row[:2] for row in gone] == [(removed["match_id"], removed["player_id"])]
+
+
+def test_real_data_is_never_added_to_sample_data(folder, tmp_path):
+    import_folder(folder, tmp_path / "nrl.db")
+    (folder / "source.json").write_text(json.dumps({
+        "name": "Some provider", "is_sample": False,
+        "terms_url": "https://example.com/terms", "terms_checked": True}))
+    with pytest.raises(ImportFailed, match="cannot be added"):
+        import_folder(folder, tmp_path / "nrl.db", add=True)
+
+
+def test_adding_needs_something_to_add_to(folder, tmp_path):
+    with pytest.raises(ImportFailed, match="no data to add to"):
+        import_folder(folder, tmp_path / "nrl.db", add=True)
 
 
 def test_missing_statistics_show_as_not_recorded(folder, tmp_path):

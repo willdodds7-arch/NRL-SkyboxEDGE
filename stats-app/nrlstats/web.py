@@ -22,7 +22,7 @@ PROFILE = ["tries", "try_assists", "line_breaks", "tackle_breaks", "run_metres",
            "tackles", "tackle_efficiency", "errors"]
 SCOUTING = ["tries", "line_breaks", "run_metres", "post_contact_metres", "tackle_breaks",
             "offloads", "kick_metres", "errors", "penalties_conceded"]
-CONCEDED = ["tries", "line_breaks", "run_metres", "tackle_breaks"]
+BY_POSITION = ["tries", "line_breaks", "run_metres", "tackle_breaks"]
 RANKINGS = {"players": "Players", "teams": "Teams", "conceded": "Teams, by what they concede"}
 CHARTABLE = [key for key, stat in STATS.items() if not stat.is_rate]
 
@@ -236,7 +236,10 @@ def team(team_id):
         "team.html", club=club, results=results, margins=margins, top=top, place=place,
         record=table[place - 1] if place else None, squad=squad, tiles=TEAM_TILES,
         ranks=queries.team_ranks(g.db, filters, team_id, SCOUTING),
-        conceded=queries.conceded_by_position(g.db, filters, team_id, CONCEDED), conceded_keys=CONCEDED,
+        by_position=[
+            queries.by_position(g.db, filters, team_id, BY_POSITION, conceded=conceded)
+            for conceded in (False, True)],
+        position_keys=BY_POSITION,
         totals=queries.summary(g.db, filters.only_rounds(), TEAM_TILES, team_id=team_id),
         **filter_context(filters))
 
