@@ -196,7 +196,7 @@ main:has(> .stage) { max-width: none; padding-bottom: 1.5rem; }
 .stage { display: grid; gap: 1.1rem; grid-template-columns: 18rem minmax(0, 1fr) 20rem; align-items: start; }
 .stage > div { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; align-content: start; min-width: 0; }
 .stage section, .stage h1, .stage .lead, .stage .filters, .stage .types { margin: 0; }
-.stage .types { flex-wrap: nowrap; font-size: .875rem; }
+.stage .types { font-size: .875rem; }
 .stage .types a { padding-inline: .55rem; white-space: nowrap; }
 .stage .top-line { display: grid; gap: .6rem; }
 .stage .top-line p { margin: 0; }
@@ -217,6 +217,7 @@ main:has(> .stage) { max-width: none; padding-bottom: 1.5rem; }
 .pick strong { display: block; font-weight: 600; line-height: 1.3; }
 .pick .share { display: grid; grid-template-columns: auto 1fr auto; gap: .6rem; align-items: center; margin-top: .45rem; font-size: .8125rem; color: var(--soft); }
 .pick b { color: var(--ink); font-size: 1rem; font-variant-numeric: tabular-nums; }
+@media (min-width: 821px) { .stage .types { display: grid; grid-template-columns: 1fr 1fr; width: auto; text-align: center; } }
 @media (min-width: 1101px) and (min-height: 600px) {
   body:has(.stage) { display: flex; flex-direction: column; height: 100vh; height: 100dvh; }
   body:has(.stage) footer { width: 100%; max-width: none; padding-block: .4rem; border-top: 1px solid var(--line); font-size: .8125rem; }

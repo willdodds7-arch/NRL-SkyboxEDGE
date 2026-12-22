@@ -19,7 +19,7 @@
     <a class="brand" href="{{ url_for('home') }}">NRL stats</a>
     <nav aria-label="Main">
       {% for name, links in [
-        ('Prepare', [('antistrat', 'Anti-strat', ['antistrat', 'tell', 'sheet', 'quiz']), ('matchup', 'Match-up', ['matchup']), ('insights', 'Insights', ['insights'])]),
+        ('Prepare', [('antistrat', 'Anti-strat', ['antistrat', 'tell', 'sheet', 'quiz', 'practice']), ('matchup', 'Match-up', ['matchup']), ('insights', 'Insights', ['insights'])]),
         ('Plays', [('plays', 'Plays', ['plays', 'play']), ('search', 'Search', ['search', 'similar']), ('playbook', 'Playbook', ['playbook', 'saved_play']), ('analysis_value', 'Analysis', analysis_tabs|map(attribute=0)|list)]),
         ('Season', [('teams', 'Teams', ['teams', 'team']), ('players', 'Players', ['players', 'player']), ('leaderboards', 'Leaderboards', ['leaderboards'])]),
       ] %}

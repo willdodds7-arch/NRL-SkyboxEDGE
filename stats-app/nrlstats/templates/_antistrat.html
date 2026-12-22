@@ -2,7 +2,7 @@
 {% from "_field.html" import pitch %}
 {% macro tabs(filters, us, them) %}
 <nav class="types" aria-label="Anti-strat">
-  {% for endpoint, label in (('antistrat', 'Tells'), ('sheet', 'Game sheet'), ('quiz', 'Read the play')) %}<a href="{{ antistrat_link(endpoint, filters, us.team_id, them.team_id) }}"{% if request.endpoint == endpoint or (endpoint, request.endpoint) == ('antistrat', 'tell') %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  {% for endpoint, label in (('antistrat', 'Tells'), ('sheet', 'Game sheet'), ('quiz', 'Read the play'), ('practice', 'Practice')) %}<a href="{{ antistrat_link(endpoint, filters, us.team_id, them.team_id) }}"{% if request.endpoint == endpoint or (endpoint, request.endpoint) == ('antistrat', 'tell') %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
 </nav>
 {% endmacro %}
 
