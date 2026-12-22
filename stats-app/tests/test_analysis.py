@@ -254,3 +254,19 @@ def test_no_column_of_plays_hides_a_name_the_queries_use(db):
 def test_other_pages_show_the_values(site):
     assert "The ball was worth" in site.get(f"/plays/{MATCH}-005").text
     assert "Who was on top" in site.get(f"/matches/{MATCH}").text
+
+
+def test_the_points_field_follows_the_chosen_tackle(site):
+    page = site.get("/analysis?tackle=5").text
+    assert "worth on tackle 5" in page and page.count('class="band') == 10
+    row = re.search(r"<tr><th>5</th>(.*?)</tr>", page, re.S)[1]
+    drawn = re.search(r'<svg class="field".*?</svg>', page, re.S)[0]
+    assert re.findall(r">([+−]?\d+\.\d)</td>", row) == re.findall(r">([+−]?\d+\.\d)</text>", drawn)
+    assert "worth on tackle 1" in site.get("/analysis?tackle=99").text
+
+
+def test_the_last_tackle_field_agrees_with_the_guide(db, site):
+    page = site.get("/analysis/last-tackle").text
+    zones = decisions.Guide(db, 2026).zones
+    assert page.count('class="band') == len(zones)
+    assert len(re.findall(r'class="band choice-\d', page)) == sum(zone["proven"] for zone in zones)

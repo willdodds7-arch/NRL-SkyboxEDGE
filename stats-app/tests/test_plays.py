@@ -710,3 +710,20 @@ def test_other_filters_do_not_use_what_was_saved(plays, tmp_path):
     assert "987654" in client.get("/plays?type=kick&team=raiders").text
     for more in ("&side=Left", "&from=2", "&marked=yes", "&at=start"):
         assert "987654" not in client.get(f"/plays?type=kick&team=raiders{more}").text
+
+
+def test_the_field_on_a_matchup_counts_each_view(site):
+    for side, who in (("we-make", "team=eels"), ("they-allow", "vs=raiders"), ("they-make", "team=raiders"), ("we-allow", "vs=eels")):
+        page = site.get(f"/matchup?us=eels&them=raiders&map=kicks&by={side}&from=3&to=9").text
+        counted = int(re.search(r'<p class="note">([\d,]+) in \d+ games?\.', page)[1].replace(",", ""))
+        assert counted == shown(site.get(f"/plays?type=kick&{who}&from=3&to=9").text) > 0
+    assert "them=raiders" in re.search(r'href="([^"]+)">Errors</a>', page)[1]  # switching keeps the teams
+
+
+def test_the_field_on_a_match_page_shows_only_that_match(plays, site):
+    match_id = rows(plays, "plays")[0]["match_id"]
+    page = site.get(f"/matches/{match_id}?map=kicks&by=away").text
+    both = [int(re.search(r'<p class="note">([\d,]+) in 1 game\.', site.get(f"/matches/{match_id}?map=kicks&by={side}").text)[1])
+            for side in ("home", "away")]
+    assert sum(both) == shown(site.get(f"/plays?type=kick&match={match_id}").text)
+    assert page.count('<line class="path') == both[1]

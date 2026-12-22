@@ -4,7 +4,11 @@
 {% set measure = (stat.label if stat.is_rate or mode == 'total' else stat.label ~ ' ' ~ mode_options[mode]|lower) ~ (' conceded' if by == 'conceded' else '') %}
 {% block title %}{{ measure }} leaderboard{% endblock %}
 {% block content %}
-<h1>{{ measure }}</h1>
+<div class="stage two">
+  <div>
+<header class="top-line">
+  <h1>{{ measure }}</h1>
+</header>
 {% call filter_bar(filters, season_options, round_options, g.teams.values(), positions) %}
   <label>Statistic
     <select name="stat">
@@ -30,16 +34,18 @@
   {% if by == 'conceded' %}These are the opponents' figures against each team. With a team chosen, they are that team's figures against each opponent.
   {% elif stat.lower_is_better %}The most is listed first, and fewer is better.{% endif %}
 </p>
+  </div>
+  <div class="middle">
 {% if rows %}
 <div class="scroll"><table>
-  <thead><tr><th class="n">#</th><th>{{ 'Team' if by_team else 'Player' }}</th>{% if not by_team %}<th>Team</th>{% endif %}<th class="n">Games</th><th class="n">{{ measure }}</th></tr></thead>
+  <thead><tr><th class="n">#</th><th>{{ 'Team' if by_team else 'Player' }}</th>{% if not by_team %}<th>Team</th>{% endif %}<th class="n">Games</th><th class="n">{{ measure }}</th><th class="share-bar" aria-hidden="true"></th></tr></thead>
   <tbody>
   {% for row in rows %}
     <tr>
       <td class="n rank">{{ row.rank }}</td>
       {% if by_team %}<td>{{ team_link(g.teams[row.id], filters.season) }}</td>
       {% else %}<td>{{ player_link(row.id, row.name, filters.season) }}</td><td>{% for team in team_rows(row.team_ids) %}{{ chip(team) }} {% endfor %}</td>{% endif %}
-      <td class="n">{{ row.games }}</td><td class="n strong">{{ show(stat.key, row.value, mode) }}</td>
+      <td class="n">{{ row.games }}</td><td class="n strong">{{ show(stat.key, row.value, mode) }}</td><td class="share-bar" aria-hidden="true"><div class="meter"><span style="width:{{ '%.1f'|format(100 * (row.value or 0) / top if top else 0) }}%"></span></div></td>
     </tr>
   {% endfor %}
   </tbody>
@@ -48,4 +54,6 @@
 <p class="empty">Nobody matches these filters. Try a lower minimum or more rounds.</p>
 {% endif %}
 {{ pager(page, page_size, total) }}
+  </div>
+</div>
 {% endblock %}

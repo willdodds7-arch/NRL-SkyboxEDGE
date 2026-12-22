@@ -2,21 +2,18 @@
 {% from "_parts.html" import chip, team_link, player_link with context %}
 {% set home, away = sides[0], sides[1] %}
 {% from "_analysis.html" import flow_chart with context %}
+{% from "_map.html" import map_card with context %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='analysis.css') }}">{% endblock %}
 {% block title %}{{ home[0].name }} v {{ away[0].name }}{% endblock %}
 {% block content %}
-<h1 class="score"><span>{{ home[0].name }}</span> <strong>{{ home[1] }}–{{ away[1] }}</strong> <span>{{ away[0].name }}</span></h1>
-{% if has_plays() %}<p class="under center"><a href="{{ url_for('plays', season=game.season, match=game.match_id, type='pass') }}">See every play from this match</a></p>{% endif %}
-<p class="under center">{{ 'Finals round' if game.stage == 'finals' else 'Round' }} {{ game.round }}, season {{ game.season }}, played {{ game.date }}</p>
-{% set flow = match_flow(game) %}
-{% if flow %}
+<div class="stage">
+  <div>
+<header class="top-line">
+  <h1 class="versus-score">{% for club, score, _ in sides %}<span>{{ club.name }}</span> <strong>{{ score }}</strong> {% endfor %}</h1>
+  <p class="under">{{ 'Finals round' if game.stage == 'finals' else 'Round' }} {{ game.round }}, season {{ game.season }}, played {{ game.date }}</p>
+  {% if map %}<p><a href="{{ url_for('plays', season=game.season, match=game.match_id, type='pass') }}">See every play from this match</a></p>{% endif %}
+</header>
 <section class="card">
-  <h2>Who was on top</h2>
-  {{ flow_chart(flow, game) }}
-  <p class="note">The further the line is from the middle, the more that team had gained in recent minutes, in points. <a href="{{ url_for('analysis_flow', season=game.season, match=game.match_id) }}">See the biggest swings and the plays behind them</a></p>
-</section>
-{% endif %}
-<section class="card narrow">
   <h2>Team comparison</h2>
   <table class="versus">
     <thead><tr><th class="n">{{ chip(home[0]) }}</th><th>Statistic</th><th>{{ chip(away[0]) }}</th></tr></thead>
@@ -27,28 +24,21 @@
     </tbody>
   </table>
 </section>
-<section>
-  <h2>What was different in this game</h2>
-  <div class="split">
-    {% for club, items in unusual %}
-    <div class="card">
-      <h3>{{ chip(club) }} {{ club.name }}</h3>
-      {% if items %}
-      <ul class="different">
-        {% for item in items %}
-        <li><span class="place {{ 'good' if item.good else 'poor' }}">{{ 'Better' if item.good else 'Worse' }}</span> {% if item.unusual %}<strong>Unusual.</strong> {% endif %}{% if item.topic.against %}Opponents'{% else %}Own{% endif %} {{ item.topic.words }}: {{ show(item.topic.key, item.value) }}, against a normal {{ show(item.topic.key, item.normal, 'game') }}</li>
-        {% endfor %}
-      </ul>
-      {% else %}<p>There are too few other games this season to compare.</p>{% endif %}
-    </div>
-    {% endfor %}
   </div>
-  <p class="note">These are the largest differences from each team's other games this season. Unusual means roughly 1 game in 20. The rest are within the team's normal range, so do not read much into them.</p>
+  <div class="middle">
+{% if map %}{{ map_card(map) }}{% endif %}
+{% set flow = match_flow(game) %}
+{% if flow %}
+<section class="card">
+  <h2>Who was on top</h2>
+  {{ flow_chart(flow, game) }}
+  <p class="note">The further the line is from the middle, the more that team had gained in recent minutes, in points. <a href="{{ url_for('analysis_flow', season=game.season, match=game.match_id) }}">See the biggest swings and the plays behind them</a></p>
 </section>
+{% endif %}
 {% for club, score, lines in sides %}
-<section>
+<section class="card">
   <h2>{{ team_link(club, game.season) }}</h2>
-  <div class="scroll"><table>
+  <div class="scroll bare"><table>
     <thead><tr><th class="n">#</th><th>Player</th><th>Position</th><th class="n">Mins</th>{% for label in ['Points', 'Tries', 'Try assists', 'Line breaks', 'Runs', 'Run metres', 'Tackles', 'Missed', 'Errors'] %}<th class="n">{{ label }}</th>{% endfor %}</tr></thead>
     <tbody>
     {% for row in lines %}
@@ -58,4 +48,21 @@
   </table></div>
 </section>
 {% endfor %}
+  </div>
+  <div>
+    {% for club, items in unusual %}
+    <section class="card">
+      <h2>What was different for {{ club.name }}</h2>
+      {% if items %}
+      <ul class="different">
+        {% for item in items %}
+        <li><span class="place {{ 'good' if item.good else 'poor' }}">{{ 'Better' if item.good else 'Worse' }}</span> {% if item.unusual %}<strong>Unusual.</strong> {% endif %}{% if item.topic.against %}Opponents'{% else %}Own{% endif %} {{ item.topic.words }}: {{ show(item.topic.key, item.value) }}, against a normal {{ show(item.topic.key, item.normal, 'game') }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}<p>There are too few other games this season to compare.</p>{% endif %}
+    </section>
+    {% endfor %}
+  <p class="note">These are the largest differences from each team's other games this season. Unusual means roughly 1 game in 20. The rest are within the team's normal range, so do not read much into them.</p>
+  </div>
+</div>
 {% endblock %}

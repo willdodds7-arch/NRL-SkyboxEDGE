@@ -38,8 +38,23 @@
 {% endif %}
 {% endmacro %}
 {% block content %}
-<h1>{% if filters.team %}{{ g.teams[filters.team].name }} insights{% else %}Insights{% endif %}</h1>
+<div class="stage two">
+  <div>
+<header class="top-line">
+  <h1>{% if filters.team %}{{ g.teams[filters.team].name }} insights{% else %}Insights{% endif %}</h1>
+</header>
 {{ filter_bar(filters, season_options, round_options, g.teams.values()) }}
+<section class="card">
+  <h2>How an insight gets on this page</h2>
+  <ul class="note">
+    <li><strong>Early sign:</strong> a gap big enough to matter, with at least {{ rules.MIN_GAMES }} games on each side. Metres must differ by 10%, counts such as errors by a third of the higher number, and tackle efficiency by a third of the higher miss rate (between 2 and 10 points).</li>
+    <li><strong>Trend:</strong> also so clear that luck would produce it in fewer than 1 in 1,000 comparisons, whichever single game is left out. A change needs at least {{ rules.CHANGE_GAMES }} games on each side.</li>
+    <li><strong>Strong trend:</strong> it was already a trend {{ rules.LATER_GAMES }} games ago, and those games show it too.</li>
+  </ul>
+  <p class="note">The app tries every game a change could have started from and keeps the clearest. The numbers show what is different but not why, so check the video before acting. The size limits and the advice are guesses for coaches to correct.</p>
+</section>
+  </div>
+  <div class="middle">
 <section>
   <h2>What has changed</h2>
   {% if not changes|selectattr('is_trend')|list %}
@@ -58,13 +73,6 @@
   <p class="note">Most teams gain more metres and make fewer errors when they win, so this only lists where the gap between their wins and losses is unlike other teams'. {% if winning %}Dark columns are wins and pale ones losses. {% endif %}This is what happened in wins, not why they won: a team that is ahead also plays differently.</p>
 </section>
 {% endif %}
-<section>
-  <h2>How an insight gets on this page</h2>
-  <ul class="note">
-    <li><strong>Early sign:</strong> a gap big enough to matter, with at least {{ rules.MIN_GAMES }} games on each side. Metres must differ by 10%, counts such as errors by a third of the higher number, and tackle efficiency by a third of the higher miss rate (between 2 and 10 points).</li>
-    <li><strong>Trend:</strong> also so clear that luck would produce it in fewer than 1 in 1,000 comparisons, whichever single game is left out. A change needs at least {{ rules.CHANGE_GAMES }} games on each side.</li>
-    <li><strong>Strong trend:</strong> it was already a trend {{ rules.LATER_GAMES }} games ago, and those games show it too.</li>
-  </ul>
-  <p class="note">The app tries every game a change could have started from and keeps the clearest. The numbers show what is different but not why, so check the video before acting. The size limits and the advice are guesses for coaches to correct.</p>
-</section>
+  </div>
+</div>
 {% endblock %}

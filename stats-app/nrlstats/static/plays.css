@@ -51,7 +51,17 @@ marker.marked path { fill: var(--marked); }
 .zone text { font-size: 3.4px; font-weight: 600; }
 .zone:hover rect, .zone:focus-visible rect { stroke: #fff; stroke-width: .5; }
 .zone:focus-visible { outline: none; }
-@media (min-width: 48rem) { .field { max-width: 60rem; margin-inline: auto; } .field text:not(.number, .club), .field .way { font-size: 1.7px; } .zone text { font-size: 2.2px; } }
+@media (min-width: 48rem) { .field { max-width: 60rem; margin-inline: auto; } .field text:not(.number, .club), .field .way { font-size: 1.7px; } .field .zone text { font-size: 2.6px; } .field .band text { font-size: 2.8px; } }
+.band text { font-size: 3px; font-weight: 700; paint-order: stroke; stroke: var(--turf); stroke-width: .7; }
+.band rect { fill: #fff; }
+.field .band .usual { font-size: 2.2px; font-weight: 500; }
+@media (max-width: 40rem) { .band .usual { display: none; } } /* too small to read; the list below the field has it */
+.band.up rect, .band.choice-1 rect { fill: var(--bar); }
+.band.down rect { fill: var(--loss); }
+.band.choice-2 rect { fill: var(--second); }
+.band.choice-3 rect { fill: var(--third); }
+.band:hover rect, .band:focus-visible rect { stroke: #fff; stroke-width: .5; }
+.band:focus-visible { outline: none; }
 
 /* On the page for one play, each kind of step has its own line. */
 g > .path { opacity: 1; stroke-width: .5; }

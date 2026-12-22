@@ -174,8 +174,9 @@ def leaderboards():
     page = read_page()
     rows, total = queries.leaderboard(
         g.db, filters, stat, mode, by, min_games, PAGE_SIZE, (page - 1) * PAGE_SIZE)
+    top = rows if page == 1 else queries.leaderboard(g.db, filters, stat, mode, by, min_games, 1)[0]
     return render_template(
-        "leaderboards.html", rows=rows, total=total, page=page, page_size=PAGE_SIZE,
+        "leaderboards.html", rows=rows, top=max((row["value"] or 0 for row in top), default=0), total=total, page=page, page_size=PAGE_SIZE,
         stat=stat, mode=mode, mode_options=modes, by=by, rankings=RANKINGS, min_games=min_games,
         min_games_options=MIN_GAMES, **filter_context(filters))
 
@@ -202,7 +203,8 @@ def player(player_id):
         ratings = queries.position_ratings(g.db, filters, position, PROFILE, needed)
         profile, group_size = ratings.get(player_id, {}), len(ratings)
     return render_template(
-        "player.html", person=person, map=play_pages.field_map(filters, player=player_id), log=log, position=position, profile=profile,
+        "player.html", person=person, map=play_pages.field_map(
+            filters, [("", "", f"by {person['name']}", {"player": player_id})]), log=log, position=position, profile=profile,
         group_size=group_size, needed=needed, chart_stat=chart_stat, chartable=CHARTABLE,
         tiles=PLAYER_TILES, totals=queries.summary(g.db, filters, PLAYER_TILES, player_id=player_id),
         history=queries.player_seasons(g.db, player_id),
@@ -240,7 +242,7 @@ def team(team_id):
     squad_filters = Filters(filters.season, filters.first_round, filters.last_round, team_id, filters.position)
     squad, _ = queries.player_list(g.db, squad_filters, limit=200)
     return render_template(
-        "team.html", club=club, map=play_pages.field_map(filters, team=team_id), results=results, margins=margins, top=top, place=place,
+        "team.html", club=club, map=play_pages.field_map(filters, play_pages.team_sides(team_id)), results=results, margins=margins, top=top, place=place,
         record=table[place - 1] if place else None, squad=squad, tiles=TEAM_TILES,
         ranks=queries.team_ranks(g.db, filters, team_id, SCOUTING),
         by_position=[
@@ -288,8 +290,14 @@ def matchup_page():
 
     def line_breaks(team_id, conceded):
         return queries.by_position(g.db, filters, team_id, ["line_breaks"], conceded=conceded)
+    our_name, their_name = g.teams[us]["name"], g.teams[them]["name"]
+    field = play_pages.field_map(filters, [
+        ("we-make", "We make", f"by {our_name}", {"team": us}),
+        ("they-allow", "They allow", f"against {their_name}", {"vs": them}),
+        ("they-make", "They make", f"by {their_name}", {"team": them}),
+        ("we-allow", "We allow", f"against {our_name}", {"vs": us})])
     return render_template(
-        "matchup.html", us=g.teams[us], them=g.teams[them], ours=ours, theirs=theirs,
+        "matchup.html", us=g.teams[us], them=g.teams[them], map=field, ours=ours, theirs=theirs,
         attack=attack, threats=threats, starters=matchup.STARTERS, flag_at=matchup.FLAG_AT,
         needed=needed, we_make=line_breaks(us, False), we_concede=line_breaks(us, True),
         they_make=line_breaks(them, False), they_concede=line_breaks(them, True),
@@ -315,5 +323,8 @@ def match(match_id):
     whole = next(row for row in g.seasons if row["season"] == game["season"])
     season = insights.Season(g.db, Filters(whole["season"], whole["first_round"], whole["last_round"]))
     unusual = [(club, season.breakdown(match_id, club["team_id"])) for club, _, _ in sides]
-    return render_template("match.html", game=game, unusual=unusual, sides=sides, comparison=comparison,
+    field = play_pages.field_map(this_round, [
+        (side, club["name"], f"by {club['name']}", {"team": club["team_id"], "match": match_id})
+        for side, (club, _, _) in zip(("home", "away"), sides)])
+    return render_template("match.html", game=game, map=field if field and play_pages.has_plays_from(match_id) else None, unusual=unusual, sides=sides, comparison=comparison,
                            comparison_keys=[key for key, _ in keys])

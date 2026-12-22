@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_parts.html" import chip, team_link, filter_bar, tiles as stat_tiles with context %}
-{% from "_map.html" import map_card with context %}
+{% from "_map.html" import map_card, kept with context %}
 {% set log_columns = ['points', 'tries', 'try_assists', 'line_breaks', 'run_metres', 'tackles', 'missed_tackles', 'errors'] %}
 {% block title %}{{ person.name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
@@ -12,7 +12,7 @@
       {% if log %}<p class="under">{{ team_link(g.teams[log[-1].team_id], filters.season) }} <span>{{ position }}</span></p>{% endif %}
     </header>
 {% call filter_bar(filters, season_options, round_options, none, positions) %}
-  {% for name in ('map', 'by') if request.args.get(name) %}<input type="hidden" name="{{ name }}" value="{{ request.args[name] }}">{% endfor %}
+  {{ kept() }}
   <label>Chart
     <select name="stat">{% for key in chartable %}<option value="{{ key }}"{% if key == chart_stat.key %} selected{% endif %}>{{ stats[key].label }}</option>{% endfor %}</select>
   </label>
@@ -20,7 +20,7 @@
   </div>
   <div class="middle">
 {% if log %}
-{% if map %}{{ map_card(map, person.name) }}{% endif %}
+{% if map %}{{ map_card(map) }}{% endif %}
   <section class="card">
     <h2>{{ chart_stat.label }} by round</h2>
     <div class="chart" style="--columns:{{ chart.columns|length }}">

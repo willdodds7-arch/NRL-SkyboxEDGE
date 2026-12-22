@@ -9,9 +9,9 @@
 {% macro play_words(row) %}{% if row.owner_did == 'penalty' %}Penalty won, {% endif %}{{ row.player or 'Unknown player' }}, {{ (row.kind or row.owner_did or 'play')|lower }}{% if row.outcome %}: {{ row.outcome|lower }}{% endif %}{% if row.shot %}, then {{ 'kicked' if row.shot == 'Goal' else 'missed' }} the shot at goal{% endif %}{% endmacro %}
 
 {% macro play_table(rows, heading, ordered=false) %}
-<section>
+<section class="card">
   <h2>{{ heading }}</h2>
-  <div class="scroll"><table>
+  <div class="scroll bare"><table>
     <thead><tr><th class="n">Points</th><th>Play</th>{% if ordered %}<th class="n">Time</th><th class="n">Tackle</th>{% else %}<th>Match</th>{% endif %}</tr></thead>
     <tbody>{% for row in rows %}<tr><td class="n strong">{{ row.gained|points }}</td><td>{{ chip(g.teams[row.team_id]) }} <a href="{{ url_for('play', play_id=row.play_id) }}">{{ play_words(row) }}</a></td>{% if ordered %}<td class="n">{{ row.clock|clock }}</td><td class="n">{{ row.tackle or '–' }}</td>{% else %}<td>Round {{ row.round }} v {{ g.teams[row.opponent_id].name }}</td>{% endif %}</tr>{% endfor %}</tbody>
   </table></div>

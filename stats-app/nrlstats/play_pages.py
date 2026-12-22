@@ -125,32 +125,42 @@ def explorer_page(filters, page):
     }
 
 
-# What the field on a team's or player's page can show: (label, type of action, only the picked-out ones).
-MAPS = {"breaks": ("Breaks and tries", "run", True), "kicks": ("Kicks", "kick", False),
-        "errors": ("Errors", "error", False), "missed": ("Missed tackles", "tackle", True)}
-PAGE_CHOICES = ("season", "from", "to", "position", "stat", "map", "by")
+# What a field on another page can show: (label, type of action, further filters).
+MAPS = {"breaks": ("Breaks and tries", "run", {"marked": "yes"}), "kicks": ("Kicks", "kick", {}),
+        "errors": ("Errors", "error", {}), "missed": ("Missed tackles", "tackle", {"marked": "yes"})}
+FORCED_MAPS = {"forced": ("Forced errors", "error", {"chosen": (("forced", "Forced"),)}),
+               "unforced": ("Unforced errors", "error", {"chosen": (("forced", "Unforced"),)})}
+PAGE_CHOICES = ("season", "from", "to", "team", "us", "them", "match", "position", "stat", "map", "by", "tackle", "player")
 MAP_MARKS = 120  # more than this and marks hide each other, so zones are counted
 
 
-def field_map(rounds, team=None, player=None):
-    """Where a team or a player did something, or where others did it against the team."""
+def has_plays_from(match_id):
+    return g.db.execute("SELECT 1 FROM plays WHERE match_id = ? LIMIT 1", [match_id]).fetchone() is not None
+
+
+def team_sides(team):
+    """The two views of a team's plays, for field_map."""
+    name = g.teams[team]["name"]
+    return [("us", f"By {name}", f"by {name}", {"team": team}), ("them", "Against them", f"against {name}", {"vs": team})]
+
+
+def field_map(rounds, sides, maps=MAPS):
+    """Where something happened, for a page to draw. Each side is one view of it: (its value
+    in the address, the words on its switch, the words in the title, its filters)."""
     if not explorer.has_plays(g.db):
         return None
-    key = request.args.get("map") if request.args.get("map") in MAPS else "breaks"
-    against = bool(team) and request.args.get("by") == "them"
-    label, kind, only_marked = MAPS[key]
+    key = request.args.get("map") if request.args.get("map") in maps else next(iter(maps))
+    side, _, words, whose = next((each for each in sides if each[0] == request.args.get("by")), sides[0])
+    label, kind, further = maps[key]
     action = ACTIONS[kind]
-    filters = PlayFilters(
-        type=kind, season=rounds.season, first_round=rounds.first_round, last_round=rounds.last_round,
-        team=None if against else team, vs=team if against else None, player=player, at=action.place,
-        marked="yes" if only_marked else None)
+    filters = PlayFilters(type=kind, season=rounds.season, first_round=rounds.first_round, last_round=rounds.last_round,
+                          at=action.place, **whose, **further)
     total = explorer.summary(g.db, filters)
     few = total["n"] <= MAP_MARKS
-    name = g.teams[team]["name"] if team else explorer.player_name(g.db, player)
     return {
-        "key": key, "title": f"{label} {'against' if against else 'by'} {name}", "action": action, "filters": filters,
-        "choices": [(each, words) for each, (words, *_) in MAPS.items()],
-        "sides": [("us", f"By {name}"), ("them", "Against them")] if team else [], "side": "them" if against else "us",
+        "key": key, "title": f"{label} {words}".strip(), "action": action, "filters": filters,
+        "choices": [(each, words) for each, (words, *_) in maps.items()],
+        "sides": [each[:2] for each in sides] if len(sides) > 1 else [], "side": side,
         "n": total["n"], "games": total["games"],
         "marks": explorer.play_list(g.db, filters, MAP_MARKS) if few else [], "zones": [] if few else zone_cells(filters),
     }

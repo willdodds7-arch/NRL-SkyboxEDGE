@@ -2,23 +2,30 @@
 {% from "_parts.html" import chip, team_link, player_link, filter_bar with context %}
 {% from "_analysis.html" import tabs with context %}
 {% block title %}Pressure{% endblock %}
+{% from "_map.html" import map_card, kept with context %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='analysis.css') }}">{% endblock %}
 {% macro errors_link(team_id, forced, side='team') %}{{ url_for('plays', type='error', forced=forced, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round, side: team_id}) }}{% endmacro %}
 {% block content %}
-<h1>Pressure, and the errors it forces</h1>
-{{ tabs(filters) }}
-<p class="lead">Every pass and kick is graded by how close the nearest defender was. A higher rating means more heat on the ball.</p>
-{{ filter_bar(filters, season_options, round_options, g.teams.values()) }}
-<section>
+<div class="stage">
+  <div>
+<header class="top-line">
+  <h1>Pressure, and the errors it forces</h1>
+  {{ tabs(filters) }}
+  <p class="lead">Every pass and kick is graded by how close the nearest defender was. A higher rating means more heat on the ball.</p>
+</header>
+{% call filter_bar(filters, season_options, round_options, g.teams.values()) %}{{ kept() }}{% endcall %}
+  </div>
+  <div class="middle">
+{% if map %}{{ map_card(map) }}{% endif %}
+<section class="card">
   <h2>Each team's pressure and errors</h2>
-  <div class="scroll"><table>
+  <div class="scroll bare"><table>
     <thead><tr><th rowspan="2">Team</th><th class="n" colspan="2">Pressure rating</th><th class="n" colspan="2">Own errors per game</th><th class="n" colspan="2">Opponents' errors per game</th></tr>
     <tr><th class="n">Put on</th><th class="n">Faced</th><th class="n">Forced</th><th class="n">Unforced</th><th class="n">Forced</th><th class="n">Unforced</th></tr></thead>
     <tbody>{% for team_id, line in teams %}<tr{% if team_id == filters.team %} class="picked-row"{% endif %}><td>{{ team_link(g.teams[team_id], filters.season) }}</td>{% for key in ('applied', 'faced') %}<td class="n{% if key == 'applied' %} strong{% endif %}">{{ '%.0f'|format(line[key]) if line[key] is not none else '–' }}</td>{% endfor %}{% for who, side in (('own', 'team'), ('theirs', 'vs')) %}{% for forced in ('Forced', 'Unforced') %}<td class="n"><a href="{{ errors_link(team_id, forced, side) }}">{{ '%.1f'|format(line[who ~ ' ' ~ forced]) }}</a></td>{% endfor %}{% endfor %}</tr>{% endfor %}</tbody>
   </table></div>
   <p class="note">A forced error had a defender close or in contact, or whoever tagged the play called it pressure. An unforced error had nobody close. Select a number to see the plays.</p>
 </section>
-<div class="split">
   <section class="card">
     <h2>What pressure does</h2>
     <div class="scroll bare"><table>
@@ -27,6 +34,8 @@
     </table></div>
     <p class="note">Contact is a defender within 1 m, close is within 3 m and near is within 6 m. The worth of each level is borrowed from the AFL's scale. If passes do not go wrong more often as pressure rises, the scale needs changing for rugby league.</p>
   </section>
+  </div>
+  <div>
   {% if chart %}
   <section class="card">
     <h2>Pressure put on through the match</h2>
@@ -44,12 +53,10 @@
     <p class="note">By minute of the match.{% if chart.low %} The scale starts at {{ chart.low }}, not zero.{% endif %}{% if not filters.team %} Choose a team to compare it with all teams.{% endif %}</p>
   </section>
   {% endif %}
-</div>
-<div class="split">
   {% if defenders %}
-  <section>
+  <section class="card">
     <h2>Defenders who put on the most pressure</h2>
-    <div class="scroll"><table>
+    <div class="scroll bare"><table>
       <thead><tr><th>Defender</th><th class="n">Pressure points per game</th><th class="n">Times close or in contact</th><th class="n">Passes that then went wrong</th></tr></thead>
       <tbody>{% for row in defenders %}<tr><td>{{ chip(g.teams[row.team_id]) }} {{ player_link(row.id, row.name, filters.season) }}</td><td class="n strong">{{ '%.1f'|format(row.points / row.games) }}</td><td class="n">{{ row.close }}</td><td class="n">{{ row.wrong }}</td></tr>{% endfor %}</tbody>
     </table></div>
@@ -57,13 +64,14 @@
   </section>
   {% endif %}
   {% if unforced %}
-  <section>
+  <section class="card">
     <h2>Most unforced errors</h2>
-    <div class="scroll"><table>
+    <div class="scroll bare"><table>
       <thead><tr><th>Player</th><th class="n">Unforced</th><th class="n">All errors</th></tr></thead>
       <tbody>{% for row in unforced %}<tr><td>{{ chip(g.teams[row.team_id]) }} {{ player_link(row.id, row.name, filters.season) }}</td><td class="n strong"><a href="{{ url_for('plays', type='error', forced='Unforced', player=row.id, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">{{ row.unforced }}</a></td><td class="n">{{ row.n }}</td></tr>{% endfor %}</tbody>
     </table></div>
   </section>
   {% endif %}
+  </div>
 </div>
 {% endblock %}

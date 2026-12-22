@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_parts.html" import chip, player_link, filter_bar, tiles as stat_tiles with context %}
-{% from "_map.html" import map_card with context %}
+{% from "_map.html" import map_card, kept with context %}
 {% block title %}{{ club.name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
 {% block content %}
@@ -10,7 +10,7 @@
       <h1>{{ chip(club) }} {{ club.name }}</h1>
       {% if record %}<p>Place {{ place }} on the ladder: {{ record.won }} won, {{ record.drawn }} drawn, {{ record.lost }} lost, points difference {{ '%+d'|format(record.difference) }}</p>{% endif %}
     </header>
-    {% call filter_bar(filters, season_options, round_options, none, positions) %}{% for name in ('map', 'by') if request.args.get(name) %}<input type="hidden" name="{{ name }}" value="{{ request.args[name] }}">{% endfor %}{% endcall %}
+    {% call filter_bar(filters, season_options, round_options, none, positions) %}{{ kept() }}{% endcall %}
     <ul class="links">
       <li><a href="{{ url_for('matchup', them=club.team_id, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">Match them up against another team</a></li>
       <li><a href="{{ url_for('insights', team=club.team_id, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">See their trends</a></li>
@@ -31,7 +31,7 @@
   </div>
   <div class="middle">
 {% if results %}
-{% if map %}{{ map_card(map, club.name) }}{% endif %}
+{% if map %}{{ map_card(map) }}{% endif %}
 <section class="card">
   <h2>Winning and losing margins by round</h2>
   <div class="chart margins" style="--columns:{{ margins|length }}">

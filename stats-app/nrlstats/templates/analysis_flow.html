@@ -1,27 +1,49 @@
 {% extends "base.html" %}
 {% from "_parts.html" import chip, filter_bar with context %}
-{% from "_analysis.html" import tabs, flow_chart, play_table with context %}
+{% from "_analysis.html" import tabs, flow_chart, play_table, play_words with context %}
 {% block title %}Match flow{% endblock %}
+{% from "_field.html" import field, mark with context %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='analysis.css') }}">{% endblock %}
 {% block content %}
-<h1>{% if game %}Who was on top: {{ flow.home.name }} {{ game.home_score }}–{{ game.away_score }} {{ flow.away.name }}{% else %}Match flow{% endif %}</h1>
-{{ tabs(filters) }}
+<div class="stage">
+  <div>
+<header class="top-line">
+  <h1>{% if game %}Who was on top: {{ flow.home.name }} {{ game.home_score }}–{{ game.away_score }} {{ flow.away.name }}{% else %}Match flow{% endif %}</h1>
+  {{ tabs(filters) }}
+</header>
 {% call filter_bar(filters, season_options, round_options, g.teams.values()) %}
 {% if choices %}<label>Match <select name="match">{% for match_id, words in choices %}<option value="{{ match_id }}"{% if match_id == game.match_id %} selected{% endif %}>{{ words }}</option>{% endfor %}</select></label>{% endif %}
 {% endcall %}
+  </div>
+  <div class="middle">
 {% if not flow %}<p class="empty">No match in these rounds has plays. Choose more rounds.</p>{% else %}
-<section class="card">
+<section class="card answer">
   {{ flow_chart(flow, game) }}
   <p class="note">The further the line is from the middle, the more that team had gained in recent minutes, in points. Older plays fade, and each half starts level. Select any part of it to see those five minutes. <a href="{{ url_for('match', match_id=game.match_id) }}">Match page</a></p>
 </section>
-<div class="split wide-left" id="swing">
-  {{ play_table(flow.plays, 'Minutes ' ~ flow.from ~ ' to ' ~ flow.to ~ ', play by play', true) }}
-  <section>
+<section class="card of-field" id="swing">
+  <h2>Minutes {{ flow.from }} to {{ flow.to }} on the field</h2>
+  {% call field('The plays from minutes ' ~ flow.from ~ ' to ' ~ flow.to ~ ', drawn on the field') %}
+  {% for row in flow.plays %}<a href="{{ url_for('play', play_id=row.play_id) }}" tabindex="-1" data-value="{{ play_words(row) }}" data-label="{{ g.teams[row.team_id].name }}, {{ row.clock|clock }}, {{ row.gained|points }} points">{{ mark(row, row.gained is not none and row.gained|abs >= big) }}</a>{% endfor %}
+  {% endcall %}
+  <p class="legend"><span class="key marked"></span>Gained or cost {{ big }} points or more <span class="key plain"></span>Other plays</p>
+  <nav class="stepper" aria-label="Minutes">
+    {% if flow.block > 0 %}<a href="{{ url_for('analysis_flow', season=game.season, match=game.match_id, block=flow.block - 1) }}#swing" data-key="ArrowLeft">Five minutes earlier</a>{% endif %}
+    {% if flow.block + 1 < flow.blocks %}<a href="{{ url_for('analysis_flow', season=game.season, match=game.match_id, block=flow.block + 1) }}#swing" data-key="ArrowRight">Five minutes later</a>{% endif %}
+  </nav>
+  <p class="note">Both teams are drawn attacking to the right.</p>
+</section>
+{{ play_table(flow.plays, 'Minutes ' ~ flow.from ~ ' to ' ~ flow.to ~ ', play by play', true) }}
+{% endif %}
+  </div>
+  <div>
+{% if flow %}
+  <section class="card answer">
     <h2>Biggest swings</h2>
     <ol class="steps plain">{% for swing in flow.swings %}<li{% if swing.block == flow.block %} class="here" aria-current="true"{% endif %}>{{ chip(swing.team) }} <a href="{{ url_for('analysis_flow', season=game.season, match=game.match_id, block=swing.block) }}#swing">Minutes {{ swing.minutes }}</a>, {{ swing.team.name }} by {{ '%.1f'|format(swing.worth) }} points</li>{% endfor %}</ol>
-    <p class="note">{% if flow.block > 0 %}<a href="{{ url_for('analysis_flow', season=game.season, match=game.match_id, block=flow.block - 1) }}#swing">Five minutes earlier</a>{% endif %}{% if flow.block > 0 and flow.block + 1 < flow.blocks %} · {% endif %}{% if flow.block + 1 < flow.blocks %}<a href="{{ url_for('analysis_flow', season=game.season, match=game.match_id, block=flow.block + 1) }}#swing">Five minutes later</a>{% endif %}</p>
     <p class="note">Points are for the team with the ball on that play. A plus is good for them and a minus is bad. They show what each play changed, not just what it scored.</p>
   </section>
-</div>
 {% endif %}
+  </div>
+</div>
 {% endblock %}
