@@ -10,9 +10,9 @@ import pytest
 from nrlstats import create_app
 from nrlstats.actions import ACTIONS, dimensions_for
 from nrlstats.explorer import PlayFilters, breakdown, replace, summary
-from nrlstats.findings import Search, big_enough, judge
+from nrlstats.findings import Search, big_enough, compare_with_others, judge, smallest_gap
 from nrlstats.importer import ImportFailed, import_folder
-from nrlstats.play_pages import options_for
+from nrlstats.play_pages import options_for, through_chart
 from nrlstats.sample_plays import write_play_sample
 from nrlstats.wording import finding_sentence
 
@@ -230,11 +230,24 @@ def test_a_gap_that_faded_is_not_strong():
     assert judge(faded, games(0.4, wobble=0.03), order=order)[0] != "Strong trend"
 
 
-def test_rare_things_are_judged_by_how_many_times_more_often():
+def test_the_size_that_matters_shrinks_smoothly_with_the_rate():
     assert big_enough(0.05, 0.02)
-    assert not big_enough(0.05, 0.03)
+    assert not big_enough(0.03, 0.015)
+    assert big_enough(0.09, 0.05) and big_enough(0.14, 0.08)
+    assert not big_enough(0.14, 0.10)
     assert not big_enough(0.35, 0.30)
     assert big_enough(3.7, 3.4 - 1e-9, seconds=True)
+    needed = [smallest_gap(rate / 1000) for rate in range(1001)]
+    assert all(0 <= after - before < 0.001 for before, after in zip(needed, needed[1:]))
+
+
+def test_one_fact_is_not_told_from_both_ends(db):
+    for kind in ("kick", "pass", "run"):
+        for team in ("raiders", "tigers"):
+            told = {}
+            for finding in Search(db, PlayFilters(kind, 2026, 1, 12, team=team, at="start")).habits(team):
+                told.setdefault(finding.dimension, set()).add(finding.gap > 0)
+            assert all(len(ways) == 1 for ways in told.values())
 
 
 def test_a_handful_of_rare_events_is_not_a_trend():
@@ -246,12 +259,21 @@ def test_a_handful_of_rare_events_is_not_a_trend():
 
 
 def test_planted_habits_are_found_and_never_explained(db):
-    """The sample gives the Raiders slow play-the-balls that get slower when they tire."""
-    search = Search(db, PlayFilters("ruck", 2026, 1, 12, team="raiders", at="start"))
-    overall = next(f for f in search.habits("raiders") if f.dimension is None)
+    """The sample makes the Raiders slow to play the ball, and the Raiders and Tigers tire the most.
+
+    Both are counted among the other's "other teams", so only the larger gap has to stand out.
+    """
+    def search(team):
+        return Search(db, PlayFilters("ruck", 2026, 1, 12, team=team, at="start"))
+
+    def tires(team):
+        return any(f.dimension in ("work", "spell", "period") and f.label != "Early sign" and f.gap > 0
+                   for f in search(team).splits())
+    raiders = search("raiders")
+    overall = next(f for f in raiders.habits("raiders") if f.dimension is None)
     assert overall.label == "Strong trend" and overall.gap > 0.3
-    assert any(f.dimension in ("work", "spell", "period") and f.label != "Early sign" for f in search.splits())
-    for finding in search.habits("raiders") + search.splits() + search.changes("raiders"):
+    assert tires("tigers") and tires(None)
+    for finding in raiders.habits("raiders") + raiders.splits() + raiders.changes("raiders"):
         assert "because" not in finding_sentence(finding, "ruck", "Raiders")
 
 
@@ -267,3 +289,30 @@ def test_a_shot_at_goal_is_not_a_kick(folder, tmp_path):
 
 def test_source_marks_the_plays_as_made_up(plays):
     assert json.loads((plays["csv"] / "source.json").read_text())["is_sample"] is True
+
+
+def test_what_every_team_does_is_not_about_one_team():
+    ours = games(0.5, wobble=0.03), games(0.2, wobble=0.03)
+    same = games(0.52, wobble=-0.03), games(0.21, wobble=-0.03)
+    flat = games(0.22, wobble=-0.03), games(0.21, wobble=0.02)
+    assert compare_with_others("Trend", *ours, same) is None
+    assert compare_with_others("Trend", *ours, flat) == "Trend"
+    assert compare_with_others("Trend", *ours, ({}, {})) == "Trend"
+
+
+def test_none_out_of_a_few_is_not_a_trend():
+    never = {f"m{n:02d}": (0, 5) for n in range(12)}
+    sometimes = {f"m{n:02d}": (12, 400) for n in range(12)}
+    assert judge(never, sometimes)[0] == "Early sign"
+
+
+def test_errors_per_game_are_compared_with_one_average_team(plays):
+    app = create_app(plays["db"])
+    lines = []
+    for team in ("raiders", "dragons", "eels", "tigers"):
+        with app.test_request_context(f"/plays?type=error&team={team}"):
+            app.preprocess_request()
+            chart = through_chart(PlayFilters("error", 2026, 1, 12, team=team, at="start"))
+            lines.append([[float(point["value"]) for point in line["points"]] for line in chart["lines"]])
+    for block, average in enumerate(lines[0][1]):
+        assert sum(own[block] for own, _ in lines) / 4 == pytest.approx(average, abs=0.11)

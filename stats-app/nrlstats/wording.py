@@ -96,7 +96,11 @@ def evidence(finding, kind):
     scale, unit = (1, "seconds") if seconds else (100, "points")
     places = 2 if seconds else 1 if max(finding.rates) < 0.1 else 0
     low, high = (f"{scale * end:+.{places}f}" for end in finding.likely)
-    return f"{group(*finding.first)}, against {group(*finding.second)}. Likely gap: {low} to {high} {unit}."
+    words = f"{group(*finding.first)}, against {group(*finding.second)}. Likely gap: {low} to {high} {unit}."
+    if finding.others:
+        here, rest = (_measure(kind, rate)[0] for rate in finding.others)
+        words += f" For the other teams it is {here}, against {rest}."
+    return words
 
 
 def clock(seconds):

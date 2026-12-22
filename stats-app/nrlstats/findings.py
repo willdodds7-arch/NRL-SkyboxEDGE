@@ -17,6 +17,11 @@ How sure we are:
 - A STRONG TREND was already a trend before the last LATER_GAMES games, and those
   later games show a big enough gap in the same direction.
 
+A split for one team is only shown when it is that team's own: its gap must differ
+from the other teams' gap in the same situation by enough to matter. It is a trend
+only if luck would rarely produce that difference too. Everyone breaks the line
+more often on a support run, so that alone says nothing about a team.
+
 Plays in one game are alike, so whole games are the unit everywhere: they are
 what is resampled, removed, and used to judge luck.
 
@@ -36,10 +41,15 @@ from .insights import CHANCE, MIN_GAMES, RECENT, RESAMPLES, needed_t
 MIN_PLAYS, TREND_PLAYS, LATER_GAMES = 20, 40, 4
 MIN_POINTS = 0.10  # smallest gap that matters between two rates
 MIN_SECONDS = 0.3  # and between two play-the-ball speeds
-# Errors are rare, so 10 points would hide everything about them. When both rates
-# are under RARE, the gap must be RARE_POINTS and one rate at least double the other.
-# A trend then also needs RARE_EVENTS of them, or one or two could double a rate.
-RARE, RARE_POINTS, RARE_EVENTS = 0.10, 0.02, 10
+# 10 points would hide everything about uncommon things, such as errors. There the gap
+# must be PART_OF_RATE of the higher rate, and never under FEWEST_POINTS. The two rules
+# meet at 25%, so no rate falls between them.
+PART_OF_RATE, FEWEST_POINTS = 0.4, 0.02
+# When both rates are under RARE, a trend also needs RARE_EVENTS, or one or two could make it.
+RARE, RARE_EVENTS = 0.10, 10
+# If both groups went alike, each should hold at least this many of the rarer result.
+# With fewer, "none out of 60" can look certain when it is only luck.
+MIN_EXPECTED = 5
 LABELS = ["Strong trend", "Trend", "Early sign"]
 SHOWN = 6
 
@@ -51,7 +61,7 @@ SKIP_SPLITS = {
 }
 SKIP_HABITS = {
     "kick": {"ended", "ruck"}, "pass": {"ruck"}, "run": {"ended"}, "ruck": {"ended", "ruck"},
-    "error": {"ended", "ruck", "contact"}, "penalty": {"ruck"},
+    "error": {"ended", "ruck", "contact"}, "penalty": {"ruck"}, "restart": {"ended"}, "goal": {"ended"},
 }
 
 NEXT_STEPS = {  # (type, kind of finding, dimension): only shown when it happens more
@@ -88,6 +98,7 @@ class Finding:
     likely: tuple  # 90% range of the gap
     label: str
     is_share: bool  # a share of plays, rather than how those plays went
+    others: tuple | None = None  # for a split, the other teams' two rates
 
     @property
     def rates(self):
@@ -103,19 +114,24 @@ def _rate(games):
     return sum(total for total, _ in games) / plays if plays else None
 
 
+def smallest_gap(highest, seconds=False):
+    """The smallest gap that matters when the highest rate involved is `highest`."""
+    return MIN_SECONDS if seconds else min(MIN_POINTS, max(FEWEST_POINTS, PART_OF_RATE * highest))
+
+
 def big_enough(first, second, seconds=False):
-    gap = abs(first - second)
-    if seconds:
-        return gap >= MIN_SECONDS
-    if max(first, second) < RARE:
-        return gap >= RARE_POINTS and max(first, second) >= 2 * min(first, second)
-    return gap >= MIN_POINTS
+    return abs(first - second) >= smallest_gap(max(first, second), seconds)
 
 
-def beats_luck(first, second):
-    """Whether the gap is too big for luck, with the spread between games as the yardstick."""
+def beats_luck(first, second, others=None):
+    """Whether the gap is too big for luck, with the spread between games as the yardstick.
+
+    With `others`, a pair of groups like the first two, it asks this about how far
+    the gap is from theirs.
+    """
+    groups = [(first, 1), (second, -1)] + ([(others[0], -1), (others[1], 1)] if others else [])
     parts = defaultdict(float)
-    for group, sign in ((first, 1), (second, -1)):
+    for group, sign in groups:
         rate, plays = _rate(group.values()), sum(n for _, n in group.values())
         for match_id, (total, n) in group.items():
             parts[match_id] += sign * (total - rate * n) / plays
@@ -123,7 +139,7 @@ def beats_luck(first, second):
     error = sqrt(sum(part * part for part in parts.values()) * games / (games - 1))
     if error == 0:
         return True
-    gap = _rate(first.values()) - _rate(second.values())
+    gap = sum(sign * _rate(group.values()) for group, sign in groups)
     shared = first.keys() & second.keys()
     freedom = min(len(first), len(second)) - 1 if shared else games - 2
     return abs(gap) / error >= needed_t(freedom)
@@ -163,16 +179,19 @@ def enough(first, second, plays=MIN_PLAYS):
     return all(len(group) >= MIN_GAMES and sum(n for _, n in group.values()) >= plays for group in (first, second))
 
 
-def judge(first, second, seconds=False, order=None):
+def judge(first, second, seconds=False, order=None, trends_only=False):
     """(label, likely range) for two groups of {match: (total, plays)}, or None.
 
     `order` lists match ids oldest first. Without it nothing can be a strong trend.
     """
     if not enough(first, second) or not big_enough(_rate(first.values()), _rate(second.values()), seconds):
         return None
+    solid = _is_solid(first, second, seconds)
+    if trends_only and not solid:
+        return None
     likely = likely_range(first, second)
-    if not _is_trend(first, second, likely):
-        return "Early sign", likely
+    if not solid or _includes_zero(likely):
+        return None if trends_only else ("Early sign", likely)
     later = [match_id for match_id in order or [] if match_id in first][-LATER_GAMES:]
     if later:
         cut = order.index(later[0])
@@ -183,17 +202,37 @@ def judge(first, second, seconds=False, order=None):
             old_rates, new_rates = [[_rate(g.values()) for g in pair] for pair in (old, new)]
             if (big_enough(*old_rates, seconds) and big_enough(*new_rates, seconds)
                     and (old_rates[0] > old_rates[1]) == (new_rates[0] > new_rates[1])
-                    and _is_trend(*old, likely_range(*old))):
+                    and _is_solid(*old, seconds) and not _includes_zero(likely_range(*old))):
                 return "Strong trend", likely
     return "Trend", likely
 
 
-def _is_trend(first, second, likely):
-    groups = first.values(), second.values()
-    if max(map(_rate, groups)) < RARE and sum(total for group in groups for total, _ in group) < RARE_EVENTS:
-        return False
-    return (enough(first, second, TREND_PLAYS) and not likely[0] <= 0 <= likely[1]
-            and beats_luck(first, second) and _holds_without_any_one_game(first, second))
+def _includes_zero(likely):
+    return likely[0] <= 0 <= likely[1]
+
+
+def _is_solid(first, second, seconds):
+    """Every test for a trend except the 90% range, which takes much longer to work out."""
+    if not seconds:
+        groups = first.values(), second.values()
+        events = sum(total for group in groups for total, _ in group)
+        plays = [sum(n for _, n in group) for group in groups]
+        if max(map(_rate, groups)) < RARE and events < RARE_EVENTS:
+            return False
+        if min(plays) * min(events, sum(plays) - events) / sum(plays) < MIN_EXPECTED:
+            return False
+    return (enough(first, second, TREND_PLAYS) and beats_luck(first, second) and _holds_without_any_one_game(first, second))
+
+
+def compare_with_others(label, first, second, others, seconds=False):
+    """The label once the other teams' gap is allowed for, or None if theirs is much the same."""
+    if not enough(*others):
+        return label
+    rates = [_rate(group.values()) for group in (first, second, *others)]
+    extra = abs((rates[0] - rates[1]) - (rates[2] - rates[3]))
+    if extra < smallest_gap(max(rates), seconds):
+        return None
+    return label if beats_luck(first, second, others) else "Early sign"
 
 
 class Search:
@@ -211,62 +250,86 @@ class Search:
         self.sides = {row["match_id"]: (row["home_team_id"], row["away_team_id"]) for row in rows}
         # Habits compare teams, so the search runs without the team under study.
         self.subject = filters.team or filters.vs
+        self.trends_only = False
         self.against = not filters.team and bool(filters.vs)
         self.wide = filters.without("team" if filters.team else "vs")
         skip = {key for key, _ in filters.chosen}
         if filters.strip is not None:
             skip |= {"side", "area"}
         self.dimensions = [key for key in dimensions_for(filters.action) if key not in skip and key != "pressure"]  # "defenders" already says it
-        self._cache = {}
+        self._cache, self._rows = {}, {}
 
     def _tables(self, dimension, how_it_went):
         """{(team, match): {value: (total, plays)}} for the wide search."""
         key = dimension, how_it_went
         if key in self._cache:
             return self._cache[key]
-        touches = self.touches and how_it_went
-        sql = self.filters.dimension_sql(dimension) if dimension else "''"
+        rows = self._gather(self.touches and how_it_went)
+        total, plays = ("total", "plays") if how_it_went else ("plays", "plays")
+        column = f"by_{dimension}" if dimension else "''"
+        tables = defaultdict(dict)
+        for team, match_id, value, amount, n in self.db.execute(
+                f"SELECT team_id, match_id, {column} AS value, SUM({total}), SUM({plays}) FROM {rows}"
+                f" WHERE {column} IS NOT NULL GROUP BY 1, 2, 3"):
+            tables[team, match_id][value] = (amount or 0, n)
+        self._cache[key] = tables
+        return tables
+
+    def _gather(self, touches):
+        """Puts every play the search needs in a temporary table, one column for each
+        dimension, so the many comparisons do not each read the whole season again."""
+        if touches in self._rows:
+            return self._rows[touches]
         where, values = self.wide.where(touches)
+        extra = []
         if touches:
-            counted, plays = "a.type = 'error'", "SUM(a.type <> 'error')"
-            extra = []
+            counted, plays = "a.type = 'error'", "CASE WHEN a.type = 'error' THEN 0 ELSE 1 END"
             for name, value in self.filters.chosen:
                 if name in ABOUT_THE_ERROR:
                     counted += f" AND {self.filters.dimension_sql(name)} = ?"
                     extra.append(value)
-            total = f"SUM(CASE WHEN {counted} THEN 1 ELSE 0 END)"
-            values = [*extra, *values]
-        elif self.seconds and how_it_went:
-            total, plays = "SUM(a.seconds)", "COUNT(a.seconds)"
+            total = f"CASE WHEN {counted} THEN 1 ELSE 0 END"
+        elif self.seconds:
+            total, plays = "a.seconds", "CASE WHEN a.seconds IS NULL THEN 0 ELSE 1 END"
         else:
-            total, plays = f"SUM({self.filters.action.marked})", "COUNT(*)"
-        tables = defaultdict(dict)
-        for team, match_id, value, amount, n in self.db.execute(
-                f"SELECT a.team_id, p.match_id, {sql} AS value, {total}, {plays} {FROM} WHERE {where}"
-                " GROUP BY 1, 2, 3 HAVING value IS NOT NULL", values):
-            tables[team, match_id][value] = (amount or 0, n)
-        self._cache[key] = tables
-        return tables
+            total, plays = f"CASE WHEN {self.filters.action.marked} THEN 1 ELSE 0 END", "1"
+        name = f"search_{'touches' if touches else 'plays'}"
+        columns = "".join(f", {self.filters.dimension_sql(key)} AS by_{key}" for key in self.dimensions)
+        self.db.execute(f"DROP TABLE IF EXISTS temp.{name}")
+        self.db.execute(
+            f"CREATE TEMPORARY TABLE {name} AS SELECT a.team_id, p.match_id, {total} AS total, {plays} AS plays"
+            f"{columns} {FROM} WHERE {where}", [*extra, *values])
+        self._rows[touches] = name
+        return name
 
     def _is_subject(self, team, match_id, subject):
         if self.against:
             return team != subject and subject in self.sides[match_id]
         return team == subject
 
-    def _add(self, found, kind, dimension, value, team, first, second, is_share):
+    def _add(self, found, kind, dimension, value, team, first, second, is_share, others=None):
         first = {k: v for k, v in first.items() if v[1]}
         second = {k: v for k, v in second.items() if v[1]}
         if not enough(first, second):
             return
         self.compared += 1
-        verdict = judge(first, second, self.seconds and not is_share, None if kind == "change" else self.order)
+        verdict = judge(first, second, self.seconds and not is_share, None if kind == "change" else self.order,
+                        self.trends_only)
         if verdict:
             label, likely = verdict
+            usual = None
+            if others:
+                others = [{k: v for k, v in group.items() if v[1]} for group in others]
+                label = compare_with_others(label, first, second, others, self.seconds)
+                if label is None:
+                    return
+                if enough(*others):
+                    usual = _rate(others[0].values()), _rate(others[1].values())
 
             def size(group):
                 return sum(t for t, _ in group.values()), sum(n for _, n in group.values()), len(group)
             found.append(Finding(kind, dimension, value, team, self.against, size(first), size(second),
-                                 likely, label, is_share))
+                                 likely, label, is_share, usual))
 
     @staticmethod
     def _merge(target, match_id, amount):
@@ -295,8 +358,8 @@ class Search:
                 self._merge(target, match_id, row[""])
         return first, second
 
-    def habits(self, team):
-        found = []
+    def habits(self, team, trends_only=False):
+        found, self.trends_only = [], trends_only
 
         def ours(who, match_id):
             return self._is_subject(who, match_id, team)
@@ -304,6 +367,7 @@ class Search:
         def theirs(who, match_id):
             return not ours(who, match_id)
         self._compare("habit", found, team, ours, theirs)
+        self.trends_only = False
         return self._sorted(found)
 
     def changes(self, team):
@@ -335,34 +399,38 @@ class Search:
         for dimension in self.dimensions:
             if dimension in skip:
                 continue
-            groups = {}
+            ours, theirs = {}, {}
             for (team, match_id), row in self._tables(dimension, True).items():
-                if self.subject and not self._is_subject(team, match_id, self.subject):
-                    continue
+                mine = not self.subject or self._is_subject(team, match_id, self.subject)
                 for value, amount in row.items():
-                    self._merge(groups.setdefault(value, {}), match_id, amount)
-            for value, first in groups.items():
-                rest = {}
-                for other, games in groups.items():
-                    if other != value:
-                        for match_id, amount in games.items():
-                            self._merge(rest, match_id, amount)
-                self._add(found, "split", dimension, value, self.subject, first, rest, False)
+                    self._merge((ours if mine else theirs).setdefault(value, {}), match_id, amount)
+            for value in ours:
+                self._add(found, "split", dimension, value, self.subject, *self._against_the_rest(ours, value), False,
+                          self._against_the_rest(theirs, value) if self.subject else None)
         return self._sorted(found)
+
+    def _against_the_rest(self, groups, value):
+        rest = {}
+        for other, games in groups.items():
+            if other != value:
+                for match_id, amount in games.items():
+                    self._merge(rest, match_id, amount)
+        return groups.get(value, {}), rest
 
     def _sorted(self, found):
         """Surest first, then by size of gap times how often it comes up in a game.
 
-        Two values of one dimension often tell the same story from both ends, so a
-        dimension with only two values is shown once.
+        More kicks to the left means fewer to the right, so of two findings about one
+        dimension that point opposite ways, only the first is shown.
         """
         def weight(finding):
             return abs(finding.gap) * finding.first[1] / finding.first[2]
         found.sort(key=lambda f: (LABELS.index(f.label), -weight(f)))
-        seen, kept = defaultdict(int), []
+        seen, kept = defaultdict(list), []
         for finding in found:
-            seen[finding.dimension, finding.team] += 1
-            if seen[finding.dimension, finding.team] <= 2:
+            told = seen[finding.dimension, finding.team]
+            if not told or (len(told) == 1 and (told[0].gap > 0) == (finding.gap > 0)):
+                told.append(finding)
                 kept.append(finding)
         return kept[:SHOWN]
 

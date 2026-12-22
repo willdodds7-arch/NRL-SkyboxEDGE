@@ -153,7 +153,7 @@ def find(filters):
         habits, changes = search.habits(subject), search.changes(subject)
     else:
         # Early signs for every team at once would swamp the page.
-        habits = [f for team in g.teams for f in search.habits(team) if f.label != "Early sign"]
+        habits = [f for team in g.teams for f in search.habits(team, trends_only=True)]
         habits.sort(key=lambda f: (findings.LABELS.index(f.label), -abs(f.gap)))
         habits, changes = habits[:findings.SHOWN], []
     splits = search.splits()
@@ -169,7 +169,10 @@ def find(filters):
         }
     lists = [("What stands out from other teams", habits), ("When it goes better or worse", splits),
              ("What has changed lately", changes)]
-    return {"lists": [(heading, [card(f) for f in found]) for heading, found in lists if found],
+    def cards(early):
+        chosen = [(heading, [f for f in found if (f.label == "Early sign") == early]) for heading, found in lists]
+        return [(heading, [card(f) for f in found]) for heading, found in chosen if found]
+    return {"lists": cards(early=False), "early": cards(early=True),
             "compared": search.compared, "by_chance": search.by_chance, "subject": subject,
             "recent": findings.RECENT, "limits": findings}
 
@@ -178,8 +181,8 @@ def through_chart(filters):
     """This team against the others in each 10 minutes of the match."""
     seconds, counts = filters.type == "ruck", filters.type in ("error", "penalty")
 
-    def values(chosen):
-        games = explorer.summary(g.db, chosen)["games"] or 1
+    def values(chosen, sides=1):
+        games = (explorer.summary(g.db, chosen)["games"] or 1) * sides
         found = []
         rows = explorer.through_the_match(g.db, chosen)
         for block in range(len(BLOCKS)):
@@ -194,8 +197,8 @@ def through_chart(filters):
     if filters.team and not filters.player:
         lines = [(g.teams[filters.team]["name"], *lines[0][1:])]
         rest = explorer.replace(filters.without("team"), vs=filters.vs)
-        everyone, n = values(rest)
-        lines.append(("All teams", everyone, n))
+        everyone, n = values(rest, sides=1 if filters.vs else 2)  # both teams in a game count
+        lines.append(("Average team" if counts else "All teams", everyone, n))
     known = [value for _, line, _ in lines for value in line if value is not None]
     if len(known) < 2:
         return None
