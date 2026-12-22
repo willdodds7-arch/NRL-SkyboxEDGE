@@ -167,6 +167,15 @@ def test_every_player_is_inside_the_picture(data, plays):
                 assert drawn["left"] <= man["x"] <= drawn["left"] + 60
 
 
+def test_sample_defenders_line_up_opposite_the_ruck(data, plays):
+    ruck = {play.play_id: play.y for play in plays}
+    with (data / "csv" / "formations.csv").open(newline="") as handle:
+        for line in csv.DictReader(handle):
+            y = ruck[line["play_id"]]
+            near = [jersey for jersey, spot in unpack(line["defence"]).items() if abs(spot[1] - y) <= 14]
+            assert len(near) >= 5, line["play_id"]
+
+
 def test_the_quiz_hides_the_answer_until_you_pick(site):
     address = "/antistrat/quiz?us=dragons&them=raiders"
     asked = site.get(address).text
