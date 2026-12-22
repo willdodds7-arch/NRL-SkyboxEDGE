@@ -11,42 +11,60 @@
 {% endmacro %}
 {% macro insight(change, first_group, second_group) %}
 {% set club = g.teams[change.team_id] %}
+{% set key = change.topic.key %}
 <li class="card insight">
   <div>
-    <h3><span class="place {{ 'good' if change.good else 'poor' }}">{{ 'Stronger' if change.good else 'Weaker' }}</span>{% if not change.is_trend %} Early sign.{% endif %} {% if change.topic.against %}{{ club.name }}' opponents: {% else %}{{ club.name }}: {% endif %}{{ change.topic.words }} {{ 'up' if change.after > change.before else 'down' }}</h3>
-    <p>{{ show(change.topic.key, change.after, 'game') }} a game in {{ change.after_games }} {{ second_group }}, against {{ show(change.topic.key, change.before, 'game') }} in {{ change.before_games }} {{ first_group }}{% if change.topic.stat.scale != 100 %} ({{ '%+d'|format(change.percent) }}%){% endif %}.</p>
-    <p class="note">Likely size of the change, allowing for opponents: {{ '%+.1f'|format(change.likely[0]) }} to {{ '%+.1f'|format(change.likely[1]) }}{% if change.topic.stat.scale == 100 %} percentage points{% endif %} a game.</p>
-    {% if change.is_trend %}<p><strong>To play them:</strong> {{ change.advice }}</p>
-    {% else %}<p>Not yet sure enough to act on. Watch the next few games.</p>{% endif %}
+    <h3>{% if change.is_trend %}<span class="place {{ 'good' if change.good else 'poor' }}">{{ change.label }}</span>{% else %}Early sign.{% endif %} {{ club.name }}{% if change.topic.against %}' opponents{% endif %}: {{ change.topic.words }} {% if second_group == 'wins' %}{{ 'higher' if change.after > change.before else 'lower' }} in wins{% else %}{{ 'up' if change.after > change.before else 'down' }}{% endif %}</h3>
+    <p>{{ show(key, change.after, 'game') }} a game in {{ change.after_games }} {{ second_group }}, against {{ show(key, change.before, 'game') }} in {{ change.before_games }} {{ first_group }}{% if change.topic.stat.scale != 100 and change.percent is not none %} ({{ '%+d'|format(change.percent) }}%){% endif %}.{% if change.others %} Other teams: {{ show(key, change.others[1], 'game') }} in wins and {{ show(key, change.others[0], 'game') }} in losses.{% endif %}</p>
+    {% if change.is_trend %}
+    <p class="note">{% if second_group != 'wins' %}{{ 'Good' if change.good else 'Bad' }} for {{ club.name }}. {% endif %}Likely size of the difference, allowing for opponents: {{ '%+.1f'|format(change.likely[0]) }} to {{ '%+.1f'|format(change.likely[1]) }}{% if change.topic.stat.scale == 100 %} percentage points{% endif %} a game.</p>
+    {# The advice is about changes over time, and would read as a reason for winning. #}
+    {% if second_group != 'wins' %}<p><strong>To play them:</strong> {{ change.advice }}</p>{% endif %}
+    {% else %}<p class="note">Unproven. It could easily be luck, so do not plan around it.</p>{% endif %}
   </div>
   {{ columns(change) }}
 </li>
+{% endmacro %}
+{% macro listed(found, first_group, second_group) %}
+{% set trends, signs = found|selectattr('is_trend')|list, found|rejectattr('is_trend')|list %}
+{% if trends %}<ul class="insights">{% for change in trends %}{{ insight(change, first_group, second_group) }}{% endfor %}</ul>{% endif %}
+{% if filters.team and signs %}
+<h3>Early signs, nearest to a trend first</h3>
+<ul class="insights">{% for change in signs[:rules.SIGNS_SHOWN] %}{{ insight(change, first_group, second_group) }}{% endfor %}</ul>
+{% if signs|length > rules.SIGNS_SHOWN %}
+<details><summary>{{ signs|length - rules.SIGNS_SHOWN }} weaker sign{{ 's' if signs|length > rules.SIGNS_SHOWN + 1 }}</summary>
+<ul class="insights">{% for change in signs[rules.SIGNS_SHOWN:] %}{{ insight(change, first_group, second_group) }}{% endfor %}</ul></details>
+{% endif %}
+{% endif %}
 {% endmacro %}
 {% block content %}
 <h1>{% if filters.team %}{{ g.teams[filters.team].name }} insights{% else %}Insights{% endif %}</h1>
 {{ filter_bar(filters, season_options, round_options, g.teams.values()) }}
 <section>
-  <h2>What has changed in the last {{ recent }} games</h2>
-  {% if trends %}
-  <ul class="insights">{% for change in trends %}{{ insight(change, 'earlier games', 'recent games') }}{% endfor %}</ul>
-  {% else %}
-  <p class="empty">Nothing has changed by more than normal game-to-game variation. A trend needs at least {{ recent + min_games }} games in the chosen rounds.</p>
+  <h2>What has changed</h2>
+  {% if not changes|selectattr('is_trend')|list %}
+  <p class="empty">{% if compared %}No trends: nothing has changed by clearly more than luck would.{% else %}Too few games to find a trend. It takes {{ 2 * rules.CHANGE_GAMES }} in the chosen rounds.{% endif %}</p>
   {% endif %}
-  <p class="note">{{ compared }} comparisons were made, so expect about {{ '%.1f'|format(by_chance) }} to pass as trends by luck alone.{% if filters.team %} Early signs are much weaker: one or two per team are normal even when nothing has changed.{% endif %}{% if not filters.team %} Choose a team to see its early signs and what goes with its wins.{% endif %} Dark columns are the recent games and pale ones the earlier games. Opponents' strength is allowed for.</p>
+  {{ listed(changes, 'earlier games', 'recent games') }}
+  <p class="note">{% if compared %}{{ compared }} comparisons were made, so expect about {{ '%.1f'|format(by_chance) if by_chance >= 0.1 else '%.2f'|format(by_chance) }} to pass as trends by luck alone. {% endif %}{% if not filters.team %}Choose a team to see its early signs and what happened in its wins. {% endif %}Dark columns are the games since the change began and pale ones the games before it. Opponents' strength is allowed for.</p>
 </section>
 {% if filters.team %}
 <section>
-  <h2>What happened more often when they won</h2>
-  {% if winning %}
-  <ul class="insights">{% for change in winning %}{{ insight(change, 'losses', 'wins') }}{% endfor %}</ul>
-  <p class="note">Dark columns are wins and pale ones losses. This shows what goes with winning, which does not prove what causes it: a team that is ahead also plays differently.</p>
-  {% else %}
-  <p class="empty">Nothing clearly separates their wins from their losses in these rounds.</p>
+  <h2>What happened in their wins</h2>
+  {% if not winning|selectattr('is_trend')|list %}
+  <p class="empty">No trends: nothing clearly sets their wins and losses apart from other teams'. It takes at least {{ rules.MIN_GAMES }} wins and {{ rules.MIN_GAMES }} losses.</p>
   {% endif %}
+  {{ listed(winning, 'losses', 'wins') }}
+  <p class="note">Most teams gain more metres and make fewer errors when they win, so this only lists where the gap between their wins and losses is unlike other teams'. {% if winning %}Dark columns are wins and pale ones losses. {% endif %}This is what happened in wins, not why they won: a team that is ahead also plays differently.</p>
 </section>
 {% endif %}
 <section>
   <h2>How an insight gets on this page</h2>
-  <p class="note">A change must be at least 10% (2% for tackle efficiency), with at least {{ min_games }} games on each side. It is an early sign when its likely range, which covers 90% of resampled games, leaves out zero. It is a trend when it also holds with any one game removed, and luck would produce it in fewer than 1 in 100 comparisons. The numbers show what changed but not why, so check the video before acting on the advice. These rules and the advice are a first version for coaches to correct.</p>
+  <ul class="note">
+    <li><strong>Early sign:</strong> a gap big enough to matter, with at least {{ rules.MIN_GAMES }} games on each side. Metres must differ by 10%, counts such as errors by a third of the higher number, and tackle efficiency by a third of the higher miss rate (between 2 and 10 points).</li>
+    <li><strong>Trend:</strong> also so clear that luck would produce it in fewer than 1 in 1,000 comparisons, whichever single game is left out. A change needs at least {{ rules.CHANGE_GAMES }} games on each side.</li>
+    <li><strong>Strong trend:</strong> it was already a trend {{ rules.LATER_GAMES }} games ago, and those games show it too.</li>
+  </ul>
+  <p class="note">The app tries every game a change could have started from and keeps the clearest. The numbers show what is different but not why, so check the video before acting. The size limits and the advice are guesses for coaches to correct.</p>
 </section>
 {% endblock %}

@@ -68,10 +68,15 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/schema.sql` | Tables. Statistics are stored per player per match |
 | `nrlstats/stats.py` | The list of positions and statistics, and how each is worked out |
 | `nrlstats/queries.py` | Every database query |
+| `nrlstats/evidence.py` | The limits and luck tests behind every trend |
 | `nrlstats/insights.py` | Finds trends, winning patterns and unusual games, with the rules at the top |
 | `nrlstats/actions.py` | The list of play types and the ways to filter and split them |
 | `nrlstats/explorer.py` | The play explorer's queries |
 | `nrlstats/findings.py` | Finds what stands out in any set of plays, with the rules at the top |
+| `nrlstats/games.py` | The same for whole sets and games: how sets start and end, tempo, the bench and movement |
+| `nrlstats/tracks.py` | Turns player positions into line speed, line depth and other measures of each play |
+| `nrlstats/behind.py` | Shows what is behind a trend: game by game, where on the field and which plays |
+| `nrlstats/advice.py` | Ideas for a coach that go with each trend |
 | `nrlstats/wording.py` | Puts plays and findings into sentences |
 | `nrlstats/play_pages.py` | The play explorer's pages |
 | `nrlstats/sample_plays.py` | Writes made-up play-by-play data for four clubs |
@@ -135,10 +140,10 @@ The app shows "–" instead of zero.
 - Position means the position played in that match, so a bench player counts as Interchange.
 - Averages leave out players with few games, and rates such as tackle efficiency
   need a minimum number of attempts. The leaderboard page states the minimum used.
-- A trend compares the last five games with the earlier ones, and must be too big to be luck. Weaker changes are called early signs. The
-  rules and the advice shown with each insight are a first version for coaches to correct.
 - A fast play-the-ball is under 3 seconds and a slow one 4 or more. Heavy recent work is 8 or more tackles
   and runs in 10 minutes. These limits, in `actions.py`, are guesses for coaches to correct.
+- Line speed, line depth, line width and attack depth need player positions. `python manage.py add-tracks FOLDER NEW_FOLDER`
+  works them out from the folder's `tracks` files, and needs `pip install numpy`. Then import the new folder.
 - A kick is "won" when the kicking team scores, gets the ball back, or forces a drop-out, an error or a 40/20.
 - A play's value uses only the tackle, the distance to the line and who has the ball. It ignores the side of the
   field, the score, the time left and the players. A try counts as 5.5 points to allow for conversions.
@@ -147,6 +152,9 @@ The app shows "–" instead of zero.
 - Pressure is contact within 1 m, close within 3 m and near within 6 m, and the weights are the AFL's. An error
   is forced if a defender was close or in contact, unless whoever tagged the play said otherwise.
 - The match flow line lets a play fade over about four minutes. That is a choice of look, not a finding.
+- A trend must be big enough to matter and so clear that luck would produce it in fewer than 1 in 1,000 comparisons.
+  A change can start at any game with 6 on each side. Weaker differences are early signs. The 10% limit for metres,
+  and the advice shown with each trend, are guesses for coaches to correct.
 - A mismatch is a strong runner facing a poor tackler in the same position. The exact rule is at the
   top of `matchup.py` and is a guess until coaches have said what matters to them.
 - The ladder gives 2 points for a win or a bye and 1 for a draw, then uses points difference.

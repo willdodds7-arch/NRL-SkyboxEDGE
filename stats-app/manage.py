@@ -34,6 +34,9 @@ def main():
     importing.add_argument("folder", type=Path)
     importing.add_argument("--add", action="store_true",
                            help="keep the current data and add this folder to it, such as a new round")
+    tracking = commands.add_parser("add-tracks", help="copy a folder of CSV files, adding what its tracks folder shows")
+    tracking.add_argument("folder", type=Path)
+    tracking.add_argument("to", type=Path, help="the folder to write, which must not exist yet")
     previewing = commands.add_parser("preview", help="save the site as files that run without a server, in data/preview")
     previewing.add_argument("engine", type=Path, help="the unpacked npm package pyodide, see README.md")
     running = commands.add_parser("run", help="start the site on this computer")
@@ -53,6 +56,15 @@ def main():
         except (OSError, ValueError) as problem:
             sys.exit(str(problem))
         print(f"Saved {size / 1e6:.0f} MB in {DATA / 'preview'}")
+    elif args.command == "add-tracks":
+        try:
+            from nrlstats.tracks import add_tracks  # needs numpy, which nothing else here does
+            plays, matches = add_tracks(args.folder, args.to)
+        except ImportError:
+            sys.exit("This needs numpy: pip install numpy")
+        except (OSError, ValueError) as problem:
+            sys.exit(str(problem))
+        print(f"Measured {plays:,} plays in {matches} matches. Now run: python manage.py import {args.to}")
     elif args.command == "import":
         load(args.folder, args.add)
     else:

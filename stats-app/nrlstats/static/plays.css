@@ -95,3 +95,26 @@ g > .path.kick { stroke: var(--ink); }
 .split > section { margin-top: 1.5rem; }
 .early { margin: 1.5rem 0 0; }
 .early > summary { cursor: pointer; color: var(--link); }
+
+/* What is behind a finding. */
+.found { align-items: start; }
+.found h4 { margin: .9rem 0 .3rem; font-size: .925rem; }
+.also { margin: 0; padding-left: 1.1rem; font-size: .925rem; }
+.also li { padding: .15rem 0; }
+.behind { margin-top: .6rem; }
+.behind .field { margin-inline: 0; }
+.behind > summary { cursor: pointer; color: var(--link); font-size: .925rem; }
+.behind .field text { font-size: 4px; }
+.behind .field .way { font-size: 3px; }
+.zone.top rect { stroke: var(--ink); stroke-width: .6; }
+.games { position: relative; display: flex; align-items: stretch; gap: 2px; height: 5rem; border-bottom: 1px solid var(--axis); }
+.games::after { content: ""; position: absolute; inset: auto 0 var(--line); border-top: 1.5px dashed var(--ink); pointer-events: none; }
+.games span { flex: 1; display: flex; align-items: flex-end; }
+.games i { width: 100%; background: var(--bar); border-radius: 3px 3px 0 0; }
+.games .earlier i { background: var(--other-line); }
+.games span:hover i { filter: brightness(.85); }
+.views > div { max-width: 36rem; }
+@media (min-width: 64rem) {
+  .found > li:has(.behind[open]) { grid-column: 1 / -1; }
+  .views { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2.5rem; }
+}

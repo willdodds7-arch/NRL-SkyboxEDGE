@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% from "_parts.html" import chip, player_link, pager with context %}
 {% from "_field.html" import field, mark with context %}
+{% from "_findings.html" import all_findings, types_nav with context %}
 {% block title %}{{ title }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
 {% macro choice(name, label, options, picked, none_label='All') %}
@@ -19,31 +20,9 @@
   </table></div>
 </section>
 {% endmacro %}
-{% macro finding_cards(lists) %}
-{% for heading, cards in lists %}
-<section>
-  <h2>{{ heading }}</h2>
-  <ul class="insights found">
-    {% for card in cards %}
-    <li class="card">
-      <h3><span class="sure sure-{{ card.finding.label|lower|replace(' ', '-') }}">{{ card.finding.label }}</span> {{ card.sentence }}</h3>
-      <p class="note">{{ card.evidence }}</p>
-      {% if card.clues %}<p><strong>Clues, not causes:</strong> {% for words, here, rest in card.clues %}{{ here }} {{ words }}, against {{ rest }}{{ '. ' if loop.last else '; ' }}{% endfor %}</p>{% endif %}
-      {% if card.next_step %}<p><strong>To play them:</strong> {{ card.next_step }}</p>{% endif %}
-      <p class="note"><a href="{{ card.here }}">See these plays</a> · <a href="{{ card.rest }}">{{ {'habit': 'See every team', 'split': 'See all of them', 'change': 'See the earlier ones'}[card.finding.kind] }}</a></p>
-    </li>
-    {% endfor %}
-  </ul>
-</section>
-{% endfor %}
-{% endmacro %}
 {% block content %}
 <h1>{{ title }}</h1>
-<nav class="types" aria-label="Type of play">
-  {% for key, other in actions.items() %}
-  <a href="{{ url_for('plays', type=key, season=filters.season, team=filters.team, vs=filters.vs, match=filters.match, player=filters.player, **{'from': filters.first_round, 'to': filters.last_round}) }}"{% if key == filters.type %} aria-current="page"{% endif %}>{{ other.label }} <span>{{ '{:,}'.format(counts[key]) }}</span></a>
-  {% endfor %}
-</nav>
+{{ types_nav(filters.type) }}
 <form class="filters" method="get" data-autosubmit>
   <input type="hidden" name="type" value="{{ filters.type }}">
   {% for name in ('show', 'by', 'at') if request.args.get(name) %}<input type="hidden" name="{{ name }}" value="{{ request.args[name] }}">{% endfor %}
@@ -95,22 +74,7 @@
   {% if filters.type in ('tackle', 'penalty') %}<p class="note">Left, right and distances are from the side of the team with the ball.</p>{% endif %}
 </section>
 
-{{ finding_cards(findings.lists) }}
-{% if findings.early %}
-{% set count = findings.early|map('last')|map('length')|sum %}
-{% if not findings.lists %}<section><h2>What stands out</h2><p class="empty">Nothing here is sure enough to call a trend.</p></section>{% endif %}
-<details class="early"><summary>{{ count }} early sign{{ '' if count == 1 else 's' }}, much less certain</summary>
-{{ finding_cards(findings.early) }}
-</details>
-{% elif not findings.lists %}
-<section><h2>What stands out</h2><p class="empty">{% if filters.match %}One match is too few to call anything a trend. <a href="{{ play_link(filters, match=none) }}">Look across all matches</a>{% else %}Nothing stands out by more than normal variation, or there are too few plays to say. It takes at least {{ findings.limits.MIN_PLAYS }} plays from {{ findings.limits.MIN_GAMES }} games on each side.{% endif %}</p></section>
-{% endif %}
-<details class="note rules"><summary>How a finding gets on this page</summary>
-  <p>{{ findings.compared }} comparisons were made, so expect about {{ '%.0f'|format(findings.by_chance|round(0, 'ceil')) }} to pass as trends by luck alone{% if findings.subject %}. Early signs are much weaker, and some are always luck{% else %}. Choose a team to see its early signs and recent changes{% endif %}.</p>
-  <p>The gap must be at least {{ '%.0f'|format(100 * findings.limits.MIN_POINTS) }} points, or {{ findings.limits.MIN_SECONDS }} seconds for play-the-balls. When the higher rate is under {{ '%.0f'|format(100 * findings.limits.MIN_POINTS / findings.limits.PART_OF_RATE) }}%, a gap of {{ '%.0f'|format(100 * findings.limits.PART_OF_RATE) }}% of that rate is enough, but never less than {{ '%.0f'|format(100 * findings.limits.FEWEST_POINTS) }} points. For how often something happens, such as errors per 100 runs and passes, the least is {{ findings.limits.FEWEST_PER_CHANCE * 100 }}. When both rates are under {{ '%.0f'|format(100 * findings.limits.RARE) }}%, a trend needs at least {{ findings.limits.RARE_EVENTS }} of them.</p>
-  <p>An early sign has {{ findings.limits.MIN_PLAYS }} plays from {{ findings.limits.MIN_GAMES }} games on each side. A trend has {{ findings.limits.TREND_PLAYS }} plays on each side, holds with any one game removed, has at least {{ findings.limits.MIN_EXPECTED }} of the rarer result expected on each side, and would come from luck in fewer than 1 in 100 comparisons. A strong trend was already there {{ findings.limits.LATER_GAMES }} games ago and has continued since. A change can start in any round that leaves {{ findings.limits.CHANGE_GAMES }} games on each side. A newer one can only be an early sign. It is a trend only if it beats 99 in 100 random orders of the same games, with the best start picked each time. Likely gaps cover 90% of resampled games. With a team chosen, a difference that every team shows in the same situation is left out.</p>
-  <p>Fast is under 3 s and slow is 4 s or more. Heavy recent work is 8 or more tackles and runs in 10 minutes, and light is 3 or fewer. These limits are first guesses for coaches to correct.</p>
-</details>
+{{ all_findings(findings) }}
 
 <div class="split">
   {% if chart %}

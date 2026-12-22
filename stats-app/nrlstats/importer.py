@@ -95,13 +95,15 @@ FILES = {
         "match_id": _text, "season": _integer, "round": _integer,
         "stage": _one_of(["regular", "finals"]), "date": _date,
         "home_team_id": _text, "away_team_id": _text,
-        "home_score": _integer, "away_score": _integer,
+        "home_score": _integer, "away_score": _integer, "weather": _optional(_one_of(["Dry", "Wet"])),
     },
     "byes": {"season": _integer, "round": _integer, "team_id": _text},
     "player_match_stats": {
         "match_id": _text, "player_id": _text, "team_id": _text,
         "position": _one_of(POSITIONS), "jersey": _optional_integer,
         **{stat: _optional_integer for stat in RAW_STATS},
+        "distance": _decimal(0, 30_000), "high_speed_metres": _decimal(0, 10_000), "sprints": _optional_integer,
+        "top_speed": _decimal(0, 15),
     },
     "plays": {
         "play_id": _text, "match_id": _text, "number": _integer, "team_id": _text, "clock": _integer,
@@ -109,7 +111,9 @@ FILES = {
         "set_number": _integer, "set_start": _optional(_one_of(SET_STARTS)), "tackle": _optional_integer,
         "x": ALONG, "y": ACROSS, "end_x": ALONG, "end_y": ACROSS,
         "result": _optional(_one_of(RESULTS)), "line_break": _optional(_one_of(["0", "1"])),
-        "clip_start": _decimal(0, 100_000), "clip_end": _decimal(0, 100_000),
+        "end_clock": _decimal(0, 10_000), "clip_start": _decimal(0, 100_000), "clip_end": _decimal(0, 100_000),
+        "line_back": _decimal(-20, 60), "line_width": _decimal(0, 80), "line_speed": _decimal(-10, 12),
+        "attack_back": _decimal(-20, 60),
     },
     "play_actions": {
         "play_id": _text, "number": _integer, "type": _one_of(list(ACTIONS)), "kind": _optional(_text),
@@ -119,9 +123,11 @@ FILES = {
         "contact": _optional(_one_of(CONTACT)), "reason": _optional(_one_of(REASONS)),
         "reason_by": _optional(_one_of(["tagger", "app"])),
         "closest": _decimal(0, 150), "closest_player_id": _optional(_text),
+        "contact_x": ALONG, "contested": _optional(_one_of(["0", "1"])), "restart": _optional(_one_of(["0", "1"])),
     },
     "spells": {
         "match_id": _text, "player_id": _text, "seconds_on": _integer, "seconds_off": _integer,
+        "ended_by": _optional(_text),
     },
 }
 PLAY_FILES = {"plays", "play_actions", "spells"}  # a source without play-by-play leaves these out
@@ -129,6 +135,8 @@ OPTIONAL_COLUMNS = {
     "jersey", *RAW_STATS, "score_for", "score_against", "set_start", "tackle", "x", "y", "end_x", "end_y",
     "result", "line_break", "clip_start", "clip_end", "kind", "other_player_id", "outcome", "seconds", "defenders",
     "contact", "reason", "reason_by", "closest", "closest_player_id",
+    "weather", "end_clock", "ended_by", "contact_x", "contested", "restart", "line_back", "line_width", "line_speed", "attack_back",
+    "distance", "high_speed_metres", "sprints", "top_speed",
 }
 KEYS = {
     "teams": ["team_id"], "players": ["player_id"], "matches": ["match_id"],
@@ -320,16 +328,37 @@ def _merge_existing(db_path, source, data, errors):
 
 
 def _add_context(db):
-    """Work out what each action needs to explain it: the play-the-ball before it
-    and how hard and how long its player had been working."""
+    """Work out what each action needs to explain it: the play-the-ball before it, the
+    positions of its players, and how hard and how long its player had been working."""
+    for ours, player in (("position", "player_id"), ("other_position", "other_player_id")):
+        db.execute(
+            f"UPDATE play_actions SET {ours} = (SELECT s.position FROM player_match_stats s JOIN plays p"
+            f" ON p.match_id = s.match_id WHERE p.play_id = play_actions.play_id AND s.player_id = play_actions.{player})")
+    # A source that marks set restarts leaves the other penalties blank.
+    if db.execute("SELECT 1 FROM play_actions WHERE restart = 1 LIMIT 1").fetchone():
+        db.execute("UPDATE play_actions SET restart = 0 WHERE type = 'penalty' AND restart IS NULL")
     db.execute("""
         UPDATE plays SET ruck_before = (
             SELECT a.seconds FROM plays b JOIN play_actions a ON a.play_id = b.play_id
             WHERE b.match_id = plays.match_id AND b.number = plays.number - 1
               AND b.set_number = plays.set_number AND a.type = 'ruck'
             ORDER BY a.number DESC LIMIT 1)""")
+    last, tries = {}, []
+    for play_id, match_id, team, clock, result in db.execute(
+            "SELECT play_id, match_id, team_id, clock, result FROM plays ORDER BY match_id, number"):
+        if match_id in last:
+            by, when = last[match_id]
+            tries.append((by, clock - when, play_id))
+        if result == "Try":
+            last[match_id] = team, clock
+    db.executemany("UPDATE plays SET last_try_by = ?, since_try = ? WHERE play_id = ?", tries)
+    for side in ("home", "away"):
+        db.execute(
+            f"UPDATE matches SET {side}_rest = (SELECT julianday(matches.date) - MAX(julianday(o.date)) FROM matches o"
+            f" WHERE o.season = matches.season AND o.date < matches.date"
+            f" AND matches.{side}_team_id IN (o.home_team_id, o.away_team_id))")
     spells = {}
-    for match_id, player_id, on, off in db.execute("SELECT * FROM spells ORDER BY seconds_on"):
+    for match_id, player_id, on, off in db.execute("SELECT match_id, player_id, seconds_on, seconds_off FROM spells ORDER BY seconds_on"):
         spells.setdefault((match_id, player_id), []).append((on, off))
     done, updates = {}, []
     for play_id, number, kind, match_id, clock, player_id in db.execute(

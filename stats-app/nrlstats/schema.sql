@@ -29,6 +29,10 @@ CREATE TABLE matches (
     away_team_id TEXT NOT NULL REFERENCES teams,
     home_score INTEGER NOT NULL,
     away_score INTEGER NOT NULL,
+    -- Worked out at import: days since each side's last match that season.
+    home_rest INTEGER,
+    away_rest INTEGER,
+    weather TEXT CHECK (weather IN ('Dry', 'Wet')),
     CHECK (home_team_id <> away_team_id)
 );
 CREATE INDEX matches_season_round ON matches (season, round);
@@ -68,6 +72,11 @@ CREATE TABLE player_match_stats (
     missed_tackles INTEGER,
     errors INTEGER,
     penalties_conceded INTEGER,
+    -- From GPS or tracking, when the source has it.
+    distance REAL, -- metres
+    high_speed_metres REAL,
+    sprints INTEGER,
+    top_speed REAL, -- metres a second
     PRIMARY KEY (match_id, player_id)
 );
 CREATE INDEX stats_player ON player_match_stats (player_id);
@@ -84,6 +93,7 @@ CREATE TABLE plays (
     clock INTEGER NOT NULL,
     score_for INTEGER,
     score_against INTEGER,
+    end_clock REAL,
     set_number INTEGER NOT NULL,
     set_start TEXT,
     tackle INTEGER,
@@ -97,12 +107,22 @@ CREATE TABLE plays (
     clip_end REAL,
     -- Worked out at import: seconds taken by the play-the-ball before this play.
     ruck_before REAL,
+    -- And who scored the last try before it, and how many seconds before.
+    last_try_by TEXT REFERENCES teams,
+    since_try INTEGER,
     -- Worked out at import by value.py, from the view of the team with the ball:
     -- points expected before and after the play, and who the change is credited to.
     worth REAL,
     worth_after REAL,
     owner_id TEXT REFERENCES players,
     owner_did TEXT, -- run, pass, kick, error or penalty
+    -- From tracking (see tracks.py). When the ball leaves the play-the-ball: how far
+    -- back the defensive line stands and how wide it is, how fast it then moves up,
+    -- and how far behind the ball the attack stands.
+    line_back REAL,
+    line_width REAL,
+    line_speed REAL, -- metres a second
+    attack_back REAL,
     UNIQUE (match_id, number)
 );
 
@@ -129,6 +149,12 @@ CREATE TABLE play_actions (
     reason_by TEXT CHECK (reason_by IN ('tagger', 'app')),
     closest REAL, -- metres to the nearest defender who could reach the player
     closest_player_id TEXT REFERENCES players,
+    contact_x REAL, -- where along the field a runner was first touched
+    contested INTEGER, -- 1 if a chaser competed for the kick
+    restart INTEGER, -- 1 if a penalty was given as a set restart
+    -- Worked out at import: the positions the two players played that day.
+    position TEXT,
+    other_position TEXT,
     -- Worked out at import: the player's tackles and runs in the 10 minutes
     -- before, and the seconds since they last came onto the field.
     recent_work INTEGER,
@@ -153,6 +179,7 @@ CREATE TABLE spells (
     player_id TEXT NOT NULL REFERENCES players,
     seconds_on INTEGER NOT NULL,
     seconds_off INTEGER NOT NULL,
+    ended_by TEXT, -- such as interchange, full time or sin bin
     PRIMARY KEY (match_id, player_id, seconds_on),
     CHECK (seconds_off >= seconds_on)
 );
