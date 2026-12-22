@@ -45,7 +45,7 @@ SHOWN = 6
 # Left out because the answer is built in, or because another finding already says it.
 # For example a clearing kick is never "won", and a tackle in-goal is a try.
 SKIP_SPLITS = {
-    "kick": {"kind", "length", "area"}, "penalty": {"kind"}, "tackle": {"area", "ended"},
+    "kick": {"kind", "length", "area"}, "penalty": {"kind"}, "restart": {"length", "area"}, "tackle": {"area", "ended"},
     "run": {"ended", "outcome"}, "error": {"ended"} | ABOUT_THE_ERROR,
 }
 SKIP_HABITS = {

@@ -115,6 +115,7 @@ CREATE TABLE play_actions (
     end_x REAL,
     end_y REAL,
     outcome TEXT,
+    clock REAL, -- match seconds when it started, when the source is that exact
     seconds REAL, -- play-the-ball: tackle called complete to ball played. Kick: time in the air
     defenders INTEGER, -- close enough to affect the action
     contact TEXT, -- how many defenders were touching the player

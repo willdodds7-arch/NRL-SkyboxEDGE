@@ -149,7 +149,7 @@ def zones(db, filters):
 
 
 PLAY_COLUMNS = (
-    f"a.*, {OPPONENT} AS opponent_id, p.match_id, p.number AS play_number, p.clock, p.tackle, p.set_start,"
+    f"a.*, {OPPONENT} AS opponent_id, p.match_id, p.number AS play_number, p.clock AS play_clock, p.tackle, p.set_start,"
     " p.result, p.ruck_before, p.team_id AS ball_team_id, m.round, m.season,"
     " one.name AS player, two.name AS other")
 PEOPLE = (" LEFT JOIN players one ON one.player_id = a.player_id"
@@ -180,18 +180,20 @@ def set_of(db, found):
     """Every play in the same set, with its ball carrier or kicker."""
     return db.execute(
         "SELECT p.*, (SELECT n.name FROM play_actions a JOIN players n USING (player_id)"
-        "  WHERE a.play_id = p.play_id AND a.type IN ('run', 'kick') ORDER BY a.number DESC LIMIT 1) AS player"
+        "  WHERE a.play_id = p.play_id AND a.team_id = p.team_id ORDER BY a.number DESC LIMIT 1) AS player"
         " FROM plays p WHERE match_id = ? AND set_number = ? ORDER BY number",
         [found["match_id"], found["set_number"]]).fetchall()
 
 
 def usual(db, action):
-    """This player's usual figures for the same type of action that season, without this match."""
+    """This player's usual figures that season, without this match. An error is compared
+    with the runs and passes it could have happened on, anything else with its own type."""
+    types = ("run", "pass") if action["type"] == "error" else (action["type"],)
     return db.execute(
         "SELECT COUNT(*) AS n, AVG(a.recent_work) AS work, AVG(a.spell_seconds) AS spell, AVG(a.seconds) AS seconds,"
         f" AVG(p.ruck_before) AS ruck, AVG(a.defenders) AS defenders {FROM}"
-        " WHERE a.player_id = ? AND a.type = ? AND m.season = ? AND p.match_id <> ?",
-        [action["player_id"], action["type"], action["season"], action["match_id"]]).fetchone()
+        f" WHERE a.player_id = ? AND a.type IN ({', '.join('?' * len(types))}) AND m.season = ? AND p.match_id <> ?",
+        [action["player_id"], *types, action["season"], action["match_id"]]).fetchone()
 
 
 def match_options(db, filters):
@@ -214,3 +216,16 @@ def player_options(db, filters):
 def player_name(db, player_id):
     row = db.execute("SELECT name FROM players WHERE player_id = ?", [player_id]).fetchone()
     return row["name"] if row else None
+
+
+def slowing_players(db, filters, limit=8):
+    """Players whose play-the-ball is slower after a busy 10 minutes, largest gap first."""
+    where, values = filters.where()
+    quiet, busy = "a.recent_work <= 3", "a.recent_work >= 6"
+    return db.execute(
+        f"SELECT a.player_id AS id, n.name, a.team_id,"
+        f" AVG(CASE WHEN {quiet} THEN a.seconds END) AS quiet, SUM({quiet}) AS quiet_n,"
+        f" AVG(CASE WHEN {busy} THEN a.seconds END) AS busy, SUM({busy}) AS busy_n"
+        f" {FROM} JOIN players n ON n.player_id = a.player_id WHERE {where} AND a.seconds IS NOT NULL"
+        " GROUP BY 1 HAVING quiet_n >= 15 AND busy_n >= 15 AND busy > quiet"
+        " ORDER BY busy - quiet DESC LIMIT ?", [*values, limit]).fetchall()

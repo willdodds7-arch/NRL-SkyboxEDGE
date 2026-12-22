@@ -20,6 +20,10 @@ python manage.py sample          # writes made-up data and loads it
 python manage.py run             # then open http://127.0.0.1:5000
 ```
 
+To try the play explorer, run `python manage.py sample-plays` in place of `sample`. It
+loads made-up plays for four clubs. Their names are real, as placeholders, but every
+player, play and result is invented.
+
 On a Mac, port 5000 may be taken by AirPlay. Use `python manage.py run --port 5050`.
 
 Run the tests with `pip install -r requirements-dev.txt` and then `pytest`.
@@ -46,6 +50,12 @@ separate private data, move to PostgreSQL. The SQL is mostly standard and sits i
 | `nrlstats/stats.py` | The list of positions and statistics, and how each is worked out |
 | `nrlstats/queries.py` | Every database query |
 | `nrlstats/insights.py` | Finds trends, winning patterns and unusual games, with the rules at the top |
+| `nrlstats/actions.py` | The list of play types and the ways to filter and split them |
+| `nrlstats/explorer.py` | The play explorer's queries |
+| `nrlstats/findings.py` | Finds what stands out in any set of plays, with the rules at the top |
+| `nrlstats/wording.py` | Puts plays and findings into sentences |
+| `nrlstats/play_pages.py` | The play explorer's pages |
+| `nrlstats/sample_plays.py` | Writes made-up play-by-play data for four clubs |
 | `nrlstats/matchup.py` | Finds player mismatches between two teams |
 | `nrlstats/web.py` | Filters and pages |
 
@@ -77,6 +87,18 @@ git: `data/` and `.env` are already ignored.
 - `player_match_stats.csv`: `match_id, player_id, team_id, position, jersey`, then the
   statistics in `RAW_STATS` in `stats.py`
 
+Three more files are optional and fill the play explorer:
+
+- `plays.csv`: one row per tackle. `play_id, match_id, number, team_id, clock, score_for, score_against,
+  set_number, set_start, tackle, x, y, end_x, end_y, result, line_break, clip_start, clip_end`
+- `play_actions.csv`: what happened inside each play, in order. `play_id, number, type, kind, team_id,
+  player_id, other_player_id, x, y, end_x, end_y, outcome, clock, seconds, defenders, contact, reason, reason_by`
+- `spells.csv`: when each player was on the field. `match_id, player_id, seconds_on, seconds_off`
+
+`clock` is match seconds from 0 to 4800. Positions are metres from the view of the team with the
+ball: `x` from its own try line, `y` from its left touchline. `seconds` is the play-the-ball time or
+the time a kick is in the air. The allowed types, kinds and outcomes are in `actions.py`.
+
 Leave a statistic blank, or leave out its column, when the source does not have it.
 The app shows "–" instead of zero.
 
@@ -87,6 +109,9 @@ The app shows "–" instead of zero.
   need a minimum number of attempts. The leaderboard page states the minimum used.
 - A trend compares the last five games with the earlier ones, and must be too big to be luck. Weaker changes are called early signs. The
   rules and the advice shown with each insight are a first version for coaches to correct.
+- A fast play-the-ball is under 3 seconds and a slow one 4 or more. Heavy recent work is 8 or more tackles
+  and runs in 10 minutes. These limits, in `actions.py`, are guesses for coaches to correct.
+- A kick is "won" when the kicking team scores, gets the ball back, or forces a drop-out, an error or a 40/20.
 - A mismatch is a strong runner facing a poor tackler in the same position. The exact rule is at the
   top of `matchup.py` and is a guess until coaches have said what matters to them.
 - The ladder gives 2 points for a win or a bye and 1 for a draw, then uses points difference.
@@ -95,4 +120,4 @@ The app shows "–" instead of zero.
 ## Not built yet
 
 There are no logins, so run it on your own computer only. Finals are supported by the
-format but not in the sample. There is no play-by-play or location data.
+format but not in the sample.

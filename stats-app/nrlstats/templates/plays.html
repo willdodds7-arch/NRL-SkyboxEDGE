@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip, player_link, pager with context %}
+{% from "_field.html" import field, mark with context %}
+{% block title %}{{ title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
+{% macro choice(name, label, options, picked, none_label='All') %}
+<label>{{ label }}
+  <select name="{{ name }}"><option value="">{{ none_label }}</option>{% for value, words in options %}<option value="{{ value }}"{% if value == picked %} selected{% endif %}>{{ words }}</option>{% endfor %}</select>
+</label>
+{% endmacro %}
+{% macro dimension(key) %}{{ choice(key, dimensions[key].label, options[key], chosen.get(key)) }}{% endmacro %}
+{% macro share(row) %}{% if filters.type == 'ruck' %}{{ '%.2f s'|format(row.seconds) if row.seconds is not none else '–' }}{% else %}{{ ((row.marked or 0) / row.n)|percent }}{% endif %}{% endmacro %}
+{% macro people_table(rows, heading, name) %}
+<section>
+  <h2>{{ heading }}</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Player</th><th class="n">{{ action.label }}</th><th class="n">Per game</th><th class="n">{{ 'Average' if filters.type == 'ruck' else action.marked_short }}</th></tr></thead>
+    <tbody>{% for row in rows %}<tr><td><a href="{{ play_link(filters, **{name: row.id}) }}">{{ row.name }}</a></td><td class="n">{{ '{:,}'.format(row.n) }}</td><td class="n">{{ '%.1f'|format(row.n / row.games) }}</td><td class="n">{{ share(row) }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endmacro %}
+{% block content %}
+<h1>{{ title }}</h1>
+<nav class="types" aria-label="Type of play">
+  {% for key, other in actions.items() %}
+  <a href="{{ url_for('plays', type=key, season=filters.season, team=filters.team, vs=filters.vs, match=filters.match, player=filters.player, **{'from': filters.first_round, 'to': filters.last_round}) }}"{% if key == filters.type %} aria-current="page"{% endif %}>{{ other.label }} <span>{{ '{:,}'.format(counts[key]) }}</span></a>
+  {% endfor %}
+</nav>
+<form class="filters" method="get" data-autosubmit>
+  <input type="hidden" name="type" value="{{ filters.type }}">
+  {% for name in ('show', 'by', 'at') if request.args.get(name) %}<input type="hidden" name="{{ name }}" value="{{ request.args[name] }}">{% endfor %}
+  {% for name, value in (('strip', filters.strip), ('other', filters.other), ('marked', filters.marked)) if value is not none %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+  <label>Season <select name="season">{% for season in season_options %}<option{% if season == filters.season %} selected{% endif %}>{{ season }}</option>{% endfor %}</select></label>
+  {% for name, label, picked in [('from', 'From round', filters.first_round), ('to', 'To round', filters.last_round)] %}
+  <label>{{ label }} <select name="{{ name }}">{% for number in round_options %}<option{% if number == picked %} selected{% endif %}>{{ number }}</option>{% endfor %}</select></label>
+  {% endfor %}
+  {{ choice('team', 'Team', team_options, filters.team, 'All teams') }}
+  {{ choice('vs', 'Against', team_options, filters.vs, 'All teams') }}
+  {{ choice('match', 'Match', match_choices, filters.match, 'All matches') }}
+  {{ choice('player', action.player_label, player_choices, filters.player, 'All players') }}
+  {% for key in main_filters %}{{ dimension(key) }}{% endfor %}
+  <details{% if more_filters|select('in', chosen)|list %} open{% endif %}>
+    <summary>More filters</summary>
+    <div class="filters">{% for key in more_filters %}{{ dimension(key) }}{% endfor %}</div>
+  </details>
+  <button>Apply</button>
+  <a class="reset" href="{{ url_for('plays', type=filters.type) }}">Reset</a>
+</form>
+{% set picked = [('strip', 'One zone of the field', filters.strip is not none), ('other', action.other_label ~ ': ' ~ (other_name or ''), filters.other), ('marked', ('Only: ' if filters.marked == 'yes' else 'Not: ') ~ action.marked_short|lower, filters.marked)] %}
+{% if picked|selectattr(2)|list %}<p class="picked">{% for name, label, on in picked if on %}<a href="{{ play_link(filters, **{name: none}) }}">{{ label }} <span aria-label="Remove">✕</span></a>{% endfor %}</p>{% endif %}
+
+{% if not total.n %}
+<p class="empty">No {{ action.label|lower }} match these filters. Remove one to widen the search.</p>
+{% else %}
+<dl class="tiles">{% for label, value in tiles %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl>
+
+<section class="card">
+  <div class="heading">
+    <h2>Where they happened</h2>
+    <p class="switch">{% for key, label in [('plays', 'Every ' ~ action.one), ('zones', 'Zones')] %}<a href="{{ play_link(filters, show=key, by=request.args.get('by')) }}"{% if key == show %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</p>
+  </div>
+  {% if show == 'plays' %}
+  <p class="legend">{% if filters.type != 'ruck' or marks %}<span class="key marked {{ 'good' if action.marked_is_good else 'bad' }}"></span>{{ action.marked_short }} <span class="key plain"></span>Other {{ action.label|lower }}{% endif %}</p>
+  <div class="{{ 'good' if action.marked_is_good else 'bad' }}">
+  {% call field(title ~ ' drawn on the field. The same plays are listed below.') %}
+  {% for row in marks|sort(attribute='marked') %}<a href="{{ url_for('play', play_id=row.play_id) }}" tabindex="-1" data-value="{{ row|sentence }}" data-label="Round {{ row.round }}, {{ g.teams[row.team_id].name }} v {{ g.teams[row.opponent_id].name }}, {{ row.play_clock|clock }}{% if row.tackle %}, tackle {{ row.tackle }}{% endif %}">{{ mark(row, row.marked, filters.type in ('pass', 'run', 'kick', 'restart', 'goal')) }}</a>{% endfor %}
+  {% endcall %}
+  </div>
+  <p class="note">{% if total.n > marks|length %}Showing the latest {{ marks|length }} of {{ '{:,}'.format(total.n) }}. Choose a match or player to see every one, or use zones. {% endif %}{% if filters.type == 'pass' %}Each line runs from the passer to the catcher. {% elif filters.type in ('kick', 'restart', 'goal') %}Each line runs from the kick to where it landed. {% elif filters.type == 'run' %}Each line runs from where the runner got the ball to where the run ended. {% endif %}Select one to open the play.</p>
+  {% else %}
+  {% call field(title ~ ' counted by zone of the field', true) %}
+  {% for cell in zones %}<a class="zone" href="{{ play_link(filters, strip=cell.strip, side=cell.side, show='plays') }}" data-value="{{ cell.n }} {{ action.label|lower }}" data-label="{{ action.marked_short }}: {{ (cell.marked / cell.n)|percent }}" aria-label="{{ cell.n }} {{ action.label|lower }}, {{ cell.side|lower }}"><rect x="{{ cell.strip * 10 - 10 + 0.2 }}" y="{{ '%.2f'|format(cell.lane * 68 / 3 + 0.2) }}" width="9.6" height="22.27" fill-opacity="{{ '%.2f'|format(0.08 + 0.6 * cell.weight) }}"/><text x="{{ cell.strip * 10 - 5 }}" y="{{ '%.2f'|format(cell.lane * 68 / 3 + 12.6) }}">{{ cell.n }}</text></a>{% endfor %}
+  {% endcall %}
+  <p class="note">The number of {{ action.label|lower }} in each zone. Select a zone to see its plays.</p>
+  {% endif %}
+  {% if filters.type == 'kick' %}<p class="note">Zones, side and area use where the ball {{ 'landed' if filters.at == 'end' else 'was kicked' }}. <a href="{{ play_link(filters, at='start' if filters.at == 'end' else 'end', show=show, strip=none, side=none, area=none) }}">Use where it {{ 'was kicked' if filters.at == 'end' else 'landed' }} instead</a></p>{% endif %}
+  {% if filters.type in ('tackle', 'penalty') %}<p class="note">Left, right and distances are from the side of the team with the ball.</p>{% endif %}
+</section>
+
+{% if findings.lists %}
+{% for heading, cards in findings.lists %}
+<section>
+  <h2>{{ heading }}</h2>
+  <ul class="insights found">
+    {% for card in cards %}
+    <li class="card">
+      <h3><span class="sure sure-{{ card.finding.label|lower|replace(' ', '-') }}">{{ card.finding.label }}</span> {{ card.sentence }}</h3>
+      <p class="note">{{ card.evidence }}</p>
+      {% if card.clues %}<p><strong>Clues, not causes:</strong> {% for words, here, rest in card.clues %}{{ here }} {{ words }}, against {{ rest }}{{ '. ' if loop.last else '; ' }}{% endfor %}</p>{% endif %}
+      {% if card.next_step %}<p><strong>To play them:</strong> {{ card.next_step }}</p>{% endif %}
+      <p class="note"><a href="{{ card.here }}">See these plays</a> · <a href="{{ card.rest }}">{{ {'habit': 'See every team', 'split': 'See all of them', 'change': 'See the earlier ones'}[card.finding.kind] }}</a></p>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% else %}
+<section><h2>What stands out</h2><p class="empty">{% if filters.match %}One match is too few to call anything a trend. <a href="{{ play_link(filters, match=none) }}">Look across all matches</a>{% else %}Nothing stands out by more than normal variation, or there are too few plays to say. It takes at least {{ findings.limits.MIN_PLAYS }} plays from {{ findings.limits.MIN_GAMES }} games on each side.{% endif %}</p></section>
+{% endif %}
+<details class="note rules"><summary>How a finding gets on this page</summary>
+  <p>{{ findings.compared }} comparisons were made, so expect about {{ '%.0f'|format(findings.by_chance|round(0, 'ceil')) }} to pass as trends by luck alone{% if findings.subject %}. Early signs are much weaker, and some are always luck{% else %}. Choose a team to see its early signs and recent changes{% endif %}.</p>
+  <p>The gap must be at least {{ '%.0f'|format(100 * findings.limits.MIN_POINTS) }} points, or {{ findings.limits.MIN_SECONDS }} seconds for play-the-balls. For things that happen less than {{ '%.0f'|format(100 * findings.limits.RARE) }}% of the time, one rate must be at least double the other and {{ '%.0f'|format(100 * findings.limits.RARE_POINTS) }} points higher.</p>
+  <p>An early sign has {{ findings.limits.MIN_PLAYS }} plays from {{ findings.limits.MIN_GAMES }} games on each side. A trend has {{ findings.limits.TREND_PLAYS }} plays on each side, holds with any one game removed, and would come from luck in fewer than 1 in 100 comparisons. A strong trend was already there {{ findings.limits.LATER_GAMES }} games ago and has continued since. Likely gaps cover 90% of resampled games.</p>
+  <p>Fast is under 3 s and slow is 4 s or more. Heavy recent work is 8 or more tackles and runs in 10 minutes, and light is 3 or fewer. These limits are first guesses for coaches to correct.</p>
+</details>
+
+<div class="split">
+  {% if chart %}
+  <section class="card">
+    <h2>Through the match</h2>
+    <p class="legend">{{ chart.heading }}{% for line in chart.lines %} <span class="key line-{{ loop.index }}"></span>{{ line.name }}{% endfor %}</p>
+    <div class="chart trend" style="--columns:{{ chart.blocks|length }}">
+      <div class="axis" aria-hidden="true"><span>{{ chart.high|round(chart.places) if chart.places else chart.high|int }}{{ chart.unit }}</span><span>{{ chart.low|round(1) if chart.places else chart.low|int }}{{ chart.unit }}</span></div>
+      <div class="plot">
+        {% for line in chart.lines|reverse %}{% set number = chart.lines|length - loop.index0 %}
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><polyline class="line-{{ number }}" points="{% for point in line.points if point %}{{ '%.2f,%.2f'|format(point.left, 100 - point.bottom) }} {% endfor %}"/></svg>
+        {% for point in line.points %}{% if point %}<span class="point line-{{ number }}" tabindex="0" style="left:{{ '%.2f'|format(point.left) }}%;bottom:{{ '%.2f'|format(point.bottom) }}%" data-value="{{ point.value }}" data-label="{{ line.name }}, minutes {{ chart.blocks[loop.index0] }}, {{ point.n }} {{ action.label|lower }}" aria-label="{{ line.name }}, minutes {{ chart.blocks[loop.index0] }}: {{ point.value }}"></span>{% endif %}{% endfor %}
+        {% endfor %}
+      </div>
+      <div class="ticks" aria-hidden="true">{% for block in chart.blocks %}<span>{{ block }}</span>{% endfor %}</div>
+    </div>
+    <p class="note">By minute of the match.{% if chart.low %} The scale starts at {{ chart.low }} s, not zero.{% endif %}</p>
+  </section>
+  {% endif %}
+  {% if by %}
+  <section>
+    <div class="heading"><h2>Split by {{ dimensions[by].label|lower }}</h2>
+      <form method="get" class="filters" data-autosubmit>{% for name, value in filters.link(show=request.args.get('show')).items() %}<input type="hidden" name="{{ name }}" value="{{ value }}">{% endfor %}
+        <label><span class="hidden">Split by</span><select name="by">{% for key in splittable %}<option value="{{ key }}"{% if key == by %} selected{% endif %}>{{ dimensions[key].label }}</option>{% endfor %}</select></label><button>Apply</button></form></div>
+    <div class="scroll"><table>
+      <thead><tr><th>{{ dimensions[by].label }}</th><th class="n">{{ action.label }}</th><th class="n">Share</th><th class="n">{{ 'Average' if filters.type == 'ruck' else action.marked_short }}</th></tr></thead>
+      <tbody>{% set all = rows|sum(attribute='n') %}{% for row in rows %}<tr><td><a href="{{ play_link(filters, **{by: row.value}) }}">{{ row.value }}</a></td><td class="n">{{ '{:,}'.format(row.n) }}</td><td class="n">{{ (row.n / all)|percent }}</td><td class="n">{{ share(row) }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  {% endif %}
+  {{ people_table(people, action.player_label ~ 's', 'player') }}
+  {% if others %}{{ people_table(others, action.other_label if action.other_label == 'Caught by' else action.other_label ~ 's', 'other') }}{% endif %}
+</div>
+
+{% if slowing %}
+<section>
+  <h2>Who slows down when they have been busy</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Player</th><th class="n">After a quiet 10 minutes</th><th class="n">After a busy 10 minutes</th><th class="n">Slower by</th></tr></thead>
+    <tbody>{% for row in slowing %}<tr><td>{{ chip(g.teams[row.team_id]) }} <a href="{{ play_link(filters, player=row.id) }}">{{ row.name }}</a></td><td class="n">{{ '%.2f s'|format(row.quiet) }} <small>{{ row.quiet_n }} plays</small></td><td class="n">{{ '%.2f s'|format(row.busy) }} <small>{{ row.busy_n }} plays</small></td><td class="n strong">{{ '%.2f s'|format(row.busy - row.quiet) }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="note">Quiet is 3 or fewer tackles and runs in the 10 minutes before the play-the-ball, and busy is 6 or more. This suggests tiredness but does not prove it: how many tacklers are in, and the state of the game, also change over a match. These player gaps have not been tested against luck.</p>
+</section>
+{% endif %}
+
+<section>
+  <h2>The plays</h2>
+  <div class="scroll"><table>
+    <thead><tr><th>Play</th><th>Match</th><th class="n">Time</th><th class="n">Tackle</th><th>{{ action.marked_short }}</th></tr></thead>
+    <tbody>{% for row in plays %}<tr><td>{{ chip(g.teams[row.team_id]) }} <a href="{{ url_for('play', play_id=row.play_id) }}">{{ row|sentence }}</a></td><td>Round {{ row.round }} v {{ g.teams[row.opponent_id].name }}</td><td class="n">{{ row.play_clock|clock }}</td><td class="n">{{ row.tackle or '–' }}</td><td>{{ 'Yes' if row.marked else '–' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  {{ pager(page, page_size, total.n) }}
+</section>
+{% endif %}
+{% endblock %}

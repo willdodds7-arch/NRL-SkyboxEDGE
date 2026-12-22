@@ -1,0 +1,261 @@
+import csv
+import json
+import re
+import shutil
+import sqlite3
+from collections import Counter
+
+import pytest
+
+from nrlstats import create_app
+from nrlstats.actions import ACTIONS, dimensions_for
+from nrlstats.explorer import PlayFilters, breakdown, replace, summary
+from nrlstats.findings import Search, big_enough, judge
+from nrlstats.importer import ImportFailed, import_folder
+from nrlstats.play_pages import options_for
+from nrlstats.sample_plays import write_play_sample
+from nrlstats.wording import finding_sentence
+
+from test_importer import edit
+from test_pages import Links
+
+
+@pytest.fixture(scope="session")
+def plays(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("plays")
+    write_play_sample(folder / "csv")
+    return {"csv": folder / "csv", "db": folder / "nrl.db", "result": import_folder(folder / "csv", folder / "nrl.db")}
+
+
+@pytest.fixture
+def site(plays):
+    return create_app(plays["db"]).test_client()
+
+
+@pytest.fixture
+def db(plays):
+    connection = sqlite3.connect(plays["db"])
+    connection.row_factory = sqlite3.Row
+    yield connection
+    connection.close()
+
+
+def rows(plays, name):
+    with (plays["csv"] / f"{name}.csv").open(newline="") as handle:
+        return list(csv.DictReader(handle))
+
+
+def shown(page):
+    """The headline count on an explorer page."""
+    found = re.search(r'<dl class="tiles"><div><dt>[^<]+</dt><dd>([\d,]+)', page)
+    return int(found[1].replace(",", "")) if found else 0
+
+
+# --- the data ----------------------------------------------------------------
+
+def test_the_sample_is_consistent(plays):
+    assert plays["result"]["warnings"] == []
+    actions = rows(plays, "play_actions")
+    errors = Counter(a["player_id"] for a in actions if a["type"] == "error")
+    totals = Counter()
+    for line in rows(plays, "player_match_stats"):
+        totals[line["player_id"]] += int(line["errors"])
+    assert +totals == errors
+    for number, action in enumerate(actions):
+        if action["outcome"] == "Dropped":
+            assert actions[number + 1]["type"] == "error"
+        if action["type"] == "pass":  # a legal pass does not go forward
+            assert float(action["end_x"]) <= float(action["x"])
+
+
+def test_every_player_on_the_field_adds_up_to_26(plays):
+    for match_id in {row["match_id"] for row in rows(plays, "spells")}:
+        spells = [row for row in rows(plays, "spells") if row["match_id"] == match_id]
+        assert sum(int(s["seconds_off"]) - int(s["seconds_on"]) for s in spells) == 26 * 4800
+
+
+def test_context_is_worked_out_at_import(plays, db):
+    row = db.execute("SELECT a.*, p.clock AS at, p.match_id FROM play_actions a JOIN plays p USING (play_id)"
+                     " WHERE recent_work = 6 AND type = 'ruck' LIMIT 1").fetchone()
+    in_play = {p["play_id"]: p for p in rows(plays, "plays") if p["match_id"] == row["match_id"]}
+    work = [a for a in rows(plays, "play_actions") if a["play_id"] in in_play and a["type"] in ("run", "tackle")
+            and a["player_id"] == row["player_id"] and row["at"] - 600 < int(in_play[a["play_id"]]["clock"]) < row["at"]]
+    assert len(work) == 6
+    before = db.execute(
+        "SELECT p.ruck_before, a.seconds FROM plays p JOIN plays b ON b.match_id = p.match_id AND b.number = p.number - 1"
+        " AND b.set_number = p.set_number JOIN play_actions a ON a.play_id = b.play_id AND a.type = 'ruck'").fetchall()
+    assert before and all(row["ruck_before"] == row["seconds"] for row in before)
+
+
+@pytest.fixture
+def folder(plays, tmp_path):
+    return shutil.copytree(plays["csv"], tmp_path / "csv")
+
+
+@pytest.mark.parametrize("name, column, value, message", [
+    ("plays", "match_id", "nothing", "unknown match_id"),
+    ("plays", "x", "400", "must be a number from"),
+    ("plays", "number", "2", "another play in this match has number 2"),
+    ("play_actions", "type", "scrum", "type must be one of"),
+    ("play_actions", "outcome", "Excellent", "outcome of a run must be one of"),
+    ("play_actions", "player_id", "nobody", "unknown player_id"),
+    ("play_actions", "play_id", "nothing", "unknown play_id"),
+    ("spells", "seconds_off", "0", "seconds_off is before seconds_on"),
+])
+def test_bad_plays_are_refused(folder, tmp_path, name, column, value, message):
+    row = 5 if name == "spells" else 0
+    edit(folder, name, lambda rows: rows[row].update({column: value, **({"seconds_on": "5"} if name == "spells" else {})}))
+    with pytest.raises(ImportFailed, match=message):
+        import_folder(folder, tmp_path / "nrl.db")
+
+
+def test_adding_a_match_again_replaces_its_plays(folder, tmp_path):
+    database = tmp_path / "nrl.db"
+    import_folder(folder, database)
+    match_id = rows({"csv": folder}, "plays")[0]["match_id"]
+    new = tmp_path / "round"
+    new.mkdir()
+    shutil.copy(folder / "source.json", new)
+    for name in ("plays", "play_actions"):
+        shutil.copy(folder / f"{name}.csv", new)
+    edit(new, "plays", lambda rows: [row for row in rows if row["match_id"] == match_id][:10])
+    kept = {row["play_id"] for row in rows({"csv": new}, "plays")}
+    edit(new, "play_actions", lambda rows: [row for row in rows if row["play_id"] in kept])
+    import_folder(new, database, add=True)
+    db = sqlite3.connect(database)
+    assert db.execute("SELECT COUNT(*) FROM plays WHERE match_id = ?", [match_id]).fetchone()[0] == 10
+    assert db.execute("SELECT COUNT(DISTINCT match_id) FROM plays").fetchone()[0] == 24
+    assert db.execute("SELECT COUNT(*) FROM play_actions a LEFT JOIN plays p USING (play_id)"
+                      " WHERE p.play_id IS NULL").fetchone()[0] == 0
+
+
+# --- the pages ---------------------------------------------------------------
+
+def test_counts_match_the_files(plays, site):
+    kicks = [a for a in rows(plays, "play_actions") if a["type"] == "kick"]
+    assert shown(site.get("/plays").text) == len(kicks)
+    bombs = [a for a in kicks if a["kind"] == "Bomb" and a["team_id"] == "eels"]
+    assert shown(site.get("/plays?type=kick&kind=Bomb&team=eels").text) == len(bombs)
+    against = [a for a in kicks if a["team_id"] != "eels" and "eels" in a["play_id"]]
+    assert shown(site.get("/plays?vs=eels").text) == len(against)
+
+
+@pytest.mark.parametrize("kind", ACTIONS)
+def test_splitting_by_anything_keeps_every_play(db, kind):
+    action = ACTIONS[kind]
+    everything = PlayFilters(kind, 2026, 1, 12, at=action.place)
+    total = summary(db, everything)["n"]
+    for key in dimensions_for(action):
+        parts = breakdown(db, everything, key)
+        for part in parts:
+            assert part["value"] in options_for(action, key)
+            assert summary(db, replace(everything, chosen=((key, part["value"]),)))["n"] == part["n"]
+        if key in ("kind", "side", "tackle"):  # always recorded in the sample
+            assert sum(part["n"] for part in parts) == total
+
+
+def test_every_pass_in_a_match_is_drawn(plays, site):
+    match_id = "2026-r01-raiders-dragons"
+    passes = [a for a in rows(plays, "play_actions") if a["type"] == "pass" and a["play_id"].startswith(match_id)]
+    page = site.get(f"/plays?type=pass&match={match_id}").text
+    assert page.count('<line class="path') == len(passes) <= 300
+
+
+def test_links_from_the_explorer_work(site):
+    for kind in ACTIONS:
+        for query in (f"type={kind}&team=raiders", f"type={kind}&vs=tigers", f"type={kind}&show=zones"):
+            page = site.get(f"/plays?{query}")
+            assert page.status_code == 200 and "Sample data." in page.text
+            links = sorted(link for link in Links(page.text).found if link.startswith("/plays"))
+            for link in links[:: max(1, len(links) // 6)]:
+                assert site.get(link).status_code == 200, link
+
+
+def test_a_finding_links_to_the_plays_it_counted(site):
+    page = site.get("/plays?type=kick&team=raiders").text
+    card = re.search(r'<li class="card">.*?</li>', page, re.S)[0]
+    counted = int(re.search(r'([\d,]+) of [\d,]+ in', card)[1].replace(",", ""))
+    link = re.search(r'href="([^"]+)">See these plays', card)[1].replace("&amp;", "&")
+    assert shown(site.get(link).text) == counted
+
+
+def test_nonsense_is_ignored(site):
+    everything = shown(site.get("/plays").text)
+    for query in ("type=dance&kind=x&side=Up&at=z&strip=99&marked=1&player=no&match=no&other=no",
+                  "team=x'--&vs=<script>&page=-4&by=sql&show=q"):
+        page = site.get(f"/plays?{query}")
+        assert page.status_code == 200 and shown(page.text) == everything
+    assert site.get("/plays/nothing").status_code == 404
+
+
+def test_an_error_page_calls_reasons_guesses(plays, site):
+    errors = [a["play_id"] for a in rows(plays, "play_actions") if a["type"] == "error"]
+    pages = [site.get(f"/plays/{play_id}").text for play_id in errors[:40]]
+    assert all("What was different" in page for page in pages)
+    assert any("Possible reason, a guess:" in page for page in pages)
+    assert not any("because" in page for page in pages)
+
+
+def test_without_plays_the_page_says_what_to_do(client):
+    assert "manage.py sample-plays" in client.get("/plays").text
+
+
+# --- the findings ------------------------------------------------------------
+
+def games(rate, plays=20, count=12, wobble=0.0):
+    return {f"m{n:02d}": (plays * (rate + wobble * (-1) ** n), plays) for n in range(count)}
+
+
+def test_a_steady_big_gap_is_a_strong_trend():
+    order = [f"m{n:02d}" for n in range(12)]
+    assert judge(games(0.6, wobble=0.05), games(0.4, wobble=-0.05), order=order)[0] == "Strong trend"
+
+
+def test_small_gaps_and_small_groups_say_nothing():
+    assert judge(games(0.45), games(0.40)) is None
+    assert judge(games(0.9, count=3), games(0.1)) is None
+    assert judge(games(0.9, plays=1), games(0.1)) is None
+
+
+def test_one_odd_game_is_not_a_trend():
+    odd = games(0.3)
+    odd["m00"] = (100, 100)
+    found = judge(odd, games(0.3, wobble=0.02))
+    assert found is None or found[0] == "Early sign"
+
+
+def test_a_gap_that_faded_is_not_strong():
+    order = [f"m{n:02d}" for n in range(12)]
+    faded = {match_id: (13 if n < 8 else 9, 20) for n, match_id in enumerate(order)}
+    assert judge(faded, games(0.4, wobble=0.03), order=order)[0] != "Strong trend"
+
+
+def test_rare_things_are_judged_by_how_many_times_more_often():
+    assert big_enough(0.05, 0.02)
+    assert not big_enough(0.05, 0.03)
+    assert not big_enough(0.35, 0.30)
+    assert big_enough(3.7, 3.4 - 1e-9, seconds=True)
+
+
+def test_planted_habits_are_found_and_never_explained(db):
+    """The sample gives the Raiders slow play-the-balls that get slower when they tire."""
+    search = Search(db, PlayFilters("ruck", 2026, 1, 12, team="raiders", at="start"))
+    overall = next(f for f in search.habits("raiders") if f.dimension is None)
+    assert overall.label == "Strong trend" and overall.gap > 0.3
+    assert any(f.dimension in ("work", "spell", "period") and f.label != "Early sign" for f in search.splits())
+    for finding in search.habits("raiders") + search.splits() + search.changes("raiders"):
+        assert "because" not in finding_sentence(finding, "ruck", "Raiders")
+
+
+def test_a_shot_at_goal_is_not_a_kick(folder, tmp_path):
+    def convert(rows):
+        kick = next(row for row in rows if row["type"] == "kick")
+        kick.update(type="goal", kind="Conversion", outcome="Goal")
+    edit(folder, "play_actions", convert)
+    import_folder(folder, tmp_path / "nrl.db")
+    page = create_app(tmp_path / "nrl.db").test_client().get("/plays?type=goal").text
+    assert shown(page) == 1 and "Shots at goal" in page
+
+
+def test_source_marks_the_plays_as_made_up(plays):
+    assert json.loads((plays["csv"] / "source.json").read_text())["is_sample"] is True

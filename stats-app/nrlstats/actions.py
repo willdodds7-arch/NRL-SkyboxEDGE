@@ -34,12 +34,13 @@ class Action:
     slices: tuple = field(default=())  # dimensions that only suit this action
 
 
+KICK_OUTCOMES = ["Caught", "Regathered", "Try", "Forced drop-out", "Knocked on by them", "40/20",
+                 "Touch", "Dead", "Charged down"]
+WON = "a.outcome IN ('Regathered', 'Try', 'Forced drop-out', 'Knocked on by them', '40/20')"
+
 ACTIONS = {action.key: action for action in [
     Action("kick", "Kicks", "kick",
-           ["Bomb", "Grubber", "Crossfield", "Chip", "Clearing", "40/20 attempt", "Drop-out", "Kick-off", "Field goal"],
-           ["Caught", "Regathered", "Try", "Forced drop-out", "Knocked on by them", "40/20",
-            "Touch", "Dead", "Charged down", "Goal", "Missed"],
-           "a.outcome IN ('Regathered', 'Try', 'Forced drop-out', 'Knocked on by them', '40/20', 'Goal')",
+           ["Bomb", "Grubber", "Crossfield", "Chip", "Clearing", "40/20 attempt"], KICK_OUTCOMES, WON,
            "won", "Won", True, "Kicker", "Caught by", "end", ("length",)),
     Action("pass", "Passes", "pass",
            ["Dummy half", "Short", "Long", "Cut-out", "Offload"],
@@ -63,6 +64,11 @@ ACTIONS = {action.key: action for action in [
            ["Ruck infringement", "Offside", "High tackle", "Holding down", "Dissent", "Other"], [],
            "a.kind IN ('Ruck infringement', 'Holding down')", "were in the ruck", "In the ruck", False,
            "Player penalised"),
+    # Kept apart from kicks, so they do not blur how well a team kicks in general play.
+    Action("restart", "Restarts", "restart", ["Kick-off", "Drop-out"], KICK_OUTCOMES, WON,
+           "won back", "Won back", True, "Kicker", "Caught by", "end", ("length",)),
+    Action("goal", "Shots at goal", "shot at goal", ["Conversion", "Penalty goal", "Field goal"], ["Goal", "Missed"],
+           "a.outcome = 'Goal'", "successful", "Successful", True, "Kicker", slices=("length",)),
 ]}
 
 
@@ -72,7 +78,6 @@ class Dimension:
     label: str
     sql: str
     values: list | None = None  # in display order; None means whatever is in the data
-    phrase: str = "{}"  # turns a value into words that follow "44% of kicks"
     tendency: bool = True  # does choosing this say something about how a team plays?
 
 
@@ -95,29 +100,24 @@ MARGIN = "(p.score_for - p.score_against) * (CASE WHEN a.team_id = p.team_id THE
 
 # {X} and {Y} become the start or end of the action, depending on its type.
 DIMENSIONS = {
-    "kind": Dimension("Kind", "a.kind", phrase="were: {}"),
-    "outcome": Dimension("Outcome", "a.outcome", phrase="ended: {}"),
-    "side": Dimension("Side", _bands("{Y}", (68 / 3, 136 / 3), SIDES), SIDES, "were on the {}"),
-    "area": Dimension("Area", _bands("{X}", (20, 40, 60, 80, 100), AREAS), AREAS, "were in the area {}"),
-    "tackle": Dimension("Tackle", "CAST(p.tackle AS TEXT)", list("123456"), "were on tackle {}"),
-    "start": Dimension("Set started from", "p.set_start", SET_STARTS, "were in sets from: {}"),
-    "ended": Dimension("Play ended in", "p.result", RESULTS, "were in plays ending in: {}"),
-    "period": Dimension("Time in match", _bands("p.clock", (1200, 2400, 3600), PERIODS), PERIODS,
-                        "came in {}", tendency=False),
+    "kind": Dimension("Kind", "a.kind"),
+    "outcome": Dimension("Outcome", "a.outcome"),
+    "side": Dimension("Side", _bands("{Y}", (68 / 3, 136 / 3), SIDES), SIDES),
+    "area": Dimension("Area", _bands("{X}", (20, 40, 60, 80, 100), AREAS), AREAS),
+    "tackle": Dimension("Tackle", "CAST(p.tackle AS TEXT)", list("123456")),
+    "start": Dimension("Set started from", "p.set_start", SET_STARTS),
+    "ended": Dimension("Play ended in", "p.result", RESULTS),
+    "period": Dimension("Time in match", _bands("p.clock", (1200, 2400, 3600), PERIODS), PERIODS, tendency=False),
     "score": Dimension("Score", f"CASE WHEN {MARGIN} > 0 THEN 'Leading' WHEN {MARGIN} < 0 THEN 'Trailing'"
-                       f" WHEN {MARGIN} = 0 THEN 'Level' END", SCORES, "came when {}", tendency=False),
-    "ruck": Dimension("Play-the-ball before", _bands("p.ruck_before", (FAST_RUCK, SLOW_RUCK), RUCKS), RUCKS,
-                      "followed a {} play-the-ball"),
-    "work": Dimension("Player's recent work", _bands("a.recent_work", (4, HEAVY_WORK), WORK), WORK,
-                      "came after {} work", tendency=False),
-    "spell": Dimension("Player on field for", _bands("a.spell_seconds", (900, 1800), SPELLS), SPELLS,
-                       "came after {} on the field", tendency=False),
+                       f" WHEN {MARGIN} = 0 THEN 'Level' END", SCORES, tendency=False),
+    "ruck": Dimension("Play-the-ball before", _bands("p.ruck_before", (FAST_RUCK, SLOW_RUCK), RUCKS), RUCKS),
+    "work": Dimension("Player's recent work", _bands("a.recent_work", (4, HEAVY_WORK), WORK), WORK, tendency=False),
+    "spell": Dimension("Player on field for", _bands("a.spell_seconds", (900, 1800), SPELLS), SPELLS, tendency=False),
     "defenders": Dimension("Defenders close", "CASE WHEN a.defenders >= 3 THEN '3 or more'"
-                           " ELSE CAST(a.defenders AS TEXT) END", DEFENDERS, "had {} defenders close"),
-    "contact": Dimension("In contact with", "a.contact", CONTACT, "had this many defenders in contact: {}"),
-    "reason": Dimension("Tagged reason", "a.reason", REASONS, "were tagged: {}"),
-    "length": Dimension("Distance", _bands(LENGTH_SQUARED, (100, 400, 1600), LENGTHS), LENGTHS,
-                        "travelled {}"),
+                           " ELSE CAST(a.defenders AS TEXT) END", DEFENDERS),
+    "contact": Dimension("In contact with", "a.contact", CONTACT),
+    "reason": Dimension("Tagged reason", "a.reason", REASONS),
+    "length": Dimension("Distance", _bands(LENGTH_SQUARED, (100, 400, 1600), LENGTHS), LENGTHS),
 }
 
 

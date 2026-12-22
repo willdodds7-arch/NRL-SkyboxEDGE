@@ -1,0 +1,95 @@
+:root { --grass: #eef4ef; --ingoal: #e2ebe4; --mark-plain: #7d8a82; --other-line: #7d8a82; }
+@media (prefers-color-scheme: dark) { :root { --grass: #1a241d; --ingoal: #223027; --mark-plain: #8d9a92; --other-line: #8d9a92; } }
+.good { --marked: var(--bar); }
+.bad { --marked: var(--loss); }
+
+.types { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
+.types a { padding: .35rem .7rem; border: 1px solid var(--axis); border-radius: 6px; color: inherit; text-decoration: none; background: var(--surface); }
+.types a:hover { border-color: var(--link); }
+.types a[aria-current] { background: var(--link); border-color: var(--link); color: var(--surface); }
+.types span { font-size: .8rem; font-variant-numeric: tabular-nums; opacity: .8; }
+.filters.auto button { display: none; }
+.filters details { flex-basis: 100%; }
+.filters summary { cursor: pointer; color: var(--link); font-size: .9rem; width: max-content; }
+.filters details .filters { margin: .75rem 0 0; }
+.picked { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1.25rem; }
+.picked a { padding: .2rem .6rem; border: 1px solid var(--link); border-radius: 6px; font-size: .875rem; text-decoration: none; }
+.hidden { position: absolute; clip-path: inset(50%); }
+.heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .25rem 1rem; }
+.heading .filters { margin-bottom: .5rem; }
+.switch { display: flex; margin: 0 0 .5rem; }
+.switch a { padding: .25rem .8rem; border: 1px solid var(--axis); font-size: .875rem; text-decoration: none; color: inherit; }
+.switch a:first-child { border-radius: 6px 0 0 6px; }
+.switch a + a { border-left: 0; border-radius: 0 6px 6px 0; }
+.switch a[aria-current] { background: var(--link); border-color: var(--link); color: var(--surface); }
+
+.field { display: block; width: 100%; height: auto; }
+.grass { fill: var(--grass); }
+.ingoal { fill: var(--ingoal); }
+.lines line { stroke: var(--axis); stroke-width: .15; }
+.lines .strong { stroke-width: .35; }
+.field text { font-size: 2.6px; fill: var(--soft); text-anchor: middle; }
+.field .way { font-size: 2.4px; text-anchor: start; }
+.field .way[text-anchor=end] { text-anchor: end; }
+.field a { cursor: pointer; }
+.hit { stroke: transparent; stroke-width: 2.4; fill: transparent; }
+.path { stroke-width: .3; opacity: .55; }
+.path.plain { stroke: var(--mark-plain); }
+.path.marked { stroke: var(--marked); stroke-width: .45; opacity: .95; }
+.from.plain, .dot.plain { fill: var(--mark-plain); }
+.from.marked, .dot.marked { fill: var(--marked); }
+.dot { stroke: var(--grass); stroke-width: .25; }
+.dot.plain { opacity: .7; }
+marker.plain path { fill: var(--mark-plain); }
+marker.marked path { fill: var(--marked); }
+.field a:hover .path, .field g:hover > .path { stroke: var(--ink); stroke-width: .7; opacity: 1; }
+.field a:hover .dot { fill: var(--ink); }
+.zone rect { fill: var(--bar); }
+.zone text { font-size: 3.4px; fill: var(--ink); }
+.zone:hover rect, .zone:focus-visible rect { stroke: var(--ink); stroke-width: .5; }
+.zone:focus-visible { outline: none; }
+@media (min-width: 48rem) { .field { max-width: 60rem; margin-inline: auto; } .field text, .field .way { font-size: 1.7px; } .zone text { font-size: 2.2px; } }
+
+/* On the page for one play, each kind of step has its own line. */
+g > .path { opacity: 1; stroke-width: .5; }
+g > .path.pass, .stroke.pass { stroke-dasharray: 1.4 .9; }
+g > .path.run { stroke: var(--bar); stroke-width: .8; }
+g > .path.kick { stroke: var(--ink); }
+
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; margin: 0 0 .6rem; font-size: .875rem; color: var(--soft); }
+.key { width: .75rem; height: .75rem; border-radius: 50%; margin-left: .6rem; }
+.key.plain { background: var(--mark-plain); }
+.key.marked { background: var(--marked); }
+.key.line-1, .key.line-2 { height: 3px; width: 1.1rem; border-radius: 2px; background: var(--bar); }
+.key.line-2 { background: var(--other-line); }
+.key.stroke { width: 1.4rem; height: 0; border-radius: 0; border-top: 3px solid var(--bar); }
+.key.stroke.pass { border-top: 2px dashed var(--mark-plain); }
+.key.stroke.kick { border-top: 2px solid var(--ink); }
+
+.found { grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); }
+.found h3 { font-weight: 600; }
+.found p { margin: .4rem 0 0; font-size: .925rem; }
+.sure { display: inline-block; padding: 0 .45rem; border-radius: 4px; font-size: .78rem; line-height: 1.6; border: 1px solid var(--link); color: var(--link); }
+.sure-strong-trend { background: var(--link); color: var(--surface); }
+.sure-early-sign { border-style: dashed; border-color: var(--axis); color: var(--soft); }
+.rules summary { cursor: pointer; }
+
+.trend .plot { position: relative; display: block; margin-inline: .5rem; }
+.trend .plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.trend polyline { fill: none; stroke-width: 2; vector-effect: non-scaling-stroke; }
+.trend polyline.line-1 { stroke: var(--bar); }
+.trend polyline.line-2 { stroke: var(--other-line); }
+.point { position: absolute; width: 10px; height: 10px; margin: 0 0 -5px -5px; border-radius: 50%; border: 2px solid var(--surface); }
+.point::after { content: ""; position: absolute; inset: -9px; }
+.point.line-1 { background: var(--bar); }
+.point.line-2 { background: var(--other-line); }
+.trend .axis { min-width: 2.2rem; }
+@media (max-width: 40rem) { .trend .ticks span:not(:nth-child(4n + 1)) { visibility: visible; } .trend .ticks { font-size: .65rem; } }
+
+.steps { margin: 0; padding: 0 0 0 1.6rem; }
+.steps li { padding: .3rem 0; }
+.steps.plain { list-style: none; padding: 0; }
+.steps .here { font-weight: 650; }
+.narrow-table { max-width: 44rem; }
+.flag { padding: 0 .4rem; border: 1px solid var(--axis); border-radius: 4px; font-size: .78rem; }
+.split > section { margin-top: 1.5rem; }

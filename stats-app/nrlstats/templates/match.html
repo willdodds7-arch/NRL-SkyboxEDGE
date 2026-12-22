@@ -4,6 +4,7 @@
 {% block title %}{{ home[0].name }} v {{ away[0].name }}{% endblock %}
 {% block content %}
 <h1 class="score"><span>{{ home[0].name }}</span> <strong>{{ home[1] }}–{{ away[1] }}</strong> <span>{{ away[0].name }}</span></h1>
+{% if has_plays() %}<p class="under center"><a href="{{ url_for('plays', season=game.season, match=game.match_id, type='pass') }}">See every play from this match</a></p>{% endif %}
 <p class="under center">{{ 'Finals round' if game.stage == 'finals' else 'Round' }} {{ game.round }}, season {{ game.season }}, played {{ game.date }}</p>
 <section class="card narrow">
   <h2>Team comparison</h2>

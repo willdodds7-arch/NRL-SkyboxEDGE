@@ -6,6 +6,10 @@ for (const form of document.querySelectorAll("form[data-autosubmit]")) {
   form.addEventListener("change", (event) => {
     if (event.target.matches("select")) form.requestSubmit();
   });
+  // Leave out filters that are not set, to keep addresses short enough to share.
+  form.addEventListener("formdata", ({ formData }) => {
+    for (const [name, value] of [...formData]) if (!value) formData.delete(name);
+  });
 }
 
 const tip = document.createElement("div");
@@ -27,7 +31,7 @@ function showTip(column) {
   tip.style.top = `${box.top + scrollY - tip.offsetHeight - 6}px`;
 }
 
-for (const column of document.querySelectorAll(".column[data-value]")) {
+for (const column of document.querySelectorAll("[data-value]")) {
   column.addEventListener("pointerenter", () => showTip(column));
   column.addEventListener("focus", () => showTip(column));
   column.addEventListener("pointerleave", () => { tip.hidden = true; });

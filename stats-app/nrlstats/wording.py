@@ -1,0 +1,126 @@
+"""Puts plays and findings into plain sentences."""
+
+from .actions import ACTIONS
+
+KINDS = {
+    "Bomb": "bombs", "Grubber": "grubbers", "Crossfield": "crossfield kicks", "Chip": "chips",
+    "Clearing": "clearing kicks", "Field goal": "field goal attempts", "Penalty goal": "penalty goal attempts", "Dummy half": "passes from dummy half",
+    "Short": "short passes", "Long": "long passes", "Cut-out": "cut-out passes",
+    "Knock-on from a pass": "knock-ons from a pass", "Knock-on in contact": "knock-ons in contact",
+    "Knock-on from a kick": "knock-ons from a kick", "Play-the-ball": "errors playing the ball",
+    "Into touch": "runs into touch", "Ruck infringement": "for ruck infringements", "Offside": "for offside",
+    "High tackle": "for high tackles", "Holding down": "for holding down", "Dissent": "for dissent",
+    "Other": "for other reasons",
+}
+AREAS = {
+    "Own 0–20": "within 20 m of their own line", "Own 20–40": "between their own 20 and 40 metre lines",
+    "Halfway 40–60": "between the 40 metre lines", "Their 40–20": "between the attacked 40 and 20 metre lines",
+    "Their last 20": "within 20 m of the attacked line", "In-goal": "in-goal",
+}
+
+
+def situation(dimension, value):
+    """A value as words that can follow 'kicks' or 'kicks were'."""
+    low = value[0].lower() + value[1:]
+    return {
+        "kind": lambda: KINDS.get(value, low + "s"),
+        "outcome": lambda: f"with the outcome “{low}”",
+        "side": lambda: {"Middle": "in the middle third"}.get(value, f"on the {low} third"),
+        "area": lambda: AREAS[value],
+        "tackle": lambda: f"on tackle {value}",
+        "start": lambda: f"in sets starting from: {low}",
+        "ended": lambda: f"in plays ending in: {low}",
+        "period": lambda: "after 60 minutes" if value.startswith("60") else f"in minutes {value.replace('–', ' to ')[:-4]}",
+        "score": lambda: f"when {low}",
+        "ruck": lambda: f"after a {low} play-the-ball",
+        "work": lambda: f"after {low} recent work by the player",
+        "spell": lambda: {"Under 15 min": "in a player's first 15 minutes on the field",
+                          "15–30 min": "after 15 to 30 minutes on the field"}.get(value, "after 30 or more minutes on the field"),
+        "defenders": lambda: "with no defenders close" if value == "0" else
+        f"with {value} defender{'' if value == '1' else 's'} close",
+        "contact": lambda: {"None": "with no defender in contact", "One": "with one defender in contact"}.get(
+            value, "with two or more defenders in contact"),
+        "reason": lambda: f"tagged “{low}”",
+        "length": lambda: f"of {low}",
+    }[dimension]()
+
+
+def percent(rate):
+    return f"{100 * rate:.1f}%" if rate < 0.1 else f"{100 * rate:.0f}%"
+
+
+def _measure(kind, rate):
+    """How a group of plays went, as (number, words that follow it)."""
+    action = ACTIONS[kind]
+    if kind == "ruck":
+        return f"{rate:.1f} s", "a play-the-ball"
+    if kind == "error":
+        return f"{100 * rate:.1f}", "errors per 100 runs and passes"
+    return percent(rate), f"of {action.label.lower()} {action.marked_label}"
+
+
+def finding_sentence(finding, kind, team_name):
+    """One sentence that says what happened, with both numbers. It never says why."""
+    here, rest = finding.rates
+    if finding.is_share:
+        first, second = percent(here), percent(rest)
+        joined = situation(finding.dimension, finding.value)
+        linking = "" if finding.dimension in ("outcome", "reason") or joined.startswith("for ") else "were "
+        words = f"of {ACTIONS[kind].label.lower()} {linking}{joined}"
+    else:
+        (first, words), (second, _) = _measure(kind, here), _measure(kind, rest)
+        if finding.dimension:
+            words += f" {situation(finding.dimension, finding.value)}" if finding.dimension != "kind" else \
+                f", for {situation('kind', finding.value)}"
+    versus = {"habit": "in games between other teams" if finding.against else "for the other teams",
+              "split": "the rest of the time",
+              "change": "in the earlier games"}[finding.kind]
+    if finding.kind == "change":
+        words += f" in the last {finding.first[2]} games"
+    who = "All teams" if not team_name else f"Against {team_name}" if finding.against else team_name
+    return f"{who}: {first} {words}, against {second} {versus}."
+
+
+def evidence(finding, kind):
+    """The counts behind a finding, and its likely size."""
+    def group(total, plays, games):
+        if kind == "ruck" and not finding.is_share:
+            return f"{plays:,} play-the-balls in {games} games"
+        if kind == "error" and not finding.is_share:
+            return f"{total:,} errors from {plays:,} runs and passes in {games} games"
+        return f"{total:,} of {plays:,} in {games} games"
+    seconds = kind == "ruck" and not finding.is_share
+    scale, unit = (1, "seconds") if seconds else (100, "points")
+    places = 2 if seconds else 1 if max(finding.rates) < 0.1 else 0
+    low, high = (f"{scale * end:+.{places}f}" for end in finding.likely)
+    return f"{group(*finding.first)}, against {group(*finding.second)}. Likely gap: {low} to {high} {unit}."
+
+
+def clock(seconds):
+    return f"{seconds // 60}:{seconds % 60:02d}"
+
+
+def action_sentence(action):
+    """What one action was, for the play list, tooltips and the play page."""
+    one, two = action["player"] or "Unknown player", action["other"]
+    kind, outcome = (action["kind"] or "").lower(), action["outcome"]
+    done = f" {outcome[0].lower()}{outcome[1:]}" if outcome else ""
+    match action["type"]:
+        case "pass":
+            words = f"{one} to {two or 'nobody'}, {kind + ' ' if kind else ''}pass" + (f":{done}" if done else "")
+        case "kick" | "restart" | "goal":
+            who = {"Caught": f", caught by {two}", "Knocked on by them": f", knocked on by {two}",
+                   "Regathered": f", regathered by {two}", "Try": f", try to {two}",
+                   "Forced drop-out": f", {two} forced to drop out"} if two else {}
+            words = f"{one}, {kind or 'kick'}" + who.get(outcome, f":{done}" if done else "")
+        case "run":
+            words = f"{one}, {kind or 'run'}" + (f":{done}" if done else "")
+        case "tackle":
+            words = f"{one} {'missed' if outcome == 'Missed' else 'tackled'} {two or 'the runner'}"
+        case "ruck":
+            words = f"{one} played the ball" + (f" in {action['seconds']:.1f} s" if action["seconds"] is not None else "")
+        case "error":
+            words = f"{one}, {kind or 'error'}" + (f" (tagged: {action['reason'].lower()})" if action["reason"] else "")
+        case _:
+            words = f"{one} penalised" + (f" for {kind}" if kind else "")
+    return words

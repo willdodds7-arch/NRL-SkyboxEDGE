@@ -114,7 +114,7 @@ FILES = {
         "play_id": _text, "number": _integer, "type": _one_of(list(ACTIONS)), "kind": _optional(_text),
         "team_id": _text, "player_id": _optional(_text), "other_player_id": _optional(_text),
         "x": ALONG, "y": ACROSS, "end_x": ALONG, "end_y": ACROSS,
-        "outcome": _optional(_text), "seconds": _decimal(0, 60), "defenders": _optional_integer,
+        "outcome": _optional(_text), "clock": _decimal(0, 10_000), "seconds": _decimal(0, 60), "defenders": _optional_integer,
         "contact": _optional(_one_of(CONTACT)), "reason": _optional(_one_of(REASONS)),
         "reason_by": _optional(_one_of(["tagger", "app"])),
     },

@@ -6,6 +6,7 @@
   <title>{% block title %}{% endblock %} · NRL stats</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  {% block head %}{% endblock %}
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
 <body>
@@ -14,14 +15,14 @@
     <div class="wrap">
       <a class="brand" href="{{ url_for('home') }}">NRL stats</a>
       <nav aria-label="Main">
-        {% for endpoint, label, section in [('insights', 'Insights', ['insights']), ('leaderboards', 'Leaderboards', ['leaderboards']), ('players', 'Players', ['players', 'player']), ('teams', 'Teams', ['teams', 'team']), ('matchup', 'Match-up', ['matchup'])] %}
+        {% for endpoint, label, section in [('insights', 'Insights', ['insights']), ('plays', 'Plays', ['plays', 'play']), ('leaderboards', 'Leaderboards', ['leaderboards']), ('players', 'Players', ['players', 'player']), ('teams', 'Teams', ['teams', 'team']), ('matchup', 'Match-up', ['matchup'])] %}
         <a href="{{ url_for(endpoint, season=filters.season if filters else none) }}"{% if request.endpoint in section %} aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
       </nav>
     </div>
   </header>
   {% if g.source and g.source.is_sample %}
-  <p class="sample"><span class="wrap"><strong>Sample data.</strong> Every club, player and result on this site is made up.</span></p>
+  <p class="sample"><span class="wrap"><strong>Sample data.</strong> Every player, play and result on this site is made up. Where a real club is named, it is only a placeholder.</span></p>
   {% endif %}
   <main id="main" class="wrap">{% block content %}{% endblock %}</main>
   {% if g.source %}
