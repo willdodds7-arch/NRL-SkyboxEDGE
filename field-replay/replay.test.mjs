@@ -32,6 +32,11 @@ test("validate names what is wrong", () => {
   assert.match(validate(bad).join(" "), /Player H1 times must increase.*Possession/);
 });
 
+test("taggedPlays links a replay to scouting plays", () => {
+  assert.deepEqual(validate({ ...plays[0], taggedPlays: ["a", "b"] }), []);
+  assert.match(validate({ ...plays[0], taggedPlays: "a" }).join(" "), /taggedPlays/);
+});
+
 test("samples.js matches the JSON files", () => {
   const body = read("samples/samples.js").replace(/^[\s\S]*?window\.NRL_SAMPLES = /, "").replace(/;\s*$/, "");
   assert.deepEqual(JSON.parse(body), plays);

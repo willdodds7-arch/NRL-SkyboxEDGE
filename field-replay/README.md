@@ -32,6 +32,8 @@ One JSON object per play. Distances are in metres and times are in seconds from 
   "format": "nrl-replay",
   "version": 1,
   "sample": true,
+  "id": "right-edge-shift",
+  "taggedPlays": ["match-12-play-87", "match-12-play-88"],
   "title": "Right-edge shift for a try",
   "description": "Optional sentence shown under the title.",
   "source": "Optional note on where the data came from.",
@@ -56,6 +58,8 @@ One JSON object per play. Distances are in metres and times are in seconds from 
 - **`track`** entries are `[t, x, y]`. Times must increase but need not be evenly spaced, so sparse hand-tagged points work as well as 10 Hz tracking. The replayer draws straight lines between samples.
 - **`ball`** entries are `[t, x, y, z]`, where `z` is height. Leave `ball` out if you only have `possession`, and the ball then sits with the carrier and disappears when nobody holds it.
 - **`possession`** entries are `[t, player id]`, or `null` when the ball is loose.
+- **`id`** is optional and names this replay.
+- **`taggedPlays`** is optional. It lists the ids of the scouting plays this replay covers, so a scouting result can open it. It is a list because one replay can run over several tackles. Match, tackle number, zone and clip times stay in the scouting record. The replayer does not use this field yet.
 - **`sample`** set to `true` shows the sample label on the page and on the field.
 
 ## Data a real version needs
@@ -73,7 +77,7 @@ An earlier look for this project found no public NRL data with player positions,
 | Timed events | Play-the-balls, passes, kicks and tackles, matched to the tracking clock, are what let someone jump to a moment. |
 | Pitch reference | GPS positions must be turned into metres from a corner of each ground. |
 | Player, jersey and interchange list | Links each tracker to a number and shows who is on the field. |
-| Permission to show it | Player tracking is personal performance data. The licence must cover the clubs using the app, including use of opponents' data. |
+| Permission to show it | Player tracking is personal performance data, and this repository is public, so never commit real club data here. The licence must cover the clubs using the app, including use of opponents' data. |
 
 The case study says NRL clubs share their tracking data with the league, so the league, its supplier or a club are the likely places to ask. Whether any of them would license it is not known.
 

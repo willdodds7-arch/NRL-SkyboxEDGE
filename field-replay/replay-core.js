@@ -14,6 +14,11 @@
     if (play.format !== FORMAT) errs.push(`"format" must be "${FORMAT}".`);
     if (play.version !== VERSION) errs.push(`"version" must be ${VERSION}.`);
     if (typeof play.title !== "string" || !play.title) errs.push('"title" is missing.');
+    if (play.id !== undefined && typeof play.id !== "string") errs.push('"id" must be text.');
+    if (play.taggedPlays !== undefined &&
+      !(Array.isArray(play.taggedPlays) && play.taggedPlays.every((id) => typeof id === "string"))) {
+      errs.push('"taggedPlays" must be a list of play ids.');
+    }
     if (typeof play.sample !== "boolean") errs.push('"sample" must be true or false.');
     if (!isNum(play.duration) || play.duration <= 0) errs.push('"duration" must be a number of seconds above 0.');
 
