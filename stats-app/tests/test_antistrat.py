@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from nrlstats import create_app, tells
+from nrlstats import antistrat_pages, create_app, tells
 from nrlstats.importer import ImportFailed, import_folder
 from nrlstats.looks import call_of, pack, unpack, usual_dummy_half
 from nrlstats.sample_plays import SEASON, write_play_sample
@@ -153,6 +153,18 @@ def test_unknown_tells_and_teams(site):
     assert site.get("/antistrat/tell?us=dragons&them=raiders&team=eels").status_code == 404
     assert site.get("/antistrat?us=raiders&them=raiders").status_code == 200
     assert site.get("/antistrat/quiz?answers=x.left.zz&look=1&game=-4").status_code == 200
+
+
+def test_every_player_is_inside_the_picture(data, plays):
+    app = create_app(data / "nrl.db")
+    near = [play for play in plays if play.x > 90][:20] + [play for play in plays if play.x < 8][:20]
+    with app.test_request_context("/antistrat"):
+        app.preprocess_request()
+        for play in near:
+            drawn = antistrat_pages.scene(play)
+            assert len(drawn["defence"]) == 13
+            for man in drawn["attack"] + drawn["defence"]:
+                assert drawn["left"] <= man["x"] <= drawn["left"] + 60
 
 
 def test_the_quiz_hides_the_answer_until_you_pick(site):

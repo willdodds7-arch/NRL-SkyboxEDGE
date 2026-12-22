@@ -144,7 +144,7 @@ class _Match:
             men[who][1] += across
         if rng.random() < (0.5 if call == "right" else 0.15):  # every club does this, so it is no tell
             men[8][1] += 9
-        defence = {jersey: [x + 10 + (14 if jersey == 1 else 0), 68 - spot[1]]
+        defence = {jersey: [min(100, x + 10) + (6 if jersey == 1 else 0), 68 - spot[1]]
                    for jersey, spot in ((n, LINE.get(n) or (0, y + BESIDE[n][1])) for n in range(1, 14))}
 
         def settle(spots, side):

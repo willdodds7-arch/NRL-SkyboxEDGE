@@ -204,7 +204,7 @@ def scene(play, cue=None):
         "SELECT jersey FROM player_match_stats WHERE match_id = ? AND team_id = ? AND position = ?",
         [play.match_id, play.team, MEN[key][0]]).fetchone() if key in MEN else None
     # A window on the field, so that a phone can show who is who.
-    left = min(max(play.x - 34, -11), 41)
+    left = min(max(play.x - 34, -11), 51)
     return {**described(play), **spots, "x": play.x, "y": play.y, "left": left, "after": after, "team": g.teams[play.team],
             "marked": marked and marked["jersey"]}
 
