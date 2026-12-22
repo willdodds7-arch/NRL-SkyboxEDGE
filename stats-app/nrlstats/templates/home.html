@@ -4,6 +4,20 @@
 {% block content %}
 <h1>Season {{ filters.season }}{% if filters.first_round != round_options[0] or filters.last_round != round_options[-1] %}, rounds {{ filters.first_round }} to {{ filters.last_round }}{% endif %}</h1>
 {{ filter_bar(filters, season_options, round_options) }}
+{% if has_looks() %}
+<section class="card read">
+  <h2>Read your next opponent</h2>
+  <p>See what gives away their next play before the ball moves, and what your own team gives away.</p>
+  <form action="{{ url_for('antistrat') }}">
+    <input type="hidden" name="season" value="{{ filters.season }}"><input type="hidden" name="from" value="{{ filters.first_round }}"><input type="hidden" name="to" value="{{ filters.last_round }}">
+    {% for name, label in [('us', 'Our team'), ('them', 'Opponent')] %}{% set turn = loop.index %}
+    <label>{{ label }}
+      <select name="{{ name }}">{% for team in g.teams.values() %}<option value="{{ team.team_id }}"{% if loop.index == turn %} selected{% endif %}>{{ team.name }}</option>{% endfor %}</select>
+    </label>{% endfor %}
+    <button class="button">Find their tells</button>
+  </form>
+</section>
+{% endif %}
 <div class="boards">
   {% for stat, mode, rows in boards %}
   <section class="card">

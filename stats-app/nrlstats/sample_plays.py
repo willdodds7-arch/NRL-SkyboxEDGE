@@ -3,7 +3,8 @@
 The club names are real, as placeholders. Everything else is invented: players,
 fixtures, results and every play. Each club is given random habits, such as a
 favourite side, so the explorer has something to find. They say nothing about
-the real clubs. Player statistics are added up from the plays, so all pages agree.
+the real clubs. Three clubs also have a planted tell, listed in TELLS, for the
+Anti-strat pages to find, and one has none. Player statistics are added up from the plays, so all pages agree.
 """
 
 import csv
@@ -13,6 +14,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from .importer import FILES
+from .looks import call_of, pack
 from .sample import FIRST_NAMES, LINE_UP, SURNAME_ENDS, SURNAME_STARTS
 
 CLUBS = [("Raiders", "CBR", "#7ab800"), ("Dragons", "SGI", "#d5002b"),
@@ -26,6 +28,11 @@ RIGHT, MIDDLE, LEFT = (2, 3, 12, 7), (8, 9, 10, 13), (5, 4, 11, 6)
 FORWARDS = (8, 10, 11, 12, 13)
 # (minute, jersey going off, jersey coming on)
 CHANGES = [(23, 8, 14), (27, 10, 15), (34, 13, 16), (48, 14, 8), (53, 15, 10), (58, 16, 13), (62, 11, 17)]
+# (who moves, how far back and across, what it gives away, the last round it is seen in)
+TELLS = {"raiders": (7, 0, 7, "right", ROUNDS), "dragons": (6, 5, 0, "attack", ROUNDS), "eels": (1, 0, -8, "left", 7)}
+# Where each jersey lines up: metres back from the ruck, then a place across the field or beside the ruck.
+LINE = {5: (8, 5), 4: (8, 13), 11: (7, 21), 12: (7, 47), 3: (8, 55), 2: (8, 63)}
+BESIDE = {9: (0.5, 0), 8: (5, -4), 10: (5, 4), 13: (6, 8), 6: (8, -9), 7: (8, 9), 1: (13, 1)}
 CLEAN = {"Caught", "Passed", "Tackled"}
 
 
@@ -50,7 +57,7 @@ class _Match:
     def __init__(self, rng, match_id, home, away, squads, habits):
         self.rng, self.match_id, self.habits, self.squads = rng, match_id, habits, squads
         self.home, self.away = home, away
-        self.plays, self.actions, self.spells = [], [], []
+        self.plays, self.actions, self.spells, self.formations = [], [], [], []
         self.score = {home: 0, away: 0}
         self.goals = {home: [0, 0], away: [0, 0]}
         self.clock, self.sets = 0, 0
@@ -60,7 +67,7 @@ class _Match:
                         for team in (home, away)}
         self.efforts = {}
         # Drawn apart, so that adding distances left every play as it was.
-        self.space = random.Random(match_id)
+        self.space, self.stance = random.Random(match_id), random.Random(f"{match_id} stance")
 
     # --- people -----------------------------------------------------------
 
@@ -123,6 +130,30 @@ class _Match:
         self.act("error", team, jersey, at, kind=kind, defenders=defenders, contact=contact,
                  reason=reason, reason_by="tagger")
 
+    def line_up(self, team, start, play_id):
+        """Where everyone stood just before the ball left dummy half."""
+        rng, (x, y) = self.stance, start
+        call = call_of(y, [move for move in self.moves if move["team_id"] == team and move["type"] in ("pass", "run", "kick")])
+        if not call:
+            return
+        men = {jersey: [x - back, across] for jersey, (back, across) in LINE.items()}
+        men |= {jersey: [x - back, y + aside] for jersey, (back, aside) in BESIDE.items()}
+        who, back, across, gives_away, until = TELLS.get(team, (1, 0, 0, None, 0))
+        if int(self.match_id.split("-r")[1][:2]) <= until and rng.random() < (0.65 if call == gives_away else 0.07):
+            men[who][0] -= back
+            men[who][1] += across
+        if rng.random() < (0.5 if call == "right" else 0.15):  # every club does this, so it is no tell
+            men[8][1] += 9
+        # The defence faces the other way, so its left and right are swapped.
+        across = {n: 68 - LINE[n][1] if n in LINE else y - BESIDE[n][1] for n in range(1, 14)}
+        defence = {n: [min(100, x + 10) + (6 if n == 1 else 0), across[n]] for n in across}
+
+        def settle(spots, side):
+            return pack({self.on(side, jersey): (max(-9, spot[0] + rng.gauss(0, 0.5)), min(67, max(1, spot[1] + rng.gauss(0, 0.8))))
+                         for jersey, spot in spots.items()})
+        self.formations.append({"play_id": play_id, "attack": settle(men, team),
+                                "defence": settle(defence, self.away if team == self.home else self.home)})
+
     def finish(self, team, start, end, tackle, set_start, result, line_break=False, takes=12):
         other = self.away if team == self.home else self.home
         play_id = f"{self.match_id}-{len(self.plays) + 1:03d}"
@@ -133,6 +164,7 @@ class _Match:
             "x": round(start[0], 1), "y": round(start[1], 1), "end_x": round(end[0], 1), "end_y": round(end[1], 1),
             "result": result, "line_break": int(line_break),
         })
+        self.line_up(team, start, play_id)
         for number, move in enumerate(self.moves, start=1):
             self.actions.append({**move, "play_id": play_id, "number": number})
         self.clock += takes
@@ -461,6 +493,7 @@ def write_play_sample(folder, seed=26):
             tables["plays"].extend(game.plays)
             tables["play_actions"].extend(game.actions)
             tables["spells"].extend(game.spells)
+            tables["formations"].extend(game.formations)
             tables["player_match_stats"].extend(_stats(game, squads))
     for name, columns in FILES.items():
         with (folder / f"{name}.csv").open("w", newline="", encoding="utf-8") as handle:

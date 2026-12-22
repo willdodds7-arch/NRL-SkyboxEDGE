@@ -1,7 +1,7 @@
 # NRL stats app
 
 A web app for clubs to study opponents and themselves: player pages, team pages
-with a scouting view, a match-up page for two teams, leaderboards and match pages, all filtered by season and
+with a scouting view, a section on opponents' tells, a match-up page for two teams, leaderboards and match pages, all filtered by season and
 round, and by team and position where that makes sense.
 
 **It ships with made-up sample data only.** Every club, player and number is
@@ -82,6 +82,9 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/pressure.py` | Pressure ratings, and forced and unforced errors |
 | `nrlstats/flow.py` | Who was on top through a match |
 | `nrlstats/analysis_pages.py` | The Analysis pages, which show those five |
+| `nrlstats/looks.py` | Notes what could be seen just before each ball left dummy half, as part of an import |
+| `nrlstats/tells.py` | Finds the cues that give away what a team does next, with the rules at the top |
+| `nrlstats/antistrat_pages.py` | The Anti-strat pages, game sheet and quiz, with what to try against each tell and who calls it |
 | `nrlstats/web.py` | Filters and pages |
 | `nrlstats/preview.py` | Saves the site as files that run in a browser, with `preview.js` and `preview_worker.js` |
 | `nrlstats/packing.py` | Shrinks the database into text for the preview, and unpacks it in the browser |
@@ -122,6 +125,15 @@ Three more files are optional and fill the play explorer:
   player_id, other_player_id, x, y, end_x, end_y, outcome, clock, seconds, defenders, contact, reason, reason_by, closest, closest_player_id`
 - `spells.csv`: when each player was on the field. `match_id, player_id, seconds_on, seconds_off`
 
+One more file lets the Anti-strat pages see where players stand:
+
+- `formations.csv`: `play_id, attack, defence`, half a second before the ball left dummy half. Each side is
+  `jersey,x,y` for every player, with spaces between players, such as `7,18,45.5 9,24,34`.
+
+Without it, the import works these out from tracking data in a `tracks` folder, one `<match_id>.npz` file per
+match in the match simulator's format. That needs `pip install numpy`, which nothing else here does. With neither, tells use
+only cues such as the speed of the last play-the-ball.
+
 `clock` is match seconds from 0 to 4800. Positions are metres from the view of the team with the
 ball: `x` from its own try line, `y` from its left touchline. `seconds` is the play-the-ball time or
 the time a kick is in the air. `closest` is the metres to the nearest defender when the ball was passed,
@@ -147,6 +159,13 @@ The app shows "–" instead of zero.
 - Pressure is contact within 1 m, close within 3 m and near within 6 m, and the weights are the AFL's. An error
   is forced if a defender was close or in contact, unless whoever tagged the play said otherwise.
 - The match flow line lets a play fade over about four minutes. That is a choice of look, not a finding.
+- A tell compares plays with and without a cue on the same tackle and in the same part of the field, and must shift this team
+  more than others. The search was tuned on one simulated season. With team names shuffled, 420 team seasons gave
+  6 false tells (3 of them marked as proven) and 4 false stopped tells. Tells for whole seasons are found at import, which
+  takes under a minute for a full season; other round ranges are searched when a page asks. It does not yet allow for the score or time left.
+- A shift is any play with a pass beyond the first receiver, or one pass of 12 m or more. The usual dummy half is whoever
+  did it most in the ten plays either side. Both are first guesses for coaches to correct.
+- The response shown for each tell, and who is said to call it, are a first version for coaches to correct. Nothing has tested whether it works.
 - A mismatch is a strong runner facing a poor tackler in the same position. The exact rule is at the
   top of `matchup.py` and is a guess until coaches have said what matters to them.
 - The ladder gives 2 points for a win or a bye and 1 for a draw, then uses points difference.

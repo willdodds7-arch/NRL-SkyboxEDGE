@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% from "_parts.html" import filter_bar with context %}
+{% from "_antistrat.html" import tabs, sides, picture with context %}
+{% block title %}Read the play: {{ them.name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='antistrat.css') }}">{% endblock %}
+{% block content %}
+<h1>Read the play: {{ them.name }}</h1>
+{{ tabs(filters, us, them) }}
+{% call filter_bar(filters, season_options, round_options) %}{{ sides(filters, us, them) }}{% endcall %}
+{% if not total %}
+<p class="empty">The quiz needs player positions, and there are none for {{ them.name }} in these rounds.</p>
+{% elif not scene %}
+<section class="card done"><h2>You read {{ right }} of {{ total }}</h2><a class="more" href="{{ again }}">Try another {{ total }}</a> · <a href="{{ antistrat_link('antistrat', filters, us.team_id, them.team_id) }}">Study their tells</a></section>
+{% else %}
+<p class="lead">Play {{ number + 1 }} of {{ total }}{% if answered %}. {{ right }} right so far{% endif %}. The ball is about to leave dummy half on tackle {{ scene.tackle }}. What comes next?</p>
+<div class="split">
+  <section class="card">{{ picture(scene, looking) }}</section>
+  <section>
+    <ul class="answers">{% for call, words in calls.items() %}<li>{% if looking %}<span class="{{ 'yes' if call == truth else 'no' if call == answer }}">{{ words|capitalize }}{% if call == truth %} – this is what they did{% elif call == answer %} – your pick{% endif %}</span>{% else %}<a href="{{ pick(call) }}">{{ words|capitalize }}</a>{% endif %}</li>{% endfor %}</ul>
+    {% if looking %}
+    <p><strong>{{ 'Right.' if answer == truth else 'Not this time.' }}</strong> {% if shown %}A known tell was showing: {{ shown[0][0]|lower }}{{ shown[0][1:] }}.{% else %}There was no known tell on this one.{% endif %}</p>
+    <p><a class="button" href="{{ onward }}">{{ 'Next play' if number + 1 < total else 'See your score' }}</a> &nbsp; <a class="more" href="{{ url_for('play', play_id=scene.play_id) }}">Open the whole play</a></p>
+    {% endif %}
+  </section>
+</div>
+{% endif %}
+{% endblock %}
