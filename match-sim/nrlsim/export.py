@@ -12,8 +12,8 @@ from pathlib import Path
 
 import numpy as np
 
-from .clubs import PLANTED_NOTES, ROLES
-from .engine import FIELD, HZ
+from .clubs import ROLES
+from .engine import FIELD, HZ, effects
 
 STATS = ["minutes", "tries", "goals", "goal_attempts", "field_goals", "two_point_field_goals", "try_assists",
          "line_breaks", "line_break_assists", "tackle_breaks", "offloads", "runs", "run_metres",
@@ -204,7 +204,10 @@ class Tables:
         folder.mkdir(parents=True, exist_ok=True)
         (folder / "patterns.json").write_text(json.dumps({
             "note": "What the simulator planted. Keep this away from the app: it is for checking what the app finds.",
-            "seed": seed, "planted": PLANTED_NOTES,
+            "seed": seed,
+            "planted": [{"team_id": c.team_id, "trait": name, "pattern": text} for c in clubs for name, text in c.traits.patterns().items()],
+            "nothing_planted": [c.team_id for c in clubs if not c.traits.patterns()],
+            "effects": effects(),
             "clubs": {c.team_id: vars(c.traits) for c in clubs},
             "players": {p.player_id: vars(p) for c in clubs for p in c.squad.values()},
         }, indent=1) + "\n", encoding="utf-8")

@@ -5,7 +5,7 @@ here describes how a real club plays.
 """
 
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 ROLES = {
     1: "Fullback", 2: "Winger", 3: "Centre", 4: "Centre", 5: "Winger", 6: "Five-eighth", 7: "Halfback",
@@ -30,26 +30,51 @@ class Traits:
     """How a club plays. Everything is the league norm unless it is planted."""
     strength: float = 1.0           # overall quality; differs by club so that results vary
     kick_left: float = 0.5          # share of attacking kicks aimed at the left
+    shift_left: float = 0.5         # share of edge plays that go left when both sides are open
+    kick_early: float = 0.6         # share of sets kicked on the fifth tackle, not the last
+    offloads: float = 1.0           # multiplies attempted offloads
     late_ruck: float = 0.0          # extra seconds per play-the-ball after the hour
+    opponent_ruck: float = 0.0      # extra seconds on every play-the-ball by the other team
+    ruck_penalties: float = 1.0     # multiplies ruck infringements
     leaky_edge: tuple = ()          # roles that miss more tackles
     leak: float = 1.0               # how many times more
+    late_misses: float = 1.0        # multiplies missed tackles after the hour
     knock_ons: float = 1.0          # multiplies handling errors
-    knock_ons_from_round: int = 99  # when that starts
+    starts: dict = field(default_factory=dict)  # trait -> the round it begins; the norm applies before that
+
+    def in_round(self, number):
+        """These traits as they stand in one round."""
+        norm = Traits()
+        return replace(self, **{name: getattr(norm, name) for name, start in self.starts.items() if number < start})
+
+    def patterns(self):
+        """What is planted in this club, in words. Empty when it plays to the league norm."""
+        norm = Traits()
+        words = {
+            "kick_left": f"{self.kick_left:.0%} of attacking kicks are aimed at the left",
+            "shift_left": f"{self.shift_left:.0%} of edge plays go left when both sides are open",
+            "kick_early": f"Kicks on the fifth tackle in {self.kick_early:.0%} of sets that get there (norm {norm.kick_early:.0%})",
+            "offloads": f"Tries {self.offloads:g} times as many offloads",
+            "late_ruck": f"Own play-the-balls take {self.late_ruck:+g} s after 60 minutes",
+            "opponent_ruck": f"Opponents' play-the-balls take {self.opponent_ruck:+g} s for the whole match",
+            "ruck_penalties": f"Gives away {self.ruck_penalties:g} times as many ruck infringements",
+            "leak": f"Defenders in jerseys {', '.join(map(str, self.leaky_edge))}, and whoever replaces them, miss "
+                    f"{self.leak:g} times as many tackles",
+            "late_misses": f"Misses {self.late_misses:g} times as many tackles after 60 minutes",
+            "knock_ons": f"Handling errors are {self.knock_ons:g} times as likely",
+        }
+        return {name: text + (f", from round {self.starts[name]}" if name in self.starts else "")
+                for name, text in words.items() if getattr(self, name) != getattr(norm, name)}
 
 
+# The first season's patterns. Anyone can read these, so a fair test of the insights needs others:
+# put them in a file outside the repository and pass it with --patterns.
 PLANTED = {
-    "CBR": {"late_ruck": 0.6, "knock_ons": 2.0, "knock_ons_from_round": 20},
+    "CBR": {"late_ruck": 0.6, "knock_ons": 2.0, "starts": {"knock_ons": 20}},
     "SGI": {"kick_left": 0.8},
     "PAR": {"leaky_edge": (2, 3, 12), "leak": 2.4},
     "WST": {},
 }
-PLANTED_NOTES = [
-    {"team_id": "CBR", "pattern": "Own play-the-balls are 0.6 s slower after 60 minutes"},
-    {"team_id": "CBR", "pattern": "Handling errors are twice as likely from round 20"},
-    {"team_id": "SGI", "pattern": "80% of attacking kicks are aimed at the left"},
-    {"team_id": "PAR", "pattern": "Right-side defenders (jerseys 2, 3 and 12, and whoever replaces them) miss 2.4 times as many tackles"},
-    {"team_id": "WST", "pattern": "Nothing planted. A finding here is luck, or comes from squad quality"},
-]
 
 
 @dataclass
@@ -88,14 +113,14 @@ STARTS = ("Alder Bram Cren Dorro Ember Fenna Garro Hollo Ister Jarra Kelda Lorra
 ENDS = "bourne combe dale fell gard holt kiln lock mere nock quist rell stow vane wick".split()
 
 
-def make_clubs(seed=2026):
+def make_clubs(seed=2026, planted=PLANTED):
     """Every club with 19 invented players, the same each time for one seed."""
     rng = random.Random(seed)
     names = [f"{first} {start}{end}" for first in FIRST for start in STARTS for end in ENDS]
     rng.shuffle(names)
     clubs = {}
     for team_id, (name, colour) in CLUBS.items():
-        traits = Traits(strength=round(min(1.09, max(0.91, rng.gauss(1, 0.045))), 3), **PLANTED.get(team_id, {}))
+        traits = Traits(strength=round(min(1.09, max(0.91, rng.gauss(1, 0.045))), 3), **planted.get(team_id, {}))
         club = Club(team_id, name, colour, traits)
         for jersey in range(1, 20):
             role = BENCH.get(jersey, jersey)
@@ -107,6 +132,6 @@ def make_clubs(seed=2026):
                 round(min(9.7, max(7.2, rng.gauss(TOP_SPEED[role], 0.2))), 2),
                 around(STRENGTH[role]), around(TACKLING[role]), around(1.05 if role in (1, 6, 7, 9) else 0.98),
                 around({7: 1.2, 6: 1.12, 9: 1.15, 1: 1.05, 13: 1.03}.get(role, 0.9)),
-                around({7: 1.2, 6: 1.1, 9: 1.0, 1: 0.95}.get(role, 0.8)), around(FITNESS[role]))
+                around({7: 1.2, 6: 1.1, 9: 1.0, 1: 0.95}.get(role, 0.8), 0.09), around(FITNESS[role]))
         clubs[team_id] = club
     return clubs

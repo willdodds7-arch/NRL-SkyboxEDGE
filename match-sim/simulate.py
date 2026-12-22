@@ -8,6 +8,7 @@
 
 import argparse
 import csv
+import json
 import os
 import sys
 import zlib
@@ -15,9 +16,10 @@ from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 from nrlsim import check
-from nrlsim.clubs import FOCUS, make_clubs
+from nrlsim.clubs import FOCUS, PLANTED, make_clubs
 from nrlsim.engine import Match
 from nrlsim.export import Tables, write_replay, write_tracks
+from nrlsim.measure import write_measured
 from nrlsim.viewer import write_match
 
 SEASON = 2026
@@ -46,22 +48,23 @@ def round_robin():
 
 def play(job):
     """Simulate one match and write its tracks. Returns its rows for the shared CSV files."""
-    seed, out, number, date, home, away = job
-    clubs = make_clubs(seed)
+    seed, planted, out, answers, number, date, home, away = job
+    clubs = make_clubs(seed, planted)
     match_id = f"{SEASON}-r{number:02d}-{home.lower()}-{away.lower()}"
     match = Match(clubs[home], clubs[away], zlib.crc32(f"{seed} {match_id}".encode()), number).run()
     tables = Tables()
     tables.add_match(match, match_id, SEASON, number, date)
-    write_tracks(match, Path(out) / "data" / "tracks" / f"{match_id}.npz", Path(out) / "answers" / "tiredness" / f"{match_id}.npz")
+    write_tracks(match, Path(out) / "data" / "tracks" / f"{match_id}.npz", Path(answers) / "tiredness" / f"{match_id}.npz")
     return match_id, tables
 
 
-def run(fixtures, seed, out):
-    clubs = make_clubs(seed)
+def run(fixtures, seed, out, planted=PLANTED, answers=None):
+    answers = answers or Path(out) / "answers"
+    clubs = make_clubs(seed, planted)
     playing = {team for f in fixtures for team in f[2:]}
     everything = Tables()
     everything.add_clubs([c for c in clubs.values() if c.team_id in playing])
-    jobs = [(seed, str(out), *fixture) for fixture in fixtures]
+    jobs = [(seed, planted, str(out), str(answers), *fixture) for fixture in fixtures]
     with ProcessPoolExecutor(min(len(jobs), os.cpu_count() or 1)) as pool:
         for match_id, tables in pool.map(play, jobs):
             for name, rows in tables.rows.items():
@@ -76,7 +79,9 @@ def run(fixtures, seed, out):
                 idle = rounds - {n for n, _, h, a in fixtures if team in (h, a)}
                 everything.rows["byes"] += [{"season": SEASON, "round": n, "team_id": team} for n in sorted(idle)]
     everything.write(Path(out) / "data", NAME)
-    everything.write_answers(Path(out) / "answers", [clubs[t] for t in sorted(playing)], seed)
+    everything.write_answers(answers, [clubs[t] for t in sorted(playing)], seed)
+    if len(fixtures) > 1:
+        write_measured(Path(out) / "data", answers)
 
 
 def main():
@@ -92,6 +97,8 @@ def main():
     for command in (one, many):
         command.add_argument("--seed", type=int, default=2026)
         command.add_argument("--out", required=True)
+        command.add_argument("--patterns", help="JSON of what to plant, as {team: {trait: value}}; see Traits in nrlsim/clubs.py")
+        command.add_argument("--answers", help="where the answer key goes; OUT/answers if left out")
     checker = commands.add_parser("check", help="check finished files against the tracks and real averages")
     checker.add_argument("folder")
     clip = commands.add_parser("replay", help="write some plays of one match for the 2D field replay")
@@ -108,14 +115,15 @@ def main():
     view.add_argument("--out", default=Path(__file__).with_name("viewer") / "match.json")
     args = parser.parse_args()
 
+    planted = json.loads(Path(args.patterns).read_text()) if getattr(args, "patterns", None) else PLANTED
     if args.command == "check":
         sys.exit(bool(check.report(Path(args.folder) / "data")))
     if args.command == "view":
         write_match(Path(args.folder) / "data", args.match_id, args.out)
     elif args.command == "match":
-        run([(args.round, args.date, args.home, args.away)], args.seed, args.out)
+        run([(args.round, args.date, args.home, args.away)], args.seed, args.out, planted, args.answers)
     elif args.command == "season":
-        run(read_fixtures(args.fixtures) if args.fixtures else round_robin(), args.seed, args.out)
+        run(read_fixtures(args.fixtures) if args.fixtures else round_robin(), args.seed, args.out, planted, args.answers)
     else:
         clubs = make_clubs(args.seed)
         match_id = f"{SEASON}-r{args.round:02d}-{args.home.lower()}-{args.away.lower()}"

@@ -38,13 +38,35 @@ DEPTH = np.array([float(LANES[r][2]) for r in range(1, 14)])
 # Planned interchanges: minute, role whose player comes off, jersey coming on.
 ROTATION = [(23, 8, 15), (26, 10, 16), (31, 13, 17), (50, 8, 8), (53, 10, 10), (57, 13, 13), (61, 9, 14), (65, 11, 17)]
 
+AVERAGE_BOOT = 1.15  # a typical halfback or five-eighth
+PASS_PRESSURE = 0.07  # added chance a pass goes wrong with a defender on top of the passer
+PASS_REACH = 4.0  # metres; a defender further away than this doesn't matter
+KICK_LENGTH = 0.9  # kick distance grows with (skill / average) to this power
+KICK_AIM = 3  # aiming error shrinks with (skill / average) to this power
+KICK_REACH = 3.5  # metres; as above, for kicks
+KICK_SHORTER = 0.13  # share of distance lost with a defender on top of the kicker
+KICK_WILDER = 0.8  # extra aiming error with a defender on top of the kicker
+
+
+def effects():
+    """The size of the general effects, for the answer key."""
+    return {
+        "pass_pressure": f"A pass is {PASS_PRESSURE:.0%} more likely to go wrong with a defender on the passer, before the "
+                         f"receiver's hands are counted. This falls evenly to nothing at {PASS_REACH:g} m",
+        "kick_skill_distance": f"Aimed distance is multiplied by (boot / {AVERAGE_BOOT}) ** {KICK_LENGTH:g}",
+        "kick_skill_aim": f"Aiming error (about 1.9 m each way) is divided by (boot / {AVERAGE_BOOT}) ** {KICK_AIM:g}",
+        "kick_skill_hang": f"Hang time of a bomb is multiplied by (boot / {AVERAGE_BOOT}) ** 0.6",
+        "kick_pressure": f"A defender on the kicker takes {KICK_SHORTER:.0%} off the distance and adds {KICK_WILDER:.0%} to the "
+                         f"aiming error. Both fall evenly to nothing at {KICK_REACH:g} m",
+    }
+
 
 class Match:
     def __init__(self, home, away, seed, round_number=1, wet=None):
         self.rng = random.Random(seed)
         self.noise = np.random.default_rng(seed)
         self.clubs = (home, away)
-        self.round = round_number
+        self.habits = tuple(club.traits.in_round(round_number) for club in self.clubs)
         self.wet = self.rng.random() < 0.22 if wet is None else wet
         self.people = [(side, jersey) for side in (0, 1) for jersey in range(1, 20)]
         self.seat = np.array([side * 19 + role - 1 for side in (0, 1) for role in range(1, 14)])
@@ -113,7 +135,7 @@ class Match:
         return slot % 13 + 1
 
     def traits(self, slot):
-        return self.clubs[slot // 13].traits
+        return self.habits[slot // 13]
 
     def ok(self, slot):
         return self.active[slot] and not self.leaving[slot]
@@ -327,6 +349,13 @@ class Match:
         gap = np.sqrt(((self.P[other] - self.P[slot]) ** 2).sum(1))
         return int(((gap < within) & self.able()[other]).sum())
 
+    def pressure(self, slot, reach, ignore=()):
+        """1 with an opponent on top of the ball player, falling to 0 at `reach` metres. Opponents behind don't count."""
+        d = np.array([s for s in (self.defence if slot // 13 == self.att else self.attack) if s not in ignore and self.active[s]])
+        gap = (self.P[d] - self.P[slot]) * (1 if slot // 13 == self.att else -1, 1)
+        near = np.hypot(*gap.T)[gap[:, 0] > -1]
+        return max(0.0, 1 - float(near.min()) / reach) if len(near) else 0.0
+
     def error(self, slot, kind, risks, contact=0, at=None):
         """An error, with the reason a video tagger could see and the true cause kept apart."""
         action = self.act("error", slot, at=at, kind=kind, defenders=self.close_defenders(slot), who=slot,
@@ -339,8 +368,7 @@ class Match:
     def clumsy(self, slot):
         """How likely a handling error is, compared with an average player."""
         t = self.traits(slot)
-        planted = t.knock_ons if self.round >= t.knock_ons_from_round else 1
-        return planted / self.of("hands", slot) ** 3
+        return t.knock_ons / self.of("hands", slot) ** 3
 
     # --- formations --------------------------------------------------------------
 
@@ -464,6 +492,7 @@ class Match:
         first = self.n - 1
         start = self.P[giver].copy()
         distance = float(np.hypot(*(self.P[taker] - start)))
+        rushed = self.pressure(giver, PASS_REACH, self.markers if kind == "Dummy half" else ())
         steps = max(2, round(distance / rng.uniform(14, 18) * HZ))
         forward = rng.random() < 0.0032 * (1.6 if distance > 12 else 1)
         self.holder = None
@@ -496,8 +525,8 @@ class Match:
         near = self.close_defenders(taker, 4.5)
         tired = self.tired(taker)
         poor = 0.012 * max(0.2, 1.5 - self.of("passing", giver)) * (1 + distance / 12)
-        risks = {"Unforced": 0.004, "Pressure": 0.011 * min(2, near), "Bad pass": poor,
-                 "Tired": 0.016 * tired, "Wet ball": 0.012 * self.wet}
+        risks = {"Unforced": 0.002, "Pressure": 0.004 * min(2, near) + PASS_PRESSURE * rushed, "Bad pass": 0.7 * poor,
+                 "Tired": 0.012 * tired, "Wet ball": 0.012 * self.wet}
         outcome = "Caught"
         if forward and self.P[taker, 0] > start[0]:
             outcome = "Forward"
@@ -508,7 +537,7 @@ class Match:
                  kind=kind, outcome=outcome, seconds=steps * DT, defenders=self.close_defenders(taker))
         self.ball[:2], self.ball[2] = self.P[taker], 1.0
         if outcome == "Forward":
-            self.error(giver, "Forward pass", {"Unforced": 1, "Pressure": 0.5 * near + 0.01, "Tired": tired})
+            self.error(giver, "Forward pass", {"Unforced": 1, "Pressure": 2 * rushed, "Tired": tired})
         elif outcome == "Dropped":
             self.error(taker, "Knock-on from a pass", risks)
         else:
@@ -600,7 +629,7 @@ class Match:
                             chain.pop(0)
                         mate = chain[0]
                     label = next_kind or self.pass_kind(c, mate, skipped)
-                    if end_run and self.P[c, 0] - self.seen_now(began, c)[0] > 2.5:
+                    if self.broken or end_run and self.P[c, 0] - self.seen_now(began, c)[0] > 2.5:
                         self.run_action(c, began, "Edge run", "Passed")
                     outcome = self.pass_ball(c, mate, label, chain[1:])
                     if outcome != "Caught":
@@ -644,18 +673,18 @@ class Match:
         first = touching[0]
         t = self.traits(first)
         pace = float(np.hypot(*self.V[c]))
-        leak = t.leak if self.role(first) in t.leaky_edge else 1
+        leak = (t.leak if self.role(first) in t.leaky_edge else 1) * (t.late_misses if self.now > 3600 else 1)
         help_near = int((np.sqrt(((self.P[self.defence] - self.P[c]) ** 2).sum(1)) < 2.6).sum()) - 1
-        miss = (0.15 * leak * (0.55 + pace / 13) * self.of("strength", c) ** 1.5 / self.of("tackling", first) ** 1.6
+        miss = (0.157 * leak * (0.55 + pace / 13) * self.of("strength", c) ** 1.5 / self.of("tackling", first) ** 1.6
                 * (1 + 0.9 * self.tired(first)) * (0.62 if help_near > 0 else 1.15))
         if self.P[c, 0] > 92:
-            miss *= 0.95
+            miss *= 2.2
         if first not in beaten and rng.random() < min(0.7, miss):
             beaten.add(first)
             action = self.act("tackle", first, end=self.view(self.P[c]), other=c, end_frame=self.n - 1, outcome="Missed",
                               who=first)
             tired = self.tired(first)
-            self.cause(action, {"Beaten": 1, "Tired": 0.9 * tired, "Leaky edge": (leak - 1) * (1 + 0.9 * tired)})
+            self.cause(action, {"Beaten": 1, "Tired": 0.9 * tired, "Planted": (leak - 1) * (1 + 0.9 * tired)})
             self.stun[first] = self.n + rng.randint(9, 15)
             self.strain(first, 0.03)
             self.V[c] *= rng.uniform(0.3, 0.8)  # even a missed tackle slows the runner
@@ -668,7 +697,7 @@ class Match:
         self.V[first] *= 0.5
         length = max(9, round(rng.gauss(17, 4)))
         drive = max(0.3, rng.gauss(3.7, 0.8) * self.of("strength", c) * (1 - 0.25 * self.tired(c)))
-        offload_at = rng.randint(4, 10) if rng.random() < 0.105 else None
+        offload_at = rng.randint(4, 10) if rng.random() < 0.105 * self.traits(c).offloads else None
         wants = 1 + (rng.random() < 0.8) + (rng.random() < 0.42) + (rng.random() < 0.1)
         for k in range(length):
             self.chase(c)
@@ -677,7 +706,7 @@ class Match:
                     self.S[slot] = min(self.S[slot], 1.3)
             push = drive / (1 + 0.55 * (len(tacklers) - 1)) * (1 - 0.6 * k / length)
             if self.P[c, 0] > 96:  # the goal line is defended hardest
-                push *= 0.85
+                push *= 0.95
             self.T[c], self.S[c] = self.P[c] + (6, 2.5 * (self.P[c, 1] < 4) - 2.5 * (self.P[c, 1] > 64)), push
             for n, slot in enumerate(tacklers):
                 self.T[slot] = self.P[c] + ((0.6, 0), (0.1, 0.6), (0.1, -0.6), (-0.4, 0.2))[n % 4]
@@ -702,7 +731,7 @@ class Match:
                         self.stun[slot] = self.n + 8
                     return "offload", mate
             if self.P[c, 0] >= 100.4 and k > 2:
-                if len(tacklers) >= 2 and rng.random() < 0.6:
+                if len(tacklers) >= 2 and rng.random() < 0.45:
                     break
                 self.record_tackles(c, tacklers)
                 return self.touch_down(c, began, kind, contact[0])
@@ -856,7 +885,7 @@ class Match:
         T[self.defence] = np.column_stack([np.full(13, 101.5), 34 + (LANE - 34) * 0.35])
         T[kicker] = tee - (2.5, 0.8)
         self.holder = kicker
-        self.arrange(T, rng.uniform(46, 62))
+        self.arrange(T, rng.uniform(56, 74))
         self.goal_kick(kicker, tee, 2)
         return ("kickoff", 1 - side)
 
@@ -895,28 +924,31 @@ class Match:
         rng = self.rng
         x, y = self.P[kicker]
         left = rng.random() < self.traits(kicker).kick_left
-        wobble = 1 / self.of("boot", kicker)
+        skill = self.of("boot", kicker) / AVERAGE_BOOT
+        rushed = self.pressure(kicker, KICK_REACH) if kind not in ("Kick-off", "Drop-out") else 0
+        wobble = (1 + KICK_WILDER * rushed) / skill ** KICK_AIM
+        carry = skill ** KICK_LENGTH * (1 - KICK_SHORTER * rushed)
 
         def corner(low, high):
             depth = rng.uniform(low, high)
             return depth if left else 68 - depth
         if kind == "Bomb":
-            end = min(101, x + rng.uniform(25, 38)), corner(9, 24)
-            hang, roll = rng.uniform(3.7, 4.7), 3
+            end = min(101, x + carry * rng.uniform(25, 38)), corner(9, 24)
+            hang, roll = rng.uniform(3.7, 4.7) * skill ** 0.6, 3
         elif kind == "Crossfield":
             end = rng.uniform(95, 101.5), corner(4, 11)
             hang, roll = rng.uniform(2.6, 3.3), 3
         elif kind == "Chip":
-            end = min(101, x + rng.uniform(13, 19)), min(62, max(6, y + rng.uniform(-9, 9)))
+            end = min(101, x + carry * rng.uniform(13, 19)), min(62, max(6, y + rng.uniform(-9, 9)))
             hang, roll = rng.uniform(1.6, 2.1), 4
         elif kind == "Grubber":
             end = min(100, x + rng.uniform(8, 15)), y + (0.55 * (corner(12, 27) - y))
             hang, roll = 0.7, 10
         elif kind == "Clearing":
-            end = min(94, x + rng.uniform(32, 46)), corner(6, 28)
+            end = min(94, x + carry * rng.uniform(32, 46)), corner(6, 28)
             hang, roll = rng.uniform(2.9, 3.7), 7
         elif kind == "40/20 attempt":
-            end = min(88, x + rng.uniform(46, 54)), corner(1.5, 6)
+            end = min(88, x + carry * rng.uniform(46, 54)), corner(1.5, 6)
             hang, roll = rng.uniform(2.6, 3), 8
         elif kind == "Drop-out":
             end = rng.uniform(46, 60), rng.uniform(12, 56)
@@ -1005,7 +1037,7 @@ class Match:
             contested = bool(ours and theirs)
             if contested:
                 draw_of_luck = rng.random()
-                who = theirs[0] if draw_of_luck < 0.68 else ours[0]
+                who = theirs[0] if draw_of_luck < 0.58 else ours[0]
             else:
                 who = under[0]
             draw(self.P[who])
@@ -1242,7 +1274,7 @@ class Match:
     def wide_men(self, half, count):
         """Who the ball goes through on one side after the halfback."""
         y = self.P[half, 1]
-        go_left = self.rng.random() < (0.5 + (y - 34) / 80)
+        go_left = self.rng.random() < self.traits(half).shift_left + (y - 34) / 80
         names = (6, 11, 1, 4, 5) if go_left else (6, 12, 1, 3, 2)
         ordered = sorted((self.a(r) for r in names if self.a(r) != half and self.ok(self.a(r))),
                          key=lambda s: self.P[s, 1], reverse=go_left)
@@ -1262,9 +1294,9 @@ class Match:
         base = 2.25 + 0.27 * len(tacklers) + 0.95 * tired - 0.35 * pin + rng.gauss(0, 0.32)
         if rng.random() < 0.1:
             base += rng.uniform(0.6, 2.2)
-        trait = self.traits(c).late_ruck
-        if trait and self.now > 3600:
-            base += trait
+        base += self.habits[1 - c // 13].opponent_ruck
+        if self.now > 3600:
+            base += self.traits(c).late_ruck
         wanted = max(1.7, base)
         if x > 99.3:  # held up over the line: the ball is played ten metres out
             x, wanted = 90.0, wanted + 3.5
@@ -1316,7 +1348,7 @@ class Match:
 
         if close and left < 420 and -1 <= lead <= 1 and tackle >= 4 and rng.random() < 0.5:
             return self.field_goal(half)
-        early = tackle == 5 and rng.random() < 0.38
+        early = rng.random() < {4: 0.05, 5: self.traits(half).kick_early}.get(tackle, 0)
         chasing = left < 240 and lead < 0
         if (last and rng.random() < (0.35 if chasing else 0.95)) or early:
             return self.last_tackle_kick(x, half, last)
@@ -1425,7 +1457,7 @@ class Match:
             self.error(c, "Play-the-ball", {"Unforced": 1, "Tired": 2 * self.tired(c), "Wet ball": 0.5 * self.wet})
             return self.gone_wrong("Dropped", c)
         offender = tacklers[-1] if tacklers else self.markers[0]
-        infringed = 0.036 * (1 + 0.5 * self.tired(offender))
+        infringed = 0.036 * self.traits(offender).ruck_penalties * (1 + 0.5 * self.tired(offender))
         start, next_tackle = play["set_start"], tackle + 1
         if roll < sloppy + infringed:
             if x < 20 or rng.random() < 0.08:

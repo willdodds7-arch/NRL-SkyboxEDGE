@@ -11,7 +11,7 @@ sys.path.insert(0, str(Path(__file__).parents[1]))
 
 import simulate
 from nrlsim import check
-from nrlsim.clubs import make_clubs
+from nrlsim.clubs import Traits, make_clubs
 from nrlsim.engine import Match
 from nrlsim.export import write_replay
 from nrlsim.viewer import write_match
@@ -109,3 +109,34 @@ def test_the_viewer_file_and_a_replay_clip_can_be_written(folder, tmp_path):
     write_replay(match, tmp_path / "clip.json", 10, 11)
     clip = json.loads((tmp_path / "clip.json").read_text())
     assert clip["sample"] is True and len(clip["players"]) >= 26
+
+
+def test_a_pattern_waits_for_its_round():
+    traits = Traits(offloads=2.0, late_ruck=0.5, starts={"offloads": 12})
+    assert traits.in_round(11).offloads == 1.0 and traits.in_round(11).late_ruck == 0.5
+    assert traits.in_round(12).offloads == 2.0
+    assert set(traits.patterns()) == {"offloads", "late_ruck"} and Traits().patterns() == {}
+
+
+def test_planted_patterns_come_from_a_file_and_are_measured(tmp_path):
+    fixtures = [(1, "2026-03-05", "CBR", "PAR"), (2, "2026-03-12", "PAR", "CBR")]
+    simulate.run(fixtures, 7, tmp_path / "out", {"PAR": {"opponent_ruck": 0.8}}, tmp_path / "key")
+    key = json.loads((tmp_path / "key" / "patterns.json").read_text())
+    assert [p["team_id"] for p in key["planted"]] == ["PAR"] and key["nothing_planted"] == ["CBR"]
+    measured = key["planted"][0]["measured"]
+    assert measured["planted"]["value"] > measured["other clubs"]["value"] + 0.4
+    assert not (tmp_path / "out" / "answers").exists()
+
+
+def test_pressure_and_skill_change_a_kick():
+    clubs = make_clubs(7)
+    match = Match(clubs["CBR"], clubs["PAR"], 5)
+
+    def reach(boot, gap):
+        match.boot[:] = boot
+        match.P[:] = 90, 60
+        match.P[6] = 30, 34
+        match.P[20] = 30 + gap, 34
+        return np.mean([match.aim(6, "Clearing")[0][0] for _ in range(300)]) - 30
+    assert reach(1.3, 9) > reach(1.0, 9) + 5
+    assert reach(1.15, 9) > reach(1.15, 0.5) + 2

@@ -20,7 +20,8 @@ python -m http.server -d viewer 8000                  # then open http://127.0.0
 - `season --fixtures fixtures.csv` plays a real or made-up draw. The file needs `round, date, home_team, away_team`.
 - `match --home CBR --away PAR --out out/one` plays one match.
 - `replay --first 10 --last 12 --out clip.json` writes a few plays for `field-replay/`. There is one in `sample/`.
-- `--seed` changes everything that happens. The same seed gives the same season.
+- `--patterns patterns.json` plants your own patterns in place of the ones in `nrlsim/clubs.py`, and `--answers` moves the answer key out of the season folder. Anyone can read the built-in patterns, so keep the file and the seed out of this repository until the test it is for has been scored. `Traits` in `nrlsim/clubs.py` lists what can be planted. For example, `{"PAR": {"offloads": 1.5, "starts": {"offloads": 12}}, "WST": {}}`.
+- `--seed` changes everything that happens. The same seed gives the same season, but only with the same version of this code.
 
 A match takes about 7 seconds on one core. Its positions take about 4 MB. `out/` is ignored by git, so commit the generator and not its output.
 
@@ -30,6 +31,8 @@ Run the tests with `pip install -r requirements-dev.txt` and then `pytest`.
 
 The match runs ten times a second. Every player steers towards a target within limits on speed and acceleration. Passes, tackles and tries are decided from where players are at that moment, so an action cannot disagree with the tracks. `check` proves it from the finished files.
 
+A defender close to the ball player makes passes go wrong more often, and makes kicks shorter and wilder. Better kickers kick further and straighter. The sizes are constants at the top of `engine.py`, and are copied into the answer key.
+
 Tiredness builds up from running and collisions. It slows players and makes missed tackles, slow play-the-balls and handling errors more likely.
 
 | File | Job |
@@ -38,6 +41,7 @@ Tiredness builds up from running and collisions. It slows players and makes miss
 | `nrlsim/engine.py` | Movement, tiredness and everything that happens in a match |
 | `nrlsim/export.py` | Writes the files below |
 | `nrlsim/check.py` | Checks the files, and holds the real averages with their sources |
+| `nrlsim/measure.py` | Measures each planted pattern in the finished files |
 | `nrlsim/viewer.py`, `viewer/` | The match viewer |
 
 ## Files
@@ -59,7 +63,7 @@ Tiredness builds up from running and collisions. It slows players and makes miss
   - `restart`: 1 for a six again.
   - `closest` and `closest_player_id`: the nearest opponent in front of the ball player.
 
-`answers/` is the answer key. **Do not load it into the app.** It lists the planted patterns, each club's and player's hidden settings, the true cause of every error and missed tackle, and everyone's tiredness. Use it to test whether the insights find what is really there and stay quiet otherwise.
+`answers/` is the answer key. **Do not load it into the app.** It lists the planted patterns with their size measured in the finished files, each club's and player's hidden settings, the true cause of every error and missed tackle, and everyone's tiredness. Use it to test whether the insights find what is really there and stay quiet otherwise.
 
 ## How close it is to real rugby league
 
@@ -67,9 +71,7 @@ Tiredness builds up from running and collisions. It slows players and makes miss
 
 Known gaps and simplifications:
 
-- Kicks in general play are fewer than the real match used as a guide.
-- A defender close to the passer barely makes passes go wrong: 3.3% fail with one within 1 m, against 2.5% with nobody within 6 m.
-- A kicker's skill mostly shows in goal kicks. It has almost no effect on how far kicks in general play go, so this data can't test a kicker rating.
+- Passes, tackles and high-speed metres are a little higher than the real figures used as a guide.
 - The clock never stops, and level matches stay drawn because there is no golden point.
 - There are no injuries, captain's challenges, video referee checks or short drop-outs.
 - Players have no plays or structures by name. Shapes come from simple spacing rules.
