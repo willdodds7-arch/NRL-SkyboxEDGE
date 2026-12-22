@@ -18,8 +18,8 @@
   <section>
     <ul class="answers">{% for call, words in calls.items() %}<li>{% if looking %}<span class="{{ 'yes' if call == truth else 'no' if call == answer }}">{{ words|capitalize }}{% if call == truth %} – this is what they did{% elif call == answer %} – your pick{% endif %}</span>{% else %}<a href="{{ pick(call) }}">{{ words|capitalize }}</a>{% endif %}</li>{% endfor %}</ul>
     {% if looking %}
-    <p><strong>{{ 'Right.' if answer == truth else 'Not this time.' }}</strong> {% if shown %}The tell was there: {{ shown[0][0]|lower }}{{ shown[0][1:] }}.{% else %}There was no known tell on this one.{% endif %}</p>
-    <p><a class="button" href="{{ onward }}">{{ 'Next play' if number + 1 < total else 'See your score' }}</a> <a class="more" href="{{ url_for('play', play_id=scene.play_id) }}">Open the whole play</a></p>
+    <p><strong>{{ 'Right.' if answer == truth else 'Not this time.' }}</strong> {% if shown %}A known tell was showing: {{ shown[0][0]|lower }}{{ shown[0][1:] }}.{% else %}There was no known tell on this one.{% endif %}</p>
+    <p><a class="button" href="{{ onward }}">{{ 'Next play' if number + 1 < total else 'See your score' }}</a> &nbsp; <a class="more" href="{{ url_for('play', play_id=scene.play_id) }}">Open the whole play</a></p>
     {% endif %}
   </section>
 </div>

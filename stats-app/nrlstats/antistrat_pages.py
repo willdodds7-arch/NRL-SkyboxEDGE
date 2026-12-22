@@ -61,7 +61,7 @@ def add_to(app, read_filters, filter_context, read_choice):
     def page(build):
         def view():
             filters = read_filters(team=False, position=False)
-            if g.db.execute("SELECT 1 FROM looks LIMIT 1").fetchone() is None:
+            if not has_looks():
                 return render_template("no_plays.html", filters=filters)
             us, them = sides()
             return build(filters, us, them, filter_context(filters))
@@ -70,7 +70,11 @@ def add_to(app, read_filters, filter_context, read_choice):
     app.add_url_rule("/antistrat", "antistrat", page(antistrat_page))
     app.add_url_rule("/antistrat/tell", "tell", page(tell_page))
     app.add_url_rule("/antistrat/quiz", "quiz", page(quiz_page))
-    app.jinja_env.globals.update(antistrat_link=antistrat_link, choice_words=choice_words)
+    app.jinja_env.globals.update(antistrat_link=antistrat_link, choice_words=choice_words, has_looks=has_looks)
+
+
+def has_looks():
+    return g.db.execute("SELECT 1 FROM looks LIMIT 1").fetchone() is not None
 
 
 def antistrat_link(endpoint, filters, us, them, **more):
@@ -83,15 +87,15 @@ def choice_words(choice):
     return next(names[choice] for names in QUESTIONS.values() if choice in names)
 
 
+LOOKS_TO = {"close": "run close to the ruck", "dummy": "run from dummy half", "left": "shift left", "right": "shift right",
+            "attack": "put up an attacking kick", "territory": "kick for territory"}
+
+
 def sentence(tell, name):
     cue, where = CUES[tell.cue], SITUATIONS[tell.situation][0]
-    when = cue[0].upper() + cue[1:]
-    what = choice_words(tell.choice)
-    if tell.question != "call":
-        return f"{when}, {name}' next kick is more often a {what}" if name.endswith("s") else f"{when}, {name}'s next kick is more often a {what}"
-    return f"{when} {where}, {name} look to " + {
-        "close": "run close to the ruck", "dummy": "run from dummy half", "left": "shift left", "right": "shift right",
-        "attack": "put up an attacking kick", "territory": "kick for territory"}[tell.choice]
+    then = (f"{name} look to {LOOKS_TO[tell.choice]}" if tell.question == "call"
+            else f"a kick from {name} is more often a {choice_words(tell.choice)}")
+    return f"{cue[0].upper()}{cue[1:]} {where}, {then}"
 
 
 def card(filters, plays, tell, us, them, ours):
@@ -103,7 +107,7 @@ def card(filters, plays, tell, us, them, ours):
         "tell": tell, "sentence": sentence(tell, team["name"]), "choice": choice_words(tell.choice),
         "also": [CUES[cue] for cue in tell.also],
         "response": (OWN_FIX if ours else RESPONSES[tell.choice]) if solid else None,
-        "wrong": others[0] if others else None, "seen_by": None if tell.others is None else tell.others,
+        "wrong": others[0] if others else None,
         "quiet": tells.gone_quiet(plays, tell), "person": person(tell, plays) if solid else None,
         "link": antistrat_link("tell", filters, us, them, team=tell.team, situation=tell.situation, cue=tell.cue,
                                choice=tell.choice),
@@ -164,7 +168,7 @@ def tell_page(filters, us, them, shared):
               "opponent": opponent(match_id, team)} for match_id, number, hits, times in tells.by_game(plays, tell)]
     return render_template(
         "tell.html", us=g.teams[us], them=g.teams[them], team=g.teams[team],
-        card=card(filters, plays, tell, us, them, team == us), tell=tell, example=scene(example), games=games,
+        card=card(filters, plays, tell, us, them, team == us), tell=tell, example=scene(example, tell.cue), games=games,
         most=max(line["times"] for line in games), instead=tells.instead(plays, tell), last_early=last_early,
         right=[described(play) for play in right[:EXAMPLES]],
         wrong=[described(play) for play in seen if not tells.came_off(play, tell)][:EXAMPLES], ours=team == us, **shared)
@@ -182,8 +186,8 @@ def described(play):
             "kick": f"{QUESTIONS['kind'][play.kind]}" if play.kind else None}
 
 
-def scene(play):
-    """The field at the moment the cue could be seen."""
+def scene(play, cue=None):
+    """The field at the moment the cue could be seen, with the player the cue is about marked."""
     row = g.db.execute("SELECT attack, defence FROM formations WHERE play_id = ?", [play.play_id]).fetchone()
     spots = {name: [{"jersey": jersey, "x": x, "y": y} for jersey, (x, y) in unpack(row[name] if row else None).items()]
              for name in ("attack", "defence")}
@@ -191,10 +195,14 @@ def scene(play):
         "SELECT end_x, end_y FROM play_actions WHERE play_id = ? AND team_id = ? AND type IN ('pass', 'kick', 'run')"
         " AND end_y IS NOT NULL ORDER BY type = 'kick' DESC, (type = 'pass' AND kind <> 'Offload') DESC, number DESC LIMIT 1",
         [play.play_id, play.team]).fetchone()
+    key = cue.split()[0] if cue else None
+    marked = g.db.execute(
+        "SELECT jersey FROM player_match_stats WHERE match_id = ? AND team_id = ? AND position = ?",
+        [play.match_id, play.team, MEN[key][0]]).fetchone() if key in MEN else None
     # A window on the field, so that a phone can show who is who.
     left = min(max(play.x - 34, -11), 41)
     return {**described(play), **spots, "x": play.x, "y": play.y, "left": left, "after": after, "team": g.teams[play.team],
-            "cues": [CUES[cue] for cue in CUES if cue in play.cues]}
+            "marked": marked and marked["jersey"]}
 
 
 def quiz_page(filters, us, them, shared):

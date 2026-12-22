@@ -31,7 +31,7 @@
 </section>
 <details class="rules note">
   <summary>How tells are found</summary>
-  <p>For {{ them.name }} this page made {{ '{:,}'.format(found.theirs.tried) }} comparisons of a cue with what followed. Each one compares plays with and without the cue on the same tackle, in the same part of the field.</p>
+  <p>For {{ them.name }} this page made {{ '{:,}'.format(found.theirs.tried) }} comparisons of a cue with what followed. Each one compares plays with and without the cue on the same tackle, in the same part of the field. A few plays have nothing to compare with, so the percentages leave them out.</p>
   <p>A <strong>tell</strong> must shift this team's choice more than other teams', by more than luck would in 1 of 2,000 comparisons. A <strong>proven tell</strong> was found in the rounds up to {{ last_early }} and then held up in the rounds after. In tests with teams that were all alike, about {{ false_tells }}.</p>
   <p>Cues use only what could be seen half a second before the ball left dummy half.{% if not placed %} This data has no player positions, so cues about where players stand are missing.{% endif %}</p>
 </details>

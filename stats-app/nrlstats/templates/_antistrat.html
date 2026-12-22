@@ -16,7 +16,7 @@
 {# How often the choice follows, with the cue and without it. #}
 {% macro rates(tell, choice) %}
 <div class="reads">
-  <p>How often a {{ choice }} follows</p>
+  <p>How often {{ 'an' if choice[0] in 'aeiou' else 'a' }} {{ choice }} follows</p>
   {% for words, rate, n, look in (('With this cue', tell.rate, tell.seen[1], 'cue'), ('Same situations, no cue', tell.usual_rate, tell.usual[1], 'plain')) %}
   <div><span>{{ words }}</span><div class="meter {{ look }}"><span style="width:{{ '%.0f'|format(100 * rate) }}%"></span></div><strong>{{ rate|percent }}</strong><small>of {{ n }}</small></div>
   {% endfor %}
@@ -49,8 +49,8 @@
   <text class="way" x="{{ scene.left + 59 }}" y="-1.6" text-anchor="end">{{ scene.team.name }} attack this way →</text>
   {% if reveal and scene.after %}<line class="went" x1="{{ scene.x }}" y1="{{ scene.y }}" x2="{{ scene.after.end_x }}" y2="{{ scene.after.end_y }}" marker-end="url(#way)"/>{% endif %}
   {% for man in scene.defence %}<g class="them"><rect x="{{ man.x - 1.4 }}" y="{{ man.y - 1.4 }}" width="2.8" height="2.8"/><text x="{{ man.x }}" y="{{ man.y + 0.65 }}">{{ man.jersey }}</text></g>{% endfor %}
-  {% for man in scene.attack %}<g class="us"><circle cx="{{ man.x }}" cy="{{ man.y }}" r="1.7"/><text x="{{ man.x }}" y="{{ man.y + 0.65 }}">{{ man.jersey }}</text></g>{% endfor %}
+  {% for man in scene.attack %}<g class="us">{% if man.jersey == scene.marked %}<circle class="watch" cx="{{ man.x }}" cy="{{ man.y }}" r="2.9"/>{% endif %}<circle cx="{{ man.x }}" cy="{{ man.y }}" r="1.7"/><text x="{{ man.x }}" y="{{ man.y + 0.65 }}">{{ man.jersey }}</text></g>{% endfor %}
   <circle class="ball" cx="{{ scene.x }}" cy="{{ scene.y }}" r=".8"/>
 </svg>
-<p class="legend"><span class="side"><span class="key attack"></span>{{ scene.team.name }}, with the ball</span> <span class="side"><span class="key defence"></span>{{ scene.opponent.name }}</span> <span class="side"><span class="key ball"></span>Ball</span></p>
+<p class="legend"><span class="side"><span class="key attack"></span>{{ scene.team.name }}, with the ball</span> <span class="side"><span class="key defence"></span>{{ scene.opponent.name }}</span> <span class="side"><span class="key ball"></span>Ball</span>{% if scene.marked %} <span class="side"><span class="key watch"></span>Player to watch</span>{% endif %}</p>
 {% endmacro %}

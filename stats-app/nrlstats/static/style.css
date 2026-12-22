@@ -161,3 +161,11 @@ h3 { margin: 0 0 .4rem; font-size: 1rem; line-height: 1.4; }
   .top a { padding-block: .55rem; }
   .top nav { gap: 0 .9rem; font-size: .9rem; }
 }
+
+.lead { max-width: 46rem; margin: 0 0 1.25rem; }
+.button { display: inline-block; min-height: 2.6rem; padding: .55rem 1rem; border: 0; border-radius: 6px; background: var(--link); color: var(--surface); font: inherit; text-decoration: none; cursor: pointer; }
+.read { margin-bottom: 1.5rem; }
+.read p { margin: 0 0 .75rem; }
+.read form { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; }
+.read label { display: grid; gap: .2rem; font-size: .875rem; color: var(--soft); }
+.read select { font: inherit; font-size: 1rem; min-height: 2.6rem; max-width: 100%; padding: .3rem .6rem; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); color: var(--ink); }

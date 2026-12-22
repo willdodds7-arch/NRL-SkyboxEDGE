@@ -29,6 +29,7 @@
   </label>
   {% endfor %}
 {% endcall %}
+{% if has_looks() %}<p class="lead"><a class="button" href="{{ antistrat_link('antistrat', filters, us.team_id, them.team_id) }}">See how to read {{ them.name }}</a></p>{% endif %}
 <div class="split">
   <section class="card">
     <h2>Where we can go at them</h2>

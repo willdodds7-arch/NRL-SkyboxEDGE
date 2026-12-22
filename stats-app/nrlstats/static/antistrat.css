@@ -1,6 +1,5 @@
 :root { --attack: #257de0; --defence: #6b776f; }
 @media (prefers-color-scheme: dark) { :root { --attack: #338ced; --defence: #8d9a92; } }
-.lead { max-width: 46rem; margin: 0 0 1.25rem; }
 .tell { display: grid; gap: 1rem 2rem; }
 .tell h3 { font-size: 1.1rem; max-width: 38rem; }
 .tell p { margin: .4rem 0 0; max-width: 42rem; }
@@ -23,12 +22,14 @@
 .scene .them rect { fill: var(--defence); }
 .scene .us text, .scene .them text { font-size: 1.8px; font-weight: 700; fill: #fff; }
 @media (prefers-color-scheme: dark) { .scene .us text, .scene .them text { fill: #0b100d; } }
+.scene .us .watch { fill: none; stroke: var(--loss); stroke-width: .6; }
 .scene .ball { fill: #f0b400; stroke: #3d2e00; stroke-width: .2; }
 .scene .went { stroke: var(--ink); stroke-width: .5; stroke-dasharray: 1.4 .9; }
 .scene marker path { fill: var(--ink); }
 .scene .lines text, .scene .way { font-size: 2px; }
 .key.attack { background: var(--attack); }
 .key.defence { background: var(--defence); border-radius: 2px; }
+.key.watch { border: 2px solid var(--loss); }
 .key.ball { background: #f0b400; }
 .side { white-space: nowrap; margin-right: 1rem; }
 .side .key { display: inline-block; margin: 0 .5rem 0 0; }
@@ -45,8 +46,7 @@
 .examples span { color: var(--soft); }
 
 .answers { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .5rem; }
-.answers a, .answers span, .button { display: block; padding: .7rem 1rem; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); color: inherit; text-decoration: none; }
+.answers a, .answers span { display: block; padding: .7rem 1rem; border: 1px solid var(--axis); border-radius: 6px; background: var(--surface); color: inherit; text-decoration: none; }
 .answers a:hover { border-color: var(--link); }
 .answers .yes { border: 2px solid var(--link); font-weight: 650; }
 .answers .no { border-color: var(--loss); }
-.button { display: inline-block; background: var(--link); border-color: var(--link); color: var(--surface); margin-right: 1rem; }
