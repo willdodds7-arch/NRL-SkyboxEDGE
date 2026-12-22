@@ -19,6 +19,7 @@ from pathlib import Path
 
 from . import create_app, motion
 from .packing import pack
+from .web import REAL_MATCHES
 
 HERE = Path(__file__).parent
 PACKAGES = ["flask", "werkzeug", "jinja2", "markupsafe", "click", "blinker", "itsdangerous"]
@@ -32,8 +33,9 @@ DESCRIPTION = (
 )
 
 
-def write_preview(db_path, engine, folder):
-    """`engine` is an unpacked copy of the npm package `pyodide`. Returns the size in bytes."""
+def write_preview(db_path, engine, folder, fixtures=None):
+    """`engine` is an unpacked copy of the npm package `pyodide`. `fixtures` is a file of results, to fill in
+    the form for tagging a match, so its terms must let it be shared. Returns the size in bytes."""
     engine, folder = Path(engine), Path(folder)
     missing = [name for name in [*ENGINE, "python_stdlib.zip"] if not (engine / name).is_file()]
     if missing:
@@ -55,12 +57,14 @@ def write_preview(db_path, engine, folder):
     # Plain text, not archives: some hosts refuse those, and text can be read by whoever checks it.
     moves = motion.beside(db_path)
     movement = base64.b64encode(moves.read_bytes()).decode() if moves.exists() else None
-    for name, content in (("library.json", _library(engine)), ("app.json", _app()), ("data.json", data), ("motion.json", movement)):
+    for name, content in (("library.json", _library(engine)), ("app.json", _app(fixtures)), ("data.json", data), ("motion.json", movement)):
         (folder / name).write_text(json.dumps(content, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     sizes = {path.name: path.stat().st_size for path in folder.iterdir() if path.suffix in (".json", ".wasm")}
     (folder / "sizes.json").write_text(json.dumps(sizes), encoding="utf-8")
 
-    html = create_app(db_path).test_client().get("/").text.replace("/static/", "")
+    site = create_app(db_path)
+    site.config["REAL_MATCHES"] = REAL_MATCHES
+    html = site.test_client().get("/").text.replace("/static/", "")
     html = html.replace("<title>", f'<meta name="claude:search" content="{DESCRIPTION}">\n  <title>', 1)
     html = re.sub(r"<title>.*?</title>", "<title>NRL stats preview</title>", html, flags=re.S)
     html = html.replace("</head>", '  <script src="preview.js" defer></script>\n</head>')
@@ -76,9 +80,11 @@ def _library(engine):
                 and not (name.startswith("encodings/") and Path(name).stem not in ENCODINGS)}
 
 
-def _app():
+def _app(fixtures=None):
     """This app and the packages it needs, as {path: source}."""
     files = {}
+    if fixtures and Path(fixtures).exists():
+        files["real/fixtures.csv"] = Path(fixtures).read_text(encoding="utf-8")
     for name in [__package__, *PACKAGES]:
         root = Path(importlib.util.find_spec(name).origin).parent
         for path in sorted(root.rglob("*")):

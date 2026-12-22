@@ -446,7 +446,7 @@ class Search:
         self.dimensions = [key for key in dimensions_for(filters.action) if key not in skip and key != "pressure"]  # "defenders" already says it
         self._cache, self._rows, self._columns, self._often = {}, {}, {}, None
         self.averages = AVERAGES.get(filters.type, [])
-        db.create_function("sqrt", 1, sqrt, deterministic=True)  # not every build of SQLite has it
+        db.create_function("sqrt", 1, lambda value: None if value is None else sqrt(value), deterministic=True)  # not every build of SQLite has it
         self.chance = CHANCES.get(filters.type) if self.follows_whole_games else None
 
     def _tables(self, dimension, total, within=None, plays="plays", touches=False):

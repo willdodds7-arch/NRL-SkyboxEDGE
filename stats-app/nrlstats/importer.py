@@ -215,7 +215,8 @@ def _read_source(folder, errors):
     if not isinstance(source.get("is_sample"), bool):
         errors.append("source.json: is_sample must be true or false")
         return None
-    if not source["is_sample"]:
+    # Matches someone tagged for this app themselves (see tagged.py) come from nobody else, so they have no terms.
+    if not source["is_sample"] and source.get("own_work") is not True:
         url = source.get("terms_url")
         if not isinstance(url, str) or not url.startswith("https://"):
             errors.append("source.json: real data needs terms_url, an https link to the source's terms")

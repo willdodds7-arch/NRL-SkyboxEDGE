@@ -64,8 +64,10 @@ a { color: var(--link); text-underline-offset: .15em; }
 .top nav a[aria-current] { background: var(--well); box-shadow: var(--pressed); border-color: var(--bar); font-weight: 600; }
 .theme { font: inherit; padding: .35rem .8rem; color: inherit; background: var(--surface); border: 1px solid var(--axis); border-radius: 9px; box-shadow: var(--raised-small); cursor: pointer; }
 .theme:active { box-shadow: var(--pressed); }
+.side-switch { padding: .35rem .7rem; border: 1px solid var(--axis); border-radius: 9px; background: var(--surface); box-shadow: var(--raised-small); }
 .sample { margin: 0; padding-block: .3rem; background: var(--sample); color: var(--sample-ink); font-size: .85rem; }
 .sample .wrap { display: block; max-width: none; }
+.sample.real { background: var(--bar-tint); color: var(--ink); }
 
 main { padding-block: 1.25rem 3rem; }
 footer { padding-block: 1rem 2rem; color: var(--soft); font-size: .875rem; }
