@@ -5,7 +5,8 @@ with a scouting view, a section on opponents' tells, a match-up page for two tea
 round, and by team and position where that makes sense.
 
 **It ships with made-up sample data only.** Every club, player and number is
-invented, and a banner says so on every page.
+invented, and a banner says so on every page. For real matches, tag them yourself from
+video, which is described below.
 
 ## Run it
 
@@ -28,6 +29,26 @@ With a full season of plays, run `python manage.py save-findings` after each imp
 a few minutes, and then the main play explorer pages open quickly. Pages with other filters
 still work out what stands out when you open them. Run it again after changing the trend rules.
 
+## Tag real matches
+
+Press **Real matches** at the top of any page, add a match, and choose its video. That can be a file on
+your computer, a YouTube link, or a clock to use beside a TV. The video is never copied or uploaded.
+
+At each tackle, press the place on the field and type the ball carrier's number. Everything else is optional:
+passes, kicks with where they landed and who caught them, errors with a reason, tacklers, penalties, tries and interchanges.
+Press **B** as each ball is played, and the app times the ruck. Every key is shown on its button.
+
+Every other page then works on those matches, at addresses that start with `/real`. They have their own database, so
+real and made-up plays never mix. Your tags are in `data/real/tagged.db`: back that file up, because nothing else has them.
+
+To fill in the form from a list of results, put a CSV file from [TheSportsDB](https://www.thesportsdb.com) at `data/real/fixtures.csv`,
+with the columns `strSeason, intRound, dateEventLocal, strHomeTeam, strAwayTeam, intHomeScore, intAwayScore`.
+
+Tagging does not record where the other players stood, so practice mode, the quiz, line speed and pressure stay
+empty for these matches. A detail nobody tagged is shown as blank and never as zero.
+
+## Notes on running it
+
 On a Mac, port 5000 may be taken by AirPlay. Use `python manage.py run --port 5050`.
 
 To share it without a server, save it as a folder of files. The app then runs inside the
@@ -38,7 +59,8 @@ npm pack pyodide@314.0.8 && tar xzf pyodide-314.0.8.tgz
 python manage.py preview package     # writes data/preview
 ```
 
-The folder holds the whole database, so the command refuses real data.
+The folder holds the whole database, so the command refuses real data. It does include `data/real/fixtures.csv` if there is one.
+Matches tagged in a preview are kept only where its host gives the page a database, as Claude artifacts do. Elsewhere the page warns that they will be lost.
 
 Run the tests with `pip install -r requirements-dev.txt` and then `pytest`.
 
@@ -85,6 +107,8 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/wording.py` | Puts plays and findings into sentences |
 | `nrlstats/play_pages.py` | The play explorer's pages |
 | `nrlstats/sample_plays.py` | Writes made-up play-by-play data for four clubs |
+| `nrlstats/tagged.py` | Keeps the matches tagged from video, and turns them into the same CSV files as any other source |
+| `nrlstats/tag_pages.py` | The tagging pages. `static/tagging.js` holds the rules, such as who has the ball next, and `static/tagging_page.js` runs the page |
 | `nrlstats/matchup.py` | Finds player mismatches between two teams |
 | `nrlstats/value.py` | Works out what each play was worth in points, as part of an import |
 | `nrlstats/decisions.py` | Compares running and kicking on the last tackle |
@@ -176,6 +200,8 @@ The app shows "–" instead of zero.
 - Line speed, line depth, line width and attack depth need player positions. `python manage.py add-tracks FOLDER NEW_FOLDER`
   works them out from the folder's `tracks` files, and needs `pip install numpy`. Then import the new folder.
 - A kick is "won" when the kicking team scores, gets the ball back, or forces a drop-out, an error or a 40/20.
+- For a tagged match, a ruck longer than 15 seconds counts as a stoppage and is left blank. The match clock runs with the video from the
+  kick-off, so it drifts by any time off until someone sets it again. Run metres are straight up the field between the two places marked.
 - A play's value uses only the tackle, the distance to the line and who has the ball. It ignores the side of the
   field, the score, the time left and the players. A try counts as 5.5 points to allow for conversions.
 - The last-tackle guide compares averages. Teams often run because they already see a chance, so some of what

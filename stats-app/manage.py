@@ -4,7 +4,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from nrlstats import create_app
+from nrlstats import create_site
 from nrlstats.importer import ImportFailed, import_folder
 from nrlstats.preview import write_preview
 from nrlstats.sample import write_sample
@@ -55,7 +55,7 @@ def main():
         load(DATA / "sample-plays")
     elif args.command == "preview":
         try:
-            size = write_preview(DATABASE, args.engine, DATA / "preview")
+            size = write_preview(DATABASE, args.engine, DATA / "preview", DATA / "real" / "fixtures.csv")
         except (OSError, ValueError) as problem:
             sys.exit(str(problem))
         print(f"Saved {size / 1e6:.0f} MB in {DATA / 'preview'}")
@@ -76,7 +76,7 @@ def main():
             sys.exit("There is no data yet. Import some first")
         print(f"Saved the findings of {save_all(DATABASE)} pages")
     else:
-        create_app(DATABASE).run(host="127.0.0.1", port=args.port, debug=args.debug)
+        create_site(DATABASE, DATA / "real").run(host="127.0.0.1", port=args.port, debug=args.debug)
 
 
 if __name__ == "__main__":
