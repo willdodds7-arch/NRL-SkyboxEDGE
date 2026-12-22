@@ -63,7 +63,7 @@ Each week, put the new round in a folder of its own and add it:
 name, plus only the files that have something new. Adding a match again replaces
 it, so corrections are safe to load. Real data can never be added to sample data.
 
- Keep licensed files and keys out of
+Keep licensed files and keys out of
 git: `data/` and `.env` are already ignored.
 
 - `source.json`: `{"name": "...", "is_sample": false, "terms_url": "https://...", "terms_checked": true}`
