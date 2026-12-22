@@ -93,3 +93,5 @@ g > .path.kick { stroke: var(--ink); }
 .narrow-table { max-width: 44rem; }
 .flag { padding: 0 .4rem; border: 1px solid var(--axis); border-radius: 4px; font-size: .78rem; }
 .split > section { margin-top: 1.5rem; }
+.early { margin: 1.5rem 0 0; }
+.early > summary { cursor: pointer; color: var(--link); }

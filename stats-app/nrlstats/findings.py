@@ -41,10 +41,12 @@ from .insights import CHANCE, MIN_GAMES, RECENT, RESAMPLES, needed_t
 MIN_PLAYS, TREND_PLAYS, LATER_GAMES = 20, 40, 4
 MIN_POINTS = 0.10  # smallest gap that matters between two rates
 MIN_SECONDS = 0.3  # and between two play-the-ball speeds
-# Errors are rare, so 10 points would hide everything about them. When both rates
-# are under RARE, the gap must be RARE_POINTS and one rate at least double the other.
-# A trend then also needs RARE_EVENTS of them, or one or two could double a rate.
-RARE, RARE_POINTS, RARE_EVENTS = 0.10, 0.02, 10
+# 10 points would hide everything about uncommon things, such as errors. There the gap
+# must be PART_OF_RATE of the higher rate, and never under FEWEST_POINTS. The two rules
+# meet at 25%, so no rate falls between them.
+PART_OF_RATE, FEWEST_POINTS = 0.4, 0.02
+# When both rates are under RARE, a trend also needs RARE_EVENTS, or one or two could make it.
+RARE, RARE_EVENTS = 0.10, 10
 # If both groups went alike, each should hold at least this many of the rarer result.
 # With fewer, "none out of 60" can look certain when it is only luck.
 MIN_EXPECTED = 5
@@ -112,16 +114,16 @@ def _rate(games):
     return sum(total for total, _ in games) / plays if plays else None
 
 
+def smallest_gap(highest, seconds=False):
+    """The smallest gap that matters when the highest rate involved is `highest`."""
+    return MIN_SECONDS if seconds else min(MIN_POINTS, max(FEWEST_POINTS, PART_OF_RATE * highest))
+
+
 def big_enough(first, second, seconds=False):
-    gap = abs(first - second)
-    if seconds:
-        return gap >= MIN_SECONDS
-    if max(first, second) < RARE:
-        return gap >= RARE_POINTS and max(first, second) >= 2 * min(first, second)
-    return gap >= MIN_POINTS
+    return abs(first - second) >= smallest_gap(max(first, second), seconds)
 
 
-def _beats_luck(first, second, others=None):
+def beats_luck(first, second, others=None):
     """Whether the gap is too big for luck, with the spread between games as the yardstick.
 
     With `others`, a pair of groups like the first two, it asks this about how far
@@ -219,7 +221,7 @@ def _is_solid(first, second, seconds):
             return False
         if min(plays) * min(events, sum(plays) - events) / sum(plays) < MIN_EXPECTED:
             return False
-    return (enough(first, second, TREND_PLAYS) and _beats_luck(first, second) and _holds_without_any_one_game(first, second))
+    return (enough(first, second, TREND_PLAYS) and beats_luck(first, second) and _holds_without_any_one_game(first, second))
 
 
 def compare_with_others(label, first, second, others, seconds=False):
@@ -228,9 +230,9 @@ def compare_with_others(label, first, second, others, seconds=False):
         return label
     rates = [_rate(group.values()) for group in (first, second, *others)]
     extra = abs((rates[0] - rates[1]) - (rates[2] - rates[3]))
-    if extra < (MIN_SECONDS if seconds else RARE_POINTS if max(rates) < RARE else MIN_POINTS):
+    if extra < smallest_gap(max(rates), seconds):
         return None
-    return label if _beats_luck(first, second, others) else "Early sign"
+    return label if beats_luck(first, second, others) else "Early sign"
 
 
 class Search:
@@ -418,16 +420,17 @@ class Search:
     def _sorted(self, found):
         """Surest first, then by size of gap times how often it comes up in a game.
 
-        Two values of one dimension often tell the same story from both ends, so a
-        dimension with only two values is shown once.
+        More kicks to the left means fewer to the right, so of two findings about one
+        dimension that point opposite ways, only the first is shown.
         """
         def weight(finding):
             return abs(finding.gap) * finding.first[1] / finding.first[2]
         found.sort(key=lambda f: (LABELS.index(f.label), -weight(f)))
-        seen, kept = defaultdict(int), []
+        seen, kept = defaultdict(list), []
         for finding in found:
-            seen[finding.dimension, finding.team] += 1
-            if seen[finding.dimension, finding.team] <= 2:
+            told = seen[finding.dimension, finding.team]
+            if not told or (len(told) == 1 and (told[0].gap > 0) == (finding.gap > 0)):
+                told.append(finding)
                 kept.append(finding)
         return kept[:SHOWN]
 

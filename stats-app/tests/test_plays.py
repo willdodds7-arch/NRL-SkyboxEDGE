@@ -10,9 +10,9 @@ import pytest
 from nrlstats import create_app
 from nrlstats.actions import ACTIONS, dimensions_for
 from nrlstats.explorer import PlayFilters, breakdown, replace, summary
-from nrlstats.findings import Search, big_enough, compare_with_others, judge
+from nrlstats.findings import Search, big_enough, compare_with_others, judge, smallest_gap
 from nrlstats.importer import ImportFailed, import_folder
-from nrlstats.play_pages import options_for
+from nrlstats.play_pages import options_for, through_chart
 from nrlstats.sample_plays import write_play_sample
 from nrlstats.wording import finding_sentence
 
@@ -230,11 +230,24 @@ def test_a_gap_that_faded_is_not_strong():
     assert judge(faded, games(0.4, wobble=0.03), order=order)[0] != "Strong trend"
 
 
-def test_rare_things_are_judged_by_how_many_times_more_often():
+def test_the_size_that_matters_shrinks_smoothly_with_the_rate():
     assert big_enough(0.05, 0.02)
-    assert not big_enough(0.05, 0.03)
+    assert not big_enough(0.03, 0.015)
+    assert big_enough(0.09, 0.05) and big_enough(0.14, 0.08)
+    assert not big_enough(0.14, 0.10)
     assert not big_enough(0.35, 0.30)
     assert big_enough(3.7, 3.4 - 1e-9, seconds=True)
+    needed = [smallest_gap(rate / 1000) for rate in range(1001)]
+    assert all(0 <= after - before < 0.001 for before, after in zip(needed, needed[1:]))
+
+
+def test_one_fact_is_not_told_from_both_ends(db):
+    for kind in ("kick", "pass", "run"):
+        for team in ("raiders", "tigers"):
+            told = {}
+            for finding in Search(db, PlayFilters(kind, 2026, 1, 12, team=team, at="start")).habits(team):
+                told.setdefault(finding.dimension, set()).add(finding.gap > 0)
+            assert all(len(ways) == 1 for ways in told.values())
 
 
 def test_a_handful_of_rare_events_is_not_a_trend():
@@ -291,3 +304,15 @@ def test_none_out_of_a_few_is_not_a_trend():
     never = {f"m{n:02d}": (0, 5) for n in range(12)}
     sometimes = {f"m{n:02d}": (12, 400) for n in range(12)}
     assert judge(never, sometimes)[0] == "Early sign"
+
+
+def test_errors_per_game_are_compared_with_one_average_team(plays):
+    app = create_app(plays["db"])
+    lines = []
+    for team in ("raiders", "dragons", "eels", "tigers"):
+        with app.test_request_context(f"/plays?type=error&team={team}"):
+            app.preprocess_request()
+            chart = through_chart(PlayFilters("error", 2026, 1, 12, team=team, at="start"))
+            lines.append([[float(point["value"]) for point in line["points"]] for line in chart["lines"]])
+    for block, average in enumerate(lines[0][1]):
+        assert sum(own[block] for own, _ in lines) / 4 == pytest.approx(average, abs=0.11)
