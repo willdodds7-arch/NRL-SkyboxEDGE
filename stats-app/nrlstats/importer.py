@@ -20,6 +20,7 @@ from pathlib import Path
 
 from .actions import ACTIONS, CONTACT, REASONS, RESULTS, SET_STARTS
 from .stats import POSITIONS, RAW_STATS
+from .value import add_values
 
 SCHEMA = Path(__file__).with_name("schema.sql")
 MAX_ERRORS_SHOWN = 20
@@ -419,6 +420,7 @@ def import_folder(folder, db_path, add=False):
                 values = ", ".join(f":{column}" for column in columns)
                 db.executemany(f"INSERT INTO {name} ({names}) VALUES ({values})", data[name])
             _add_context(db)
+            add_values(db)
         os.replace(temporary, db_path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)

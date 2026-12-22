@@ -16,6 +16,7 @@ CONTACT = ["None", "One", "Two or more"]
 REASONS = ["Pressure", "Bad pass", "In the tackle", "Wet ball", "Unforced", "Unclear"]
 
 FAST_RUCK, SLOW_RUCK = 3.0, 4.0  # seconds; first guesses, not a league standard
+PRESSURE_METRES = (1.0, 3.0, 6.0)  # up to these, a defender is in contact, close or near; guesses too
 HEAVY_WORK = 8  # tackles and runs in 10 minutes; also a guess
 JUST_NOW = 300  # seconds after a try that still count as just after it; also a guess
 
@@ -58,7 +59,7 @@ ACTIONS = {action.key: action for action in [
            ["Knock-on from a pass", "Knock-on in contact", "Knock-on from a kick", "Forward pass",
             "Play-the-ball", "Into touch"],
            [], "a.kind LIKE 'Knock-on%'", "were knock-ons", "Knock-ons", False, "Player",
-           slices=("contact", "reason")),
+           slices=("contact", "reason", "forced")),
     Action("ruck", "Play-the-balls", "play-the-ball", [], [],
            f"a.seconds >= {SLOW_RUCK}", "were slow", "Slow", False, "Tackled player"),
     Action("tackle", "Tackles", "tackle", [], ["Made", "Missed"],
@@ -182,10 +183,26 @@ RESTS = ["6 or fewer", "7–8", "9 or more"]
 SPELLS = ["Under 15 min", "15–30 min", "30+ min"]
 DEFENDERS = ["0", "1", "2", "3 or more"]
 LENGTHS = ["Under 10 m", "10–20 m", "20–40 m", "40+ m"]
+PRESSURE = ["None", "Near", "Close", "Contact"]
+FORCED = ["Forced", "Unforced", "Unclear"]
 SCORES = ["Leading", "Level", "Trailing"]
 JUST_SCORED, JUST_CONCEDED, OTHER_TIMES = RECENT = ["Just scored", "Just conceded", "Other times"]
 LENGTH_SQUARED = "((a.end_x - a.x) * (a.end_x - a.x) + (a.end_y - a.y) * (a.end_y - a.y))"
 MARGIN = "(p.score_for - p.score_against) * (CASE WHEN a.team_id = p.team_id THEN 1 ELSE -1 END)"
+
+# Distance is the better measure. Without it, the number of defenders close stands in.
+PRESSURE_SQL = (
+    "CASE WHEN a.contact IN ('One', 'Two or more') THEN 'Contact'"
+    + " WHEN a.closest IS NOT NULL THEN CASE"
+    + "".join(f" WHEN a.closest <= {metres} THEN '{name}'" for metres, name in zip(PRESSURE_METRES, PRESSURE[:0:-1]))
+    + " ELSE 'None' END"
+    " WHEN a.defenders IS NULL THEN NULL WHEN a.defenders = 0 THEN 'None' WHEN a.defenders = 1 THEN 'Near'"
+    " WHEN a.defenders = 2 THEN 'Close' ELSE 'Contact' END")
+# A person who watched the play is believed first, then how close the defence was.
+FORCED_SQL = (
+    "CASE WHEN a.reason IN ('Pressure', 'In the tackle') THEN 'Forced' WHEN a.reason = 'Unforced' THEN 'Unforced'"
+    f" WHEN ({PRESSURE_SQL}) IN ('Close', 'Contact') THEN 'Forced'"
+    f" WHEN ({PRESSURE_SQL}) IS NULL THEN 'Unclear' ELSE 'Unforced' END")
 
 # {X} and {Y} become the start or end of the action, depending on its type.
 DIMENSIONS = {
@@ -208,6 +225,8 @@ DIMENSIONS = {
                            " ELSE CAST(a.defenders AS TEXT) END", DEFENDERS),
     "contact": Dimension("In contact with", "a.contact", CONTACT),
     "reason": Dimension("Tagged reason", "a.reason", REASONS),
+    "pressure": Dimension("Pressure", PRESSURE_SQL, PRESSURE),
+    "forced": Dimension("Forced or unforced", FORCED_SQL, FORCED),
     "venue": Dimension("Home or away", "CASE WHEN a.team_id = m.home_team_id THEN 'Home' ELSE 'Away' END",
                        ["Home", "Away"], tendency=False),
     "weather": Dimension("Weather", "m.weather", ["Dry", "Wet"], tendency=False),
@@ -226,9 +245,11 @@ DIMENSIONS = {
 
 def dimensions_for(action):
     """The dimensions that make sense for this type of action."""
-    skip = {"length", "contact", "reason", "receiver", "origin", "contested", "given"} - set(action.slices)
+    skip = {"length", "contact", "reason", "receiver", "origin", "contested", "given", "forced"} - set(action.slices)
     if action.key in ("restart", "goal"):
         skip.add("recent")  # a conversion or kick-off nearly always follows a try
+    if action.key not in ("pass", "kick", "error"):
+        skip.add("pressure")
     if not action.kinds:
         skip.add("kind")
     if not action.outcomes:

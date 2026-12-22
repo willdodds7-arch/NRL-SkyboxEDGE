@@ -1,0 +1,40 @@
+{% from "_parts.html" import chip, player_link with context %}
+{% macro tabs(filters) %}
+<nav class="types" aria-label="Analysis">
+  {% for endpoint, label in analysis_tabs %}<a href="{{ analysis_link(endpoint, filters) }}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+</nav>
+{% endmacro %}
+
+{# What a play was, for lists of plays from value.plays(). #}
+{% macro play_words(row) %}{% if row.owner_did == 'penalty' %}Penalty won, {% endif %}{{ row.player or 'Unknown player' }}, {{ (row.kind or row.owner_did or 'play')|lower }}{% if row.outcome %}: {{ row.outcome|lower }}{% endif %}{% if row.shot %}, then {{ 'kicked' if row.shot == 'Goal' else 'missed' }} the shot at goal{% endif %}{% endmacro %}
+
+{% macro play_table(rows, heading, ordered=false) %}
+<section>
+  <h2>{{ heading }}</h2>
+  <div class="scroll"><table>
+    <thead><tr><th class="n">Points</th><th>Play</th>{% if ordered %}<th class="n">Time</th><th class="n">Tackle</th>{% else %}<th>Match</th>{% endif %}</tr></thead>
+    <tbody>{% for row in rows %}<tr><td class="n strong">{{ row.gained|points }}</td><td>{{ chip(g.teams[row.team_id]) }} <a href="{{ url_for('play', play_id=row.play_id) }}">{{ play_words(row) }}</a></td>{% if ordered %}<td class="n">{{ row.clock|clock }}</td><td class="n">{{ row.tackle or '–' }}</td>{% else %}<td>Round {{ row.round }} v {{ g.teams[row.opponent_id].name }}</td>{% endif %}</tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endmacro %}
+
+{% macro flow_chart(flow, game) %}
+{% set home, away = flow.home, flow.away %}
+<p class="legend"><span class="side"><span class="key home"></span>{{ home.name }} on top, above the line</span> <span class="side"><span class="key away"></span>{{ away.name }} on top, below it</span></p>
+<div class="flow">
+  <div class="axis" aria-hidden="true"><span>{{ flow.top }}</span><span>0</span><span>{{ flow.top }}</span></div>
+  <div class="plot">
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+      <defs><clipPath id="above"><rect width="100" height="50"/></clipPath><clipPath id="below"><rect y="50" width="100" height="50"/></clipPath></defs>
+      {% set line %}{% for _, left, top in flow.points %}{{ '%.2f,%.2f'|format(left, top) }} {% endfor %}{% endset %}
+      {% for side, clip in (('home', 'above'), ('away', 'below')) %}<g clip-path="url(#{{ clip }})"><polygon class="{{ side }}" points="0,50 {{ line }}100,50"/><polyline class="{{ side }}" points="{{ line }}"/></g>{% endfor %}
+    </svg>
+    <div class="minutes" style="--columns:{{ flow.minutes }}">{% for column in flow.columns %}<a tabindex="-1" class="{{ 'here' if column.block == flow.block and request.endpoint == 'analysis_flow' }}" href="{{ url_for('analysis_flow', season=game.season, match=game.match_id, block=column.block) }}#swing" data-value="{{ column.words }}" data-label="Minute {{ column.minute }}. Select to see these plays" aria-label="Minute {{ column.minute }}: {{ column.words }}"></a>{% endfor %}</div>
+  </div>
+  {% for name, marks in flow.lanes %}
+  <span class="lane-name">{{ name }}</span>
+  <div class="lane">{% for mark in marks %}{% if mark.play_id %}<a tabindex="-1" class="{{ 'home' if mark.home else 'away' }}" style="left:{{ '%.2f'|format(mark.left) }}%" href="{{ url_for('play', play_id=mark.play_id) }}" data-value="{{ mark.words }}" data-label="{{ mark.at }}" aria-label="{{ name }}: {{ mark.words }}, {{ mark.at }}"></a>{% else %}<span class="{{ 'home' if mark.home else 'away' }}" style="left:{{ '%.2f'|format(mark.left) }}%" data-value="{{ mark.words }}" data-label="{{ mark.at }}"></span>{% endif %}{% endfor %}</div>
+  {% endfor %}
+  <div class="scale" aria-hidden="true">{% for minute in range(0, flow.minutes + 1, 20) %}<span style="left:{{ '%.2f'|format(100 * minute / flow.minutes) }}%">{{ minute }}</span>{% endfor %}</div>
+</div>
+{% endmacro %}

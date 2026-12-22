@@ -443,7 +443,7 @@ class Search:
         skip = {key for key, _ in filters.chosen}
         if filters.strip is not None:
             skip |= {"side", "area"}
-        self.dimensions = [key for key in dimensions_for(filters.action) if key not in skip]
+        self.dimensions = [key for key in dimensions_for(filters.action) if key not in skip and key != "pressure"]  # "defenders" already says it
         self._cache, self._rows, self._columns, self._often = {}, {}, {}, None
         self.averages = AVERAGES.get(filters.type, [])
         db.create_function("sqrt", 1, sqrt, deterministic=True)  # not every build of SQLite has it

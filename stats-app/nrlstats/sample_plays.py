@@ -59,6 +59,8 @@ class _Match:
         self.changes = {team: [(m * 60 + rng.randint(-120, 120), off, on) for m, off, on in CHANGES]
                         for team in (home, away)}
         self.efforts = {}
+        # Drawn apart, so that adding distances left every play as it was.
+        self.space = random.Random(match_id)
 
     # --- people -----------------------------------------------------------
 
@@ -100,7 +102,22 @@ class _Match:
             "x": round(start[0], 1), "y": round(start[1], 1),
             "end_x": round(end[0], 1) if end else None, "end_y": round(end[1], 1) if end else None, **more,
         })
-        return self.moves[-1]
+        move = self.moves[-1]
+        if type_ in ("pass", "kick", "error") and more.get("kind") != "Dummy half":
+            self.nearest(move, team, start)
+        return move
+
+    def nearest(self, move, team, at):
+        """The closest defender, in keeping with how many were close."""
+        defence = self.away if team == self.home else self.home
+        rush = self.habits[defence]["rush"]
+        low, high = {0: (6.2, 14), 1: (2.6, 6), 2: (1.2, 3.4)}.get(move["defenders"] or 0, (0.3, 1.5))
+        if move.get("contact") in ("One", "Two or more"):
+            low, high = 0, 0.6
+        side = RIGHT if at[1] < 22 else LEFT if at[1] > 46 else MIDDLE
+        jersey = self.on(defence, self.space.choices(side, (4, 3, 5, 5)[:len(side)])[0])
+        move["closest"] = round(self.space.uniform(low, high) / rush, 1)
+        move["closest_player_id"] = self.person(defence, jersey)
 
     def error(self, team, jersey, kind, at, defenders, contact, reason):
         self.act("error", team, jersey, at, kind=kind, defenders=defenders, contact=contact,
@@ -456,6 +473,8 @@ def write_play_sample(folder, seed=26):
                         for jersey in range(1, 18)}
         tables["players"].extend(squads[team].values())
     habits = {team: _habits(rng) for team in squads}
+    for team in squads:  # how fast its defenders come up
+        habits[team]["rush"] = random.Random(f"{seed} {team}").uniform(0.8, 1.25)
     a, b, c, d = squads
     cycle = [[(a, b), (c, d)], [(c, a), (d, b)], [(a, d), (b, c)]]
     for number in range(1, ROUNDS + 1):

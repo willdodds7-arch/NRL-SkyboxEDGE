@@ -86,6 +86,12 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/play_pages.py` | The play explorer's pages |
 | `nrlstats/sample_plays.py` | Writes made-up play-by-play data for four clubs |
 | `nrlstats/matchup.py` | Finds player mismatches between two teams |
+| `nrlstats/value.py` | Works out what each play was worth in points, as part of an import |
+| `nrlstats/decisions.py` | Compares running and kicking on the last tackle |
+| `nrlstats/kicking.py` | Rates kickers, allowing for how hard their kicks were |
+| `nrlstats/pressure.py` | Pressure ratings, and forced and unforced errors |
+| `nrlstats/flow.py` | Who was on top through a match |
+| `nrlstats/analysis_pages.py` | The Analysis pages, which show those five |
 | `nrlstats/web.py` | Filters and pages |
 | `nrlstats/preview.py` | Saves the site as files that run in a browser, with `preview.js` and `preview_worker.js` |
 | `nrlstats/packing.py` | Shrinks the database into text for the preview, and unpacks it in the browser |
@@ -123,12 +129,13 @@ Three more files are optional and fill the play explorer:
 - `plays.csv`: one row per tackle. `play_id, match_id, number, team_id, clock, score_for, score_against,
   set_number, set_start, tackle, x, y, end_x, end_y, result, line_break, clip_start, clip_end`
 - `play_actions.csv`: what happened inside each play, in order. `play_id, number, type, kind, team_id,
-  player_id, other_player_id, x, y, end_x, end_y, outcome, clock, seconds, defenders, contact, reason, reason_by`
+  player_id, other_player_id, x, y, end_x, end_y, outcome, clock, seconds, defenders, contact, reason, reason_by, closest, closest_player_id`
 - `spells.csv`: when each player was on the field. `match_id, player_id, seconds_on, seconds_off`
 
 `clock` is match seconds from 0 to 4800. Positions are metres from the view of the team with the
 ball: `x` from its own try line, `y` from its left touchline. `seconds` is the play-the-ball time or
-the time a kick is in the air. The allowed types, kinds and outcomes are in `actions.py`.
+the time a kick is in the air. `closest` is the metres to the nearest defender when the ball was passed,
+kicked or lost, and `closest_player_id` is that defender. The allowed types, kinds and outcomes are in `actions.py`.
 
 Leave a statistic blank, or leave out its column, when the source does not have it.
 The app shows "–" instead of zero.
@@ -143,6 +150,13 @@ The app shows "–" instead of zero.
 - Line speed, line depth, line width and attack depth need player positions. `python manage.py add-tracks FOLDER NEW_FOLDER`
   works them out from the folder's `tracks` files, and needs `pip install numpy`. Then import the new folder.
 - A kick is "won" when the kicking team scores, gets the ball back, or forces a drop-out, an error or a 40/20.
+- A play's value uses only the tackle, the distance to the line and who has the ball. It ignores the side of the
+  field, the score, the time left and the players. A try counts as 5.5 points to allow for conversions.
+- The last-tackle guide compares averages. Teams often run because they already see a chance, so some of what
+  makes running look good is the chance and not the choice.
+- Pressure is contact within 1 m, close within 3 m and near within 6 m, and the weights are the AFL's. An error
+  is forced if a defender was close or in contact, unless whoever tagged the play said otherwise.
+- The match flow line lets a play fade over about four minutes. That is a choice of look, not a finding.
 - A trend must be big enough to matter and so clear that luck would produce it in fewer than 1 in 1,000 comparisons.
   A change can start at any game with 6 on each side. Weaker differences are early signs. The 10% limit for metres,
   and the advice shown with each trend, are guesses for coaches to correct.

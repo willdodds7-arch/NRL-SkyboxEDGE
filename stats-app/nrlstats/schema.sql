@@ -110,6 +110,12 @@ CREATE TABLE plays (
     -- And who scored the last try before it, and how many seconds before.
     last_try_by TEXT REFERENCES teams,
     since_try INTEGER,
+    -- Worked out at import by value.py, from the view of the team with the ball:
+    -- points expected before and after the play, and who the change is credited to.
+    worth REAL,
+    worth_after REAL,
+    owner_id TEXT REFERENCES players,
+    owner_did TEXT, -- run, pass, kick, error or penalty
     -- From tracking (see tracks.py). When the ball leaves the play-the-ball: how far
     -- back the defensive line stands and how wide it is, how fast it then moves up,
     -- and how far behind the ball the attack stands.
@@ -156,6 +162,16 @@ CREATE TABLE play_actions (
     PRIMARY KEY (play_id, number)
 );
 CREATE INDEX actions_type ON play_actions (type, team_id);
+
+-- What a tackle is worth in each 5 metre strip of the field, for the team with
+-- the ball. Worked out at import by value.py.
+CREATE TABLE field_values (
+    tackle INTEGER NOT NULL,
+    strip INTEGER NOT NULL,
+    value REAL NOT NULL,
+    plays INTEGER NOT NULL,
+    PRIMARY KEY (tackle, strip)
+);
 
 -- When each player was on the field, in seconds of match time.
 CREATE TABLE spells (

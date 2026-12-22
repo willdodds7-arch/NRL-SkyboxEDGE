@@ -12,6 +12,7 @@
   {% if play.tackle %}<span>Tackle {{ play.tackle }}</span>{% endif %}
   {% if play.set_start %}<span>Set started from: {{ play.set_start|lower }}</span>{% endif %}
   {% if play.result %}<span>Ended in: {{ play.result|lower }}</span>{% endif %}</p>
+{% if play.worth_after is not none %}<p class="worth"><strong>{{ (play.worth_after - play.worth)|points(2) }} points</strong> for {{ ball.name }}. The ball was worth {{ play.worth|points(2) }} before this play and {{ play.worth_after|points(2) }} after it. <a href="{{ url_for('analysis_value', season=play.season) }}">What this means</a></p>{% endif %}
 <section class="card bad">
   {% call field('This play drawn on the field. The steps are listed below.') %}
   {% for action in actions if action.type in ('pass', 'run', 'kick', 'restart', 'goal', 'error', 'penalty') %}<g data-value="{{ action|sentence }}" data-label="Step {{ action.number }}">{{ mark(action, action.type == 'error', action.type in ('pass', 'run', 'kick', 'restart', 'goal')) }}</g>{% endfor %}
@@ -25,7 +26,7 @@
   </section>
   <section>
     <h2>The set</h2>
-    <ol class="steps plain">{% for row in set_plays %}<li{% if row.play_id == play.play_id %} class="here" aria-current="true"{% endif %}><a href="{{ url_for('play', play_id=row.play_id) }}">Tackle {{ row.tackle or '–' }}</a> {{ row.player or 'Unknown player' }}, {{ (row.result or 'not recorded')|lower }}{% if row.result in ('Tackle', 'Try') and row.x is not none and row.end_x is not none %}, {{ '%+.0f m'|format(row.end_x - row.x) }}{% endif %}{% if row.line_break %}, line break{% endif %}</li>{% endfor %}</ol>
+    <ol class="steps plain">{% for row in set_plays %}<li{% if row.play_id == play.play_id %} class="here" aria-current="true"{% endif %}><a href="{{ url_for('play', play_id=row.play_id) }}">Tackle {{ row.tackle or '–' }}</a> {{ row.player or 'Unknown player' }}, {{ (row.result or 'not recorded')|lower }}{% if row.result in ('Tackle', 'Try') and row.x is not none and row.end_x is not none %}, {{ '%+.0f m'|format(row.end_x - row.x) }}{% endif %}{% if row.line_break %}, line break{% endif %}{% if row.worth_after is not none %} <span class="flag">{{ (row.worth_after - row.worth)|points }} points</span>{% endif %}</li>{% endfor %}</ol>
   </section>
 </div>
 {% for found in evidence %}

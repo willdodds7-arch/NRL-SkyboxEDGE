@@ -10,7 +10,7 @@ from .actions import ACTIONS, DIMENSIONS, dimensions_for, place_sql
 FROM = ("FROM play_actions a JOIN plays p ON p.play_id = a.play_id"
         " JOIN matches m ON m.match_id = p.match_id")
 OPPONENT = "CASE WHEN m.home_team_id = a.team_id THEN m.away_team_id ELSE m.home_team_id END"
-ABOUT_THE_ERROR = {"kind", "outcome", "contact", "reason", "defenders", "length"}
+ABOUT_THE_ERROR = {"kind", "outcome", "contact", "reason", "defenders", "length", "pressure", "forced"}
 MAX_MARKS = 300
 LANES, STRIPS = 3, 12  # the zone grid: 10 metre strips, with in-goal at each end
 
