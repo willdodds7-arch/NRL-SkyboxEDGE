@@ -160,8 +160,8 @@ The app shows "–" instead of zero.
   is forced if a defender was close or in contact, unless whoever tagged the play said otherwise.
 - The match flow line lets a play fade over about four minutes. That is a choice of look, not a finding.
 - A tell compares plays with and without a cue on the same tackle and in the same part of the field, and must shift this team
-  more than others. The search was tuned on one simulated season. With team names shuffled, 5 in 400 team seasons showed a
-  false tell, and none a proven one. It does not yet allow for the score or time left.
+  more than others. The search was tuned on one simulated season. With team names shuffled, 720 team seasons gave
+  1 false tell and 6 false stopped tells. It does not yet allow for the score or time left.
 - A shift is any play with a pass beyond the first receiver, or one pass of 12 m or more. The usual dummy half is whoever
   did it most in the ten plays either side. Both are first guesses for coaches to correct.
 - The response shown for each tell is a first version for coaches to correct. Nothing has tested whether it works.

@@ -12,6 +12,7 @@ from .tells import QUESTIONS, SITUATIONS
 ZONES = ["Own 0–30", "30–60", "60–80", "Last 20"]
 EXAMPLES = 12
 QUIZ_LENGTH = 10
+MOST_ALSO = 3  # other cues listed on a card
 
 # What to try when the cue appears. A first version for coaches to correct.
 RESPONSES = {
@@ -107,7 +108,7 @@ def card(filters, plays, tell, us, them, ours):
     likely, share = tells.most_likely(plays, tell)
     return {
         "tell": tell, "sentence": sentence(tell, team["name"]), "choice": choice_words(tell.choice),
-        "also": [CUES[cue] for cue in tell.also],
+        "also": [CUES[cue] for cue in tell.also[:MOST_ALSO]],
         "response": (OWN_FIX if ours else RESPONSES[tell.choice]) if live else None,
         "wrong": others[0] if others else None,
         "likely": None if tells.is_choice(likely, tell.choice) else (choice_words(likely), share),
@@ -117,14 +118,19 @@ def card(filters, plays, tell, us, them, ours):
     }
 
 
+def who_moves(cue):
+    """The place in the attack that a cue is about, or None."""
+    return None if cue.startswith("their") else next((word for word in cue.split() if word in MEN), None)
+
+
 def person(tell, plays):
     """Who the cue is about, when it is about one player, and whether they played the last game."""
-    key = tell.cue.split()[0]
-    if key not in MEN:
+    key = who_moves(tell.cue)
+    if key is None:
         return None
     who = {row["match_id"]: row for row in g.db.execute(
         "SELECT match_id, player_id, name FROM player_match_stats JOIN players USING (player_id)"
-        " WHERE team_id = ? AND position = ?", [tell.team, MEN[key][0]])}
+        " WHERE team_id = ? AND jersey = ?", [tell.team, MEN[key][0]])}
     counts = {}
     for play in tells.seen(plays, tell):
         if play.match_id in who:
@@ -199,14 +205,12 @@ def scene(play, cue=None):
         "SELECT end_x, end_y FROM play_actions WHERE play_id = ? AND team_id = ? AND type IN ('pass', 'kick', 'run')"
         " AND end_y IS NOT NULL ORDER BY type = 'kick' DESC, (type = 'pass' AND kind <> 'Offload') DESC, number DESC LIMIT 1",
         [play.play_id, play.team]).fetchone()
-    key = cue.split()[0] if cue else None
-    marked = g.db.execute(
-        "SELECT jersey FROM player_match_stats WHERE match_id = ? AND team_id = ? AND position = ?",
-        [play.match_id, play.team, MEN[key][0]]).fetchone() if key in MEN else None
+    key = who_moves(cue or "")
+    marked = key and MEN[key][0]
     # A window on the field, so that a phone can show who is who.
     left = min(max(play.x - 34, -11), 51)
     return {**described(play), **spots, "x": play.x, "y": play.y, "left": left, "after": after, "team": g.teams[play.team],
-            "marked": marked and marked["jersey"]}
+            "marked": marked, "marked_them": 1 if cue and cue.startswith("their full") else None}
 
 
 def quiz_page(filters, us, them, shared):

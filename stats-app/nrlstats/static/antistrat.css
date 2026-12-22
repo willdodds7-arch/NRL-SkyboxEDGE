@@ -22,7 +22,7 @@
 .scene .them rect { fill: var(--defence); }
 .scene .us text, .scene .them text { font-size: 1.8px; font-weight: 700; fill: #fff; }
 @media (prefers-color-scheme: dark) { .scene .us text, .scene .them text { fill: #0b100d; } }
-.scene .us .watch { fill: none; stroke: var(--loss); stroke-width: .6; }
+.scene .watch, .scene .us .watch { fill: none; stroke: var(--loss); stroke-width: .6; }
 .scene .ball { fill: #f0b400; stroke: #3d2e00; stroke-width: .2; }
 .scene .went { stroke: var(--ink); stroke-width: .5; stroke-dasharray: 1.4 .9; }
 .scene marker path { fill: var(--ink); }
