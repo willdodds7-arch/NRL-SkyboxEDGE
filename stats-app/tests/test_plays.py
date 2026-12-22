@@ -10,8 +10,10 @@ import pytest
 
 from nrlstats import create_app
 from nrlstats.actions import ACTIONS, dimensions_for
+from nrlstats.evidence import likely_starts
 from nrlstats.explorer import PlayFilters, breakdown, replace, summary
 from nrlstats.findings import Search, best_start, big_enough, compare_with_others, judge, judge_change, smallest_gap
+from nrlstats.games import GameSearch
 from nrlstats.importer import ImportFailed, import_folder
 from nrlstats.play_pages import options_for, through_chart
 from nrlstats.sample_plays import write_play_sample
@@ -327,19 +329,29 @@ def season(rates, plays=40):
 def test_a_change_is_dated_from_the_game_it_began():
     wobble = [0.03, -0.03, 0, 0.03, -0.03, 0]
     before, after = [0.2 + w for w in wobble * 2], [0.5 + w for w in wobble]
-    label, _, recent, earlier = judge_change(season(before + after))
+    label, _, recent, earlier, _ = judge_change(season(before + after))
     assert (label, len(recent), len(earlier)) == ("Trend", 6, 12)
     # With four more games it was already there before them.
-    label, _, recent, earlier = judge_change(season(before + after + [0.5, 0.52, 0.48, 0.5]))
+    label, _, recent, earlier, _ = judge_change(season(before + after + [0.5, 0.52, 0.48, 0.5]))
     assert (label, len(recent), len(earlier)) == ("Strong trend", 10, 12)
     # A change can be older than the last few games.
-    label, _, recent, earlier = judge_change(season(before[:8] + after * 3))
+    label, _, recent, earlier, _ = judge_change(season(before[:8] + after * 3))
     assert (label, len(recent), len(earlier)) == ("Strong trend", 18, 8)
+
+
+def test_a_few_steady_games_do_not_pull_the_start_late():
+    # The true change is at game 9. The last 6 games happen to be very alike.
+    games = [0.21, 0.35, 0.18, 0.3, 0.27, 0.16, 0.33, 0.24, 0.52, 0.41, 0.6, 0.44, 0.58, 0.39,
+             0.56, 0.45, 0.6, 0.43, 0.56, 0.55, 0.56, 0.55, 0.56, 0.55]
+    counted = [(100 * rate, 100) for rate in games]
+    assert best_start(counted)[1] == 8
+    first, last = likely_starts(counted)
+    assert first <= 8 <= last
 
 
 def test_a_newer_change_is_only_an_early_sign():
     assert judge_change(season([0.1] * 14 + [0.9] * 3))[0] == "Early sign"
-    label, _, recent, _ = judge_change(season([0.1, 0.12, 0.08, 0.1] + [0.9] * 4))
+    label, _, recent, *_ = judge_change(season([0.1, 0.12, 0.08, 0.1] + [0.9] * 4))
     assert (label, len(recent)) == ("Early sign", 4)
     assert judge_change(season([0.1] * 3 + [0.9] * 4)) is None
 
@@ -353,12 +365,13 @@ def test_trying_every_start_does_not_make_luck_a_trend():
 
 
 def test_how_sets_start_counts_each_set_once(db):
-    search = Search(db, PlayFilters("restart", 2026, 1, 12, team="raiders", at="end"))
+    search = GameSearch(db, PlayFilters("run", 2026, 1, 12, team="raiders", at="start"))
     sets = db.execute("SELECT COUNT(*) FROM (SELECT DISTINCT match_id, set_number, set_start FROM plays"
                       " WHERE team_id = 'raiders' AND set_start IS NOT NULL)").fetchone()[0]
     search._sorted = lambda found: found
-    found = [f for f in search.set_starts("raiders") if f.kind == "habit"]
-    assert all(f.of_sets and f.first[1] == sets for f in found)
+    found = [f for f in search.report("raiders")["What stands out from other teams"]
+             if f.dimension == "start" and f.kind == "habit" and not f.within]
+    assert found and all(f.of_sets and f.first[1] == sets for f in found)
     for kind in ACTIONS:
         other = Search(db, PlayFilters(kind, 2026, 1, 12, team="raiders", at="start"))
         assert not any(f.dimension == "start" for f in other.habits("raiders") + other.changes("raiders"))
@@ -467,7 +480,7 @@ def test_line_speed_after_60_minutes_is_compared(folder, tmp_path):
                 row["line_speed"] = float(row["line_speed"]) - 0.8
     db = add_measures(folder, tmp_path, "plays", slower)
     search = Search(db, PlayFilters("tackle", 2026, 1, 12, team="eels"))
-    habits, splits, _ = search.together("eels")
+    habits, splits, *_ = search.together("eels")
     late = [f for f in trends(habits + splits) if f.average and f.average.key == "line_speed"]
     assert late[0].within == ("period", "60+ min") and late[0].gap < -0.5
 
@@ -478,10 +491,56 @@ def test_one_players_change_is_noticed(folder, tmp_path):
             if row["player_id"] == "par09" and int(row["match_id"][6:8]) >= 7:
                 row["distance"] = float(row["distance"]) * 1.2
     db = add_measures(folder, tmp_path, "player_match_stats", faster)
-    change = Search(db, PlayFilters("run", 2026, 1, 12, team="eels")).movement("eels")[0]
-    assert change.kind == "change"
+    change = GameSearch(db, PlayFilters("run", 2026, 1, 12, team="eels")).report("eels")
+    change = next(f for f in change["Players who stand out"] if f.kind == "change")
     assert (change.player, change.average.key) == ("par09", "distance")
     assert finding_sentence(change, "run", "Eels", 7, "Abe").startswith("Abe (Eels): ")
+
+
+def test_a_choice_that_depends_on_the_score_is_noticed(folder, tmp_path, plays):
+    trailing = {row["play_id"] for row in rows(plays, "plays") if int(row["score_for"]) < int(row["score_against"])}
+
+    def bomb(rows):
+        for row in rows:
+            if row["type"] == "kick" and row["team_id"] == "raiders":
+                row["kind"] = "Bomb" if row["play_id"] in trailing else "Grubber"
+    db = add_measures(folder, tmp_path, "play_actions", bomb)
+    search = Search(db, PlayFilters("kick", 2026, 1, 12, team="raiders", at="end"))
+    found = next(f for f in search.splits() if f.is_share and f.within == ("score", "Trailing"))
+    assert (found.dimension, found.value) in (("kind", "Bomb"), ("kind", "Grubber")) and abs(found.gap) == 1
+    assert "of kicks when trailing were " in finding_sentence(found, "kick", "Raiders")
+
+
+def test_later_changes_from_the_bench_are_noticed(folder, tmp_path):
+    def later(rows):
+        for row in rows:
+            if row["player_id"].startswith("par") and int(row["seconds_on"]):
+                row["seconds_on"] = min(int(row["seconds_on"]) + 900, int(row["seconds_off"]))
+    db = add_measures(folder, tmp_path, "spells", later)
+    search = GameSearch(db, PlayFilters("run", 2026, 1, 12, team="eels", at="start"))
+    found = trends(search.report("eels")["What stands out from other teams"])
+    when = next(f for f in found if f.average and f.average.key == "when")
+    assert when.within[0] == "change" and 12 <= when.gap <= 18
+    assert re.match(r"Eels: [\d.]+ minutes on the clock for the \w+ change, against", finding_sentence(when, "run", "Eels"))
+    assert search.links(when) == (None, None)
+
+
+def test_the_bar_rises_with_the_number_of_comparisons(db):
+    search = Search(db, PlayFilters("run", 2026, 1, 12, team="eels"))
+    search.compared = 100
+    easy = search.bar
+    search.compared = 3000
+    assert search.bar < easy <= 0.001
+    lucky = replace(search.changes("eels")[0], label="Trend", chance=search.bar * 2)
+    assert search._sorted([lucky])[0].label == "Early sign"
+
+
+def test_sets_and_bench_page_works(site):
+    for query in ("", "?team=eels", "?vs=eels"):
+        page = site.get(f"/plays/sets-and-bench{query}")
+        assert page.status_code == 200 and "Sample data." in page.text
+        for link in sorted(link for link in Links(page.text).found if link.startswith("/plays"))[::9]:
+            assert site.get(link).status_code == 200, link
 
 
 def test_only_the_built_in_part_is_left_out(db):

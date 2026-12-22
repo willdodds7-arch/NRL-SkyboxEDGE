@@ -4,7 +4,7 @@ import math
 
 from flask import abort, g, render_template, request, url_for
 
-from . import explorer, findings, wording
+from . import explorer, findings, games, wording
 from .actions import ACTIONS, DIMENSIONS, dimensions_for
 from .explorer import PlayFilters
 
@@ -24,7 +24,21 @@ def add_to(app, read_filters, filter_context, read_page):
         return render_template("plays.html", **explorer_page(filters, read_page()), **{
             **filter_context(rounds), "filters": filters})
 
+    def whole_games():
+        rounds = read_filters(team=True, position=False)
+        if not explorer.has_plays(g.db):
+            return render_template("no_plays.html", filters=rounds)
+        vs = request.args.get("vs")
+        filters = PlayFilters("run", rounds.season, rounds.first_round, rounds.last_round, team=rounds.team,
+                              vs=vs if vs in g.teams and not rounds.team else None, at="start")
+        return render_template("games.html", **{
+            **filter_context(rounds), "filters": filters, "findings": find_in_games(filters),
+            "actions": shown_types(filters), "counts": explorer.type_counts(g.db, filters),
+            "title": title(filters, None).replace(filters.action.label, "Sets and bench"),
+            "team_options": [(team["team_id"], team["name"]) for team in g.teams.values()]})
+
     app.add_url_rule("/plays", "plays", plays)
+    app.add_url_rule("/plays/sets-and-bench", "whole_games", whole_games)
     app.add_url_rule("/plays/<play_id>", "play", play)
     app.jinja_env.globals.update(play_link=play_link, has_plays=lambda: explorer.has_plays(g.db))
     app.jinja_env.filters.update(clock=wording.clock, sentence=wording.action_sentence, percent=wording.percent)
@@ -65,6 +79,13 @@ def options_for(action, key):
     return {"kind": action.kinds, "outcome": action.outcomes}.get(key) or DIMENSIONS[key].values or []
 
 
+def shown_types(filters):
+    """Restarts and shots at goal are only shown when the source has them."""
+    counts = explorer.type_counts(g.db, filters)
+    return {key: value for key, value in ACTIONS.items()
+            if counts[key] or key == filters.type or key not in ("restart", "goal")}
+
+
 def explorer_page(filters, page):
     action, counts = filters.action, explorer.type_counts(g.db, filters)
     total = explorer.summary(g.db, filters)
@@ -78,9 +99,7 @@ def explorer_page(filters, page):
     match = next((row for row in explorer.match_options(g.db, filters) if row["match_id"] == filters.match), None)
     return {
         "action": action,
-        # Restarts and shots at goal are only shown when the source has them.
-        "actions": {key: value for key, value in ACTIONS.items()
-                    if counts[key] or key == filters.type or key not in ("restart", "goal")}, "dimensions": DIMENSIONS, "options": {
+        "actions": shown_types(filters), "dimensions": DIMENSIONS, "options": {
             key: [(value, value) for value in options_for(action, key)] for key in dimensions_for(action)},
         "chosen": dict(filters.chosen), "main_filters": [key for key in MAIN_FILTERS if key in dimensions_for(action)],
         "more_filters": [key for key in dimensions_for(action) if key not in MAIN_FILTERS],
@@ -148,30 +167,32 @@ def zone_cells(filters):
 def find(filters):
     """Findings for these filters, in words and with links to the plays."""
     search = findings.Search(g.db, filters)
-    subject = search.subject
-    if subject:
-        habits, splits, changes = search.together(subject)
-        players = search.players(subject)
-        # This is about whole games, so it sits with the runs, and only when nothing narrows them.
-        moves = search.movement(subject) if filters.type == "run" and search.follows_whole_games and filters.team else []
+    if search.subject:
+        found = zip(("What stands out from other teams", "When it is different", "What has changed this season",
+                     "Players who stand out"), search.together(search.subject))
     else:
         # Early signs for every team at once would swamp the page.
         habits = [f for team in g.teams for f in search.habits(team, trends_only=True)]
         habits.sort(key=lambda f: (findings.LABELS.index(f.label), -abs(f.gap)))
-        habits, splits, changes, players, moves = habits[:findings.SHOWN], search.splits(), [], [], []
-    # Sets are not one type of play, so this one card sits with the restarts, and only when nothing narrows them.
-    starts = []
-    if filters.type == "restart" and search.follows_whole_games:
-        starts = search.set_starts(subject) if subject else [
-            f for team in g.teams for f in search.set_starts(team, trends_only=True)][:findings.SHOWN]
+        found = [("What stands out from other teams", habits[:findings.SHOWN]), ("When it is different", search.splits())]
+    return as_cards(search, list(found))
 
+
+def find_in_games(filters):
+    """The same for whole sets and games."""
+    search = games.GameSearch(g.db, filters)
+    found = search.report(search.subject) if search.subject else {"What stands out from other teams": search.trends(list(g.teams))}
+    return as_cards(search, list(found.items()))
+
+
+def as_cards(search, lists):
+    """Strong trends first, then trends under their headings. Of the early signs, the
+    closest few come next and the rest are folded away."""
+    filters = search.filters
     names = dict(g.db.execute("SELECT player_id, name FROM players").fetchall())
-    lists = [("What stands out from other teams", habits), ("When it goes better or worse", splits),
-             ("What has changed this season", changes),
-             ("Players who stand out", players), ("How far and fast they move", moves),
-             ("How their sets start" if subject else "How sets start", starts)]
-    unproven = [f for _, found in lists for f in found if f.label == "Early sign"]
-    closest = sorted(unproven, key=lambda f: -f.closeness)[:findings.CLOSEST_SHOWN] if subject else []
+    strong = [f for _, found in lists for f in found if f.label == "Strong trend"]
+    unproven = [f for _, found in lists for f in found if f.label == "Early sign"] if search.subject else []
+    closest = sorted(unproven, key=lambda f: -f.closeness)[:findings.CLOSEST_SHOWN]
 
     def card(finding):
         name = g.teams[finding.team]["name"] if finding.team else None
@@ -180,18 +201,19 @@ def find(filters):
         return {
             "finding": finding,
             "sentence": wording.finding_sentence(finding, filters.type, name, since, names.get(finding.player)),
-            "evidence": wording.evidence(finding, filters.type), "clues": search.clues(finding),
+            "evidence": wording.evidence(finding, filters.type, search.starts_of(finding)), "clues": search.clues(finding),
             "next_step": search.next_step(finding),
-            "here": play_link(filters, **here), "rest": play_link(filters, **rest),
+            "here": here and play_link(filters, **here), "rest": rest and play_link(filters, **rest),
         }
 
-    def cards(early):
-        chosen = [(heading, [f for f in found if (f.label == "Early sign") == early
-                             and not any(f is other for other in closest)]) for heading, found in lists]
+    def cards(label):
+        chosen = [(heading, [f for f in found if f.label == label and not any(f is other for other in closest)])
+                  for heading, found in lists]
         return [(heading, [card(f) for f in found]) for heading, found in chosen if found]
-    return {"lists": cards(early=False), "early": cards(early=True),
+    return {"lists": ([("Strong trends", [card(f) for f in strong])] if strong else []) + cards("Trend"),
+            "early": cards("Early sign") if search.subject else [],
             "closest": [("Closest to being a trend, but not proven", [card(f) for f in closest])] if closest else [],
-            "compared": search.compared, "by_chance": search.by_chance, "subject": subject,
+            "compared": search.compared, "by_chance": search.compared * findings.CHANCE, "subject": search.subject,
             "limits": findings, "averages": search.averages}
 
 

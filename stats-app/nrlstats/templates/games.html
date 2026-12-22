@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% from "_findings.html" import all_findings, types_nav with context %}
+{% block title %}{{ title }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
+{% macro choice(name, label, picked) %}
+<label>{{ label }} <select name="{{ name }}"><option value="">All teams</option>{% for value, words in team_options %}<option value="{{ value }}"{% if value == picked %} selected{% endif %}>{{ words }}</option>{% endfor %}</select></label>
+{% endmacro %}
+{% block content %}
+<h1>{{ title }}</h1>
+{{ types_nav('games') }}
+<form class="filters" method="get" data-autosubmit>
+  <label>Season <select name="season">{% for season in season_options %}<option{% if season == filters.season %} selected{% endif %}>{{ season }}</option>{% endfor %}</select></label>
+  {% for name, label, picked in [('from', 'From round', filters.first_round), ('to', 'To round', filters.last_round)] %}
+  <label>{{ label }} <select name="{{ name }}">{% for number in round_options %}<option{% if number == picked %} selected{% endif %}>{{ number }}</option>{% endfor %}</select></label>
+  {% endfor %}
+  {{ choice('team', 'Team', filters.team) }}
+  {{ choice('vs', 'Against', filters.vs) }}
+  <button>Apply</button>
+</form>
+<p class="note">What is not about one play: how sets start, end and flow, when changes are made, how long players stay on, and how far and fast they move.</p>
+{{ all_findings(findings) }}
+{% endblock %}

@@ -73,6 +73,7 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/actions.py` | The list of play types and the ways to filter and split them |
 | `nrlstats/explorer.py` | The play explorer's queries |
 | `nrlstats/findings.py` | Finds what stands out in any set of plays, with the rules at the top |
+| `nrlstats/games.py` | The same for whole sets and games: how sets start and end, tempo, the bench and movement |
 | `nrlstats/tracks.py` | Turns player positions into line speed, line depth and other measures of each play |
 | `nrlstats/wording.py` | Puts plays and findings into sentences |
 | `nrlstats/play_pages.py` | The play explorer's pages |

@@ -29,6 +29,9 @@ CREATE TABLE matches (
     away_team_id TEXT NOT NULL REFERENCES teams,
     home_score INTEGER NOT NULL,
     away_score INTEGER NOT NULL,
+    -- Worked out at import: days since each side's last match that season.
+    home_rest INTEGER,
+    away_rest INTEGER,
     weather TEXT CHECK (weather IN ('Dry', 'Wet')),
     CHECK (home_team_id <> away_team_id)
 );
@@ -90,6 +93,7 @@ CREATE TABLE plays (
     clock INTEGER NOT NULL,
     score_for INTEGER,
     score_against INTEGER,
+    end_clock REAL,
     set_number INTEGER NOT NULL,
     set_start TEXT,
     tackle INTEGER,
@@ -156,6 +160,7 @@ CREATE TABLE spells (
     player_id TEXT NOT NULL REFERENCES players,
     seconds_on INTEGER NOT NULL,
     seconds_off INTEGER NOT NULL,
+    ended_by TEXT, -- such as interchange, full time or sin bin
     PRIMARY KEY (match_id, player_id, seconds_on),
     CHECK (seconds_off >= seconds_on)
 );

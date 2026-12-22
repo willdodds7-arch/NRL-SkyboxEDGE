@@ -110,7 +110,7 @@ FILES = {
         "set_number": _integer, "set_start": _optional(_one_of(SET_STARTS)), "tackle": _optional_integer,
         "x": ALONG, "y": ACROSS, "end_x": ALONG, "end_y": ACROSS,
         "result": _optional(_one_of(RESULTS)), "line_break": _optional(_one_of(["0", "1"])),
-        "clip_start": _decimal(0, 100_000), "clip_end": _decimal(0, 100_000),
+        "end_clock": _decimal(0, 10_000), "clip_start": _decimal(0, 100_000), "clip_end": _decimal(0, 100_000),
         "line_back": _decimal(-20, 60), "line_width": _decimal(0, 80), "line_speed": _decimal(-10, 12),
         "attack_back": _decimal(-20, 60),
     },
@@ -126,6 +126,7 @@ FILES = {
     },
     "spells": {
         "match_id": _text, "player_id": _text, "seconds_on": _integer, "seconds_off": _integer,
+        "ended_by": _optional(_text),
     },
 }
 PLAY_FILES = {"plays", "play_actions", "spells"}  # a source without play-by-play leaves these out
@@ -133,7 +134,7 @@ OPTIONAL_COLUMNS = {
     "jersey", *RAW_STATS, "score_for", "score_against", "set_start", "tackle", "x", "y", "end_x", "end_y",
     "result", "line_break", "clip_start", "clip_end", "kind", "other_player_id", "outcome", "seconds", "defenders",
     "contact", "reason", "reason_by", "closest", "closest_player_id",
-    "weather", "contact_x", "contested", "restart", "line_back", "line_width", "line_speed", "attack_back",
+    "weather", "end_clock", "ended_by", "contact_x", "contested", "restart", "line_back", "line_width", "line_speed", "attack_back",
     "distance", "high_speed_metres", "sprints", "top_speed",
 }
 KEYS = {
@@ -341,8 +342,13 @@ def _add_context(db):
             WHERE b.match_id = plays.match_id AND b.number = plays.number - 1
               AND b.set_number = plays.set_number AND a.type = 'ruck'
             ORDER BY a.number DESC LIMIT 1)""")
+    for side in ("home", "away"):
+        db.execute(
+            f"UPDATE matches SET {side}_rest = (SELECT julianday(matches.date) - MAX(julianday(o.date)) FROM matches o"
+            f" WHERE o.season = matches.season AND o.date < matches.date"
+            f" AND matches.{side}_team_id IN (o.home_team_id, o.away_team_id))")
     spells = {}
-    for match_id, player_id, on, off in db.execute("SELECT * FROM spells ORDER BY seconds_on"):
+    for match_id, player_id, on, off in db.execute("SELECT match_id, player_id, seconds_on, seconds_off FROM spells ORDER BY seconds_on"):
         spells.setdefault((match_id, player_id), []).append((on, off))
     done, updates = {}, []
     for play_id, number, kind, match_id, clock, player_id in db.execute(

@@ -83,13 +83,19 @@ class Chance:
     faced: bool = False  # the chances are the other team's plays
     overall: bool = True  # compare all of these actions together
     kinds: tuple | None = ()  # and these kinds; None means every kind
+    during: str = ""  # the plays that give the chance, as a condition, to compare one situation at a time
 
 
 _ACTIONS_OF = "SELECT a.team_id, p.match_id FROM play_actions a JOIN plays p USING (play_id) WHERE a.type IN "
 CHANCES = {
     "kick": Chance("sets", "SELECT DISTINCT team_id, match_id, set_number FROM plays WHERE set_start IS NOT NULL"),
-    "pass": Chance("runs", f"{_ACTIONS_OF} ('run')", overall=False, kinds=("Offload",)),
-    "penalty": Chance("play-the-balls faced", f"{_ACTIONS_OF} ('ruck')", faced=True, kinds=None),
+    "pass": Chance("runs", f"{_ACTIONS_OF} ('run')", overall=False, kinds=("Offload",),
+                   during="a.type = 'run'"),
+    "penalty": Chance("play-the-balls faced", f"{_ACTIONS_OF} ('ruck')", faced=True, kinds=None,
+                      during="a.type = 'ruck'"),
+    # What a team does with a penalty, when it was not a set restart.
+    "goal": Chance("penalties received", f"{_ACTIONS_OF} ('penalty') AND COALESCE(a.restart, 0) = 0", faced=True,
+                   overall=False, kinds=("Penalty goal",), during="a.type = 'penalty' AND COALESCE(a.restart, 0) = 0"),
     # All errors together are already counted per run and pass.
     "error": Chance("runs and passes", f"{_ACTIONS_OF} ('run', 'pass')", overall=False, kinds=None),
 }
@@ -106,6 +112,7 @@ class Average:
     family: str = ""  # averages that largely move together, so only one is told
     overall: bool = True  # False when it depends so much on the kind that a new mix would change it
     of_player: bool = True  # False when it measures the whole line, not the player
+    whole: bool = False  # True when there is one number for a game, not for a play
     counted: str = ""  # what the evidence counts, when that is not the plays
 
 
@@ -120,6 +127,7 @@ AVERAGES = {
         Average("far", "m a kick", _LENGTH, 5, "metres", overall=False),
         Average("hang", "s in the air a kick", "a.seconds", 0.3, "seconds", overall=False),
         Average("room", "m from the nearest defender a kick", "a.closest", 0.75, "metres"),
+        Average("wait", "s from the start of the play to a kick", "a.clock - p.clock", 0.75, "seconds"),
     ],
     "restart": [
         Average("far", "m a kick", _LENGTH, 5, "metres", overall=False),
@@ -169,6 +177,7 @@ AREAS = ["Own 0–20", "Own 20–40", "Halfway 40–60", "Their 40–20", "Their
 PERIODS = ["0–20 min", "20–40 min", "40–60 min", "60+ min"]
 RUCKS = ["Fast", "Normal", "Slow"]
 WORK = ["Light", "Medium", "Heavy"]
+RESTS = ["6 or fewer", "7–8", "9 or more"]
 SPELLS = ["Under 15 min", "15–30 min", "30+ min"]
 DEFENDERS = ["0", "1", "2", "3 or more"]
 LENGTHS = ["Under 10 m", "10–20 m", "20–40 m", "40+ m"]
@@ -198,6 +207,8 @@ DIMENSIONS = {
     "venue": Dimension("Home or away", "CASE WHEN a.team_id = m.home_team_id THEN 'Home' ELSE 'Away' END",
                        ["Home", "Away"], tendency=False),
     "weather": Dimension("Weather", "m.weather", ["Dry", "Wet"], tendency=False),
+    "rest": Dimension("Days since last game", _bands(
+        "CASE WHEN a.team_id = m.home_team_id THEN m.home_rest ELSE m.away_rest END", (7, 9), RESTS), RESTS, tendency=False),
     "position": Dimension("Player's position", "a.position", POSITIONS),
     "receiver": Dimension("Received by", "a.other_position", POSITIONS),
     "origin": Dimension("Kicked from", _bands("a.x", (20, 40, 60, 80, 100), AREAS), AREAS),

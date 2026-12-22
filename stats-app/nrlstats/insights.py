@@ -155,8 +155,9 @@ def clearness(first, second):
 
 
 @lru_cache(maxsize=4096)
-def _beats_shuffles(values, strength):
-    return evidence.beats_shuffles([(value, 1) for value in values], strength, min_plays=1)
+def _beats_shuffles(values):
+    games = [(value, 1) for value in values]
+    return evidence.beats_shuffles(games, evidence.best_start(games, min_plays=1)[0], min_plays=1)
 
 
 def best_start(values, cuts=None):
@@ -246,7 +247,7 @@ class Season:
         """(label, likely range, strength, where the recent games begin) or None."""
         fair = tuple(p[2] for p in points)
         cut = best_start(fair)
-        found = cut and self._judge(topic, points[:cut], points[cut:], lambda strength: _beats_shuffles(fair, strength))
+        found = cut and self._judge(topic, points[:cut], points[cut:], lambda _strength: _beats_shuffles(fair))
         if not found:
             short = [len(points) - run for run in SHORT_RUNS if len(points) - run >= MIN_GAMES]
             cut = short and best_start(fair, short)

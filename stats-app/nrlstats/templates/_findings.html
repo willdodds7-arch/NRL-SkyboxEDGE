@@ -1,0 +1,45 @@
+{% macro types_nav(current) %}
+<nav class="types" aria-label="Type of play">
+  {% for key, other in actions.items() %}
+  <a href="{{ url_for('plays', type=key, season=filters.season, team=filters.team, vs=filters.vs, match=filters.match, player=filters.player, **{'from': filters.first_round, 'to': filters.last_round}) }}"{% if key == current %} aria-current="page"{% endif %}>{{ other.label }} <span>{{ '{:,}'.format(counts[key]) }}</span></a>
+  {% endfor %}
+  <a href="{{ url_for('whole_games', season=filters.season, team=filters.team, vs=filters.vs, **{'from': filters.first_round, 'to': filters.last_round}) }}"{% if current == 'games' %} aria-current="page"{% endif %}>Sets and bench</a>
+</nav>
+{% endmacro %}
+{% macro finding_cards(lists) %}
+{% for heading, cards in lists %}
+<section>
+  <h2>{{ heading }}</h2>
+  <ul class="insights found">
+    {% for card in cards %}
+    <li class="card">
+      <h3><span class="sure sure-{{ card.finding.label|lower|replace(' ', '-') }}">{{ card.finding.label }}</span> {{ card.sentence }}</h3>
+      <p class="note">{{ card.evidence }}</p>
+      {% if card.clues %}<p><strong>Clues, not causes:</strong> {% for words, here, rest in card.clues %}{{ here }} {{ words }}, against {{ rest }}{{ '. ' if loop.last else '; ' }}{% endfor %}</p>{% endif %}
+      {% if card.next_step %}<p><strong>To play them:</strong> {{ card.next_step }}</p>{% endif %}
+      {% if card.here %}<p class="note"><a href="{{ card.here }}">See these plays</a> · <a href="{{ card.rest }}">{{ {'habit': 'See every team', 'split': 'See all of them', 'change': 'See the earlier ones'}[card.finding.kind] }}</a></p>{% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% endmacro %}
+{% macro all_findings(findings) %}
+{{ finding_cards(findings.lists) }}
+{% if not findings.lists and (findings.closest or findings.early) %}<section><h2>What stands out</h2><p class="empty">Nothing here is sure enough to call a trend.</p></section>{% endif %}
+{{ finding_cards(findings.closest) }}
+{% if findings.early %}
+{% set count = findings.early|map('last')|map('length')|sum %}
+<details class="early"><summary>{{ count }} {{ 'more ' if findings.closest }}early sign{{ '' if count == 1 else 's' }}, much less certain</summary>
+{{ finding_cards(findings.early) }}
+</details>
+{% elif not findings.lists %}
+<section><h2>What stands out</h2><p class="empty">{% if filters.match %}One match is too few to call anything a trend. <a href="{{ play_link(filters, match=none) }}">Look across all matches</a>{% else %}Nothing stands out by more than normal variation, or there are too few plays to say. It takes at least {{ findings.limits.MIN_PLAYS }} plays from {{ findings.limits.MIN_GAMES }} games on each side.{% endif %}</p></section>
+{% endif %}
+<details class="note rules"><summary>How a finding gets on this page</summary>
+  <p>{{ findings.compared }} comparisons were made. The more there are, the more luck can fake, so a trend has to be rarer than that number would explain. The aim is about {{ findings.limits.LUCKY_PER_TEAM }} lucky trend for each team over all {{ findings.limits.PAGES_PER_TEAM }} pages about it{% if findings.subject %}. Early signs are much weaker, and some are always luck{% else %}. Choose a team to see its early signs and recent changes{% endif %}.</p>
+  <p>The gap must be at least {{ '%.0f'|format(100 * findings.limits.MIN_POINTS) }} points, or {{ findings.limits.MIN_SECONDS }} seconds for play-the-balls.{% if findings.averages %} For averages it must be at least {% for average in findings.averages %}{{ average.least }} for “{{ average.words }}”{{ ', ' if not loop.last }}{% endfor %}.{% endif %} When the higher rate is under {{ '%.0f'|format(100 * findings.limits.MIN_POINTS / findings.limits.PART_OF_RATE) }}%, a gap of {{ '%.0f'|format(100 * findings.limits.PART_OF_RATE) }}% of that rate is enough, but never less than {{ '%.0f'|format(100 * findings.limits.FEWEST_POINTS) }} points. For how often something happens, such as errors per 100 runs and passes, the least is {{ findings.limits.FEWEST_PER_CHANCE * 100 }}. When both rates are under {{ '%.0f'|format(100 * findings.limits.RARE) }}%, a trend needs at least {{ findings.limits.RARE_EVENTS }} of them.</p>
+  <p>An early sign has {{ findings.limits.MIN_PLAYS }} plays from {{ findings.limits.MIN_GAMES }} games on each side. A trend has {{ findings.limits.TREND_PLAYS }} plays on each side, holds with any one game removed, has at least {{ findings.limits.MIN_EXPECTED }} of the rarer result expected on each side, and would come from luck in fewer than 1 in 1,000 comparisons. A strong trend was already there {{ findings.limits.LATER_GAMES }} games ago and has continued since. A change can start in any round that leaves {{ findings.limits.CHANGE_GAMES }} games on each side. A newer one can only be an early sign. It is a trend only if it beats 999 in 1,000 random orders of the same games, with the best start picked each time. Likely gaps cover 90% of resampled games. With a team chosen, a difference that every team shows in the same situation is left out.</p>
+  <p>Fast is under 3 s and slow is 4 s or more. Heavy recent work is 8 or more tackles and runs in 10 minutes, and light is 3 or fewer. These limits are first guesses for coaches to correct.</p>
+</details>
+{% endmacro %}

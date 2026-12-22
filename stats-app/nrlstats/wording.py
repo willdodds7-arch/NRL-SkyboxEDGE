@@ -47,6 +47,8 @@ def situation(dimension, value):
         "origin": lambda: f"from {AREAS[value]}",
         "contested": lambda: low,
         "venue": lambda: "at home" if value == "Home" else "away from home",
+        "rest": lambda: f"after {low} days’ rest",
+        "change": lambda: f"for the {low} change",
         "weather": lambda: f"in the {low}",
         "given": lambda: f"given as a {low}",
     }[dimension]()
@@ -91,7 +93,7 @@ def finding_sentence(finding, kind, team_name, since=None, player=None):
         if finding.value:
             words = situation("kind", finding.value)
             name = f"{name} {words}" if words.startswith("for ") else words
-        words = f"{name} per 100 {finding.per}"
+        words = f"{name} per 100 {finding.per}{within}"
     elif finding.is_share:
         first, second = percent(here), percent(rest)
         joined = situation(finding.dimension, finding.value)
@@ -100,7 +102,9 @@ def finding_sentence(finding, kind, team_name, since=None, player=None):
         if finding.within and finding.within[0] == "kind" and not within.startswith(" for "):
             words = f"of {KINDS.get(finding.within[1], finding.within[1].lower() + 's')} {linking}{joined}"
         if finding.of_sets:
-            words = f"of sets started from: {finding.value[0].lower()}{finding.value[1:]}"
+            low, only = finding.value[0].lower() + finding.value[1:], within.replace(" in sets", "")
+            words = {"start": f"of sets{only} started from: {low}", "ended": f"of sets{only} ended in: {low}",
+                     "period": f"of changes were made {situation('period', finding.value)}"}[finding.dimension]
     else:
         which = _narrowed(finding.dimension, finding.value) if finding.dimension else within
         (first, words), (second, _) = _measure(kind, here, which), _measure(kind, rest)
@@ -108,7 +112,7 @@ def finding_sentence(finding, kind, team_name, since=None, player=None):
               "split": "the rest of the time",
               "change": "in the earlier games"}[finding.kind]
     if finding.kind == "change":
-        words += f", in the last {finding.first[2]} games" + (f", since round {since}" if since else "")
+        words += f", in the last {finding.first[2]} games" + (f", since about round {since}" if since else "")
     if finding.player:
         place = finding.within and finding.within[1].lower()
         versus = f"for other teams’ {_people(place)}" if place else versus
@@ -119,15 +123,19 @@ def finding_sentence(finding, kind, team_name, since=None, player=None):
     return f"{who}: {first} {words}, against {second} {versus}."
 
 
-def evidence(finding, kind):
-    """The counts behind a finding, and its likely size."""
+def evidence(finding, kind, starts=None):
+    """The counts behind a finding, and its likely size. `starts` is the first and last
+    round a change is likely to have begun in."""
     def group(total, plays, games):
         if kind == "ruck" and not finding.is_share:
             return f"{plays:,} play-the-balls in {games} games"
         if kind == "error" and not finding.is_share:
             return f"{total:,} errors from {plays:,} runs and passes in {games} games"
         if finding.average:
+            plays /= 10 if finding.average.whole else 1  # see GAME in games.py
             return f"{plays:,.0f} {finding.average.counted or ACTIONS[kind].label.lower()} in {games} games"
+        if finding.of_sets:
+            return f"{total:,} of {plays:,} {'changes' if finding.dimension == 'period' else 'sets'} in {games} games"
         if finding.per:
             return f"{total:,} from {plays:,} {finding.per} in {games} games"
         return f"{total:,} of {plays:,} in {games} games"
@@ -139,8 +147,11 @@ def evidence(finding, kind):
     low, high = (f"{scale * end:+.{places}f}" for end in finding.likely)
     words = f"{group(*finding.first)}, against {group(*finding.second)}. Likely gap: {low} to {high} {unit}."
     if finding.others:
-        here, rest = (_measure(kind, rate)[0] for rate in finding.others)
+        here, rest = (f"{rate:.1f}" if finding.average else percent(rate) if finding.is_share
+                      else f"{100 * rate:.1f}" if finding.per else _measure(kind, rate)[0] for rate in finding.others)
         words += f" For the other teams it is {here}, against {rest}."
+    if starts and starts[0] != starts[1]:
+        words += f" It most likely began between rounds {starts[0]} and {starts[1]}."
     return words
 
 
