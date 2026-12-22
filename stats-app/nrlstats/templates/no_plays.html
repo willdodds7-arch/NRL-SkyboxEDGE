@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Plays{% endblock %}
+{% block content %}
+<h1>There are no plays in this data yet</h1>
+<p>The data loaded now has match statistics only. To try the play explorer, load made-up plays for four clubs, then reload this page:</p>
+<pre>python manage.py sample-plays</pre>
+<p>This replaces the data loaded now. <code>python manage.py sample</code> brings the other sample back.</p>
+{% endblock %}

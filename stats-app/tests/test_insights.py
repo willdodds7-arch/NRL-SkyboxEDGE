@@ -74,8 +74,8 @@ def test_one_game_cannot_make_a_trend():
 def test_luck_rarely_makes_a_trend_even_with_every_start_tried():
     rng = random.Random(1)
     # Noise wide enough that size never rules a change out.
-    seasons = [[max(1, rng.gauss(1500, 900)) for _ in range(24)] for _ in range(600)]
-    assert sum(bool(found and found.is_trend) for found in map(change, seasons)) <= 3
+    seasons = [[max(1, rng.gauss(1500, 900)) for _ in range(24)] for _ in range(2000)]
+    assert sum(bool(found and found.is_trend) for found in map(change, seasons)) <= 6  # 2 expected at 1 in 1,000
 
 
 def test_the_luck_limit_for_two_fixed_groups():

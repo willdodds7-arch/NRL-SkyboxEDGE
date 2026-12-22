@@ -6,7 +6,7 @@ from pathlib import Path
 
 from flask import Flask, abort, g, render_template, request, url_for
 
-from . import insights, matchup, queries
+from . import insights, matchup, play_pages, queries
 from .queries import Filters
 from .stats import MODES, POSITIONS, STATS, format_value
 
@@ -66,6 +66,7 @@ def create_app(db_path):
     app.add_url_rule("/insights", "insights", insights_page)
     app.add_url_rule("/matchup", "matchup", matchup_page)
     app.add_url_rule("/matches/<match_id>", "match", match)
+    play_pages.add_to(app, read_filters, filter_context, read_page)
     app.register_error_handler(404, lambda _error: (render_template("not_found.html"), 404))
     return app
 

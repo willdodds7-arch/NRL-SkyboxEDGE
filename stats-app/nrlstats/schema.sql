@@ -29,6 +29,10 @@ CREATE TABLE matches (
     away_team_id TEXT NOT NULL REFERENCES teams,
     home_score INTEGER NOT NULL,
     away_score INTEGER NOT NULL,
+    -- Worked out at import: days since each side's last match that season.
+    home_rest INTEGER,
+    away_rest INTEGER,
+    weather TEXT CHECK (weather IN ('Dry', 'Wet')),
     CHECK (home_team_id <> away_team_id)
 );
 CREATE INDEX matches_season_round ON matches (season, round);
@@ -68,7 +72,105 @@ CREATE TABLE player_match_stats (
     missed_tackles INTEGER,
     errors INTEGER,
     penalties_conceded INTEGER,
+    -- From GPS or tracking, when the source has it.
+    distance REAL, -- metres
+    high_speed_metres REAL,
+    sprints INTEGER,
+    top_speed REAL, -- metres a second
     PRIMARY KEY (match_id, player_id)
 );
 CREATE INDEX stats_player ON player_match_stats (player_id);
 CREATE INDEX stats_team ON player_match_stats (team_id);
+
+-- One row per play: one tackle of a set, from play-the-ball to play-the-ball.
+-- x is metres from the try line of the team with the ball (0 to 100, in-goal is
+-- outside that). y is metres from its left touchline (0 to 68).
+CREATE TABLE plays (
+    play_id TEXT PRIMARY KEY,
+    match_id TEXT NOT NULL REFERENCES matches,
+    number INTEGER NOT NULL,
+    team_id TEXT NOT NULL REFERENCES teams,
+    clock INTEGER NOT NULL,
+    score_for INTEGER,
+    score_against INTEGER,
+    end_clock REAL,
+    set_number INTEGER NOT NULL,
+    set_start TEXT,
+    tackle INTEGER,
+    x REAL,
+    y REAL,
+    end_x REAL,
+    end_y REAL,
+    result TEXT,
+    line_break INTEGER,
+    clip_start REAL,
+    clip_end REAL,
+    -- Worked out at import: seconds taken by the play-the-ball before this play.
+    ruck_before REAL,
+    -- And who scored the last try before it, and how many seconds before.
+    last_try_by TEXT REFERENCES teams,
+    since_try INTEGER,
+    -- From tracking (see tracks.py). When the ball leaves the play-the-ball: how far
+    -- back the defensive line stands and how wide it is, how fast it then moves up,
+    -- and how far behind the ball the attack stands.
+    line_back REAL,
+    line_width REAL,
+    line_speed REAL, -- metres a second
+    attack_back REAL,
+    UNIQUE (match_id, number)
+);
+
+-- What happened inside a play, in order. Every action uses the play's own x and
+-- y, so a tackle is placed from the point of view of the team with the ball.
+CREATE TABLE play_actions (
+    play_id TEXT NOT NULL REFERENCES plays,
+    number INTEGER NOT NULL,
+    type TEXT NOT NULL,
+    kind TEXT,
+    team_id TEXT NOT NULL REFERENCES teams,
+    player_id TEXT REFERENCES players,
+    other_player_id TEXT REFERENCES players,
+    x REAL,
+    y REAL,
+    end_x REAL,
+    end_y REAL,
+    outcome TEXT,
+    clock REAL, -- match seconds when it started, when the source is that exact
+    seconds REAL, -- play-the-ball: tackle called complete to ball played. Kick: time in the air
+    defenders INTEGER, -- close enough to affect the action
+    contact TEXT, -- how many defenders were touching the player
+    reason TEXT,
+    reason_by TEXT CHECK (reason_by IN ('tagger', 'app')),
+    closest REAL, -- metres to the nearest defender who could reach the player
+    closest_player_id TEXT REFERENCES players,
+    contact_x REAL, -- where along the field a runner was first touched
+    contested INTEGER, -- 1 if a chaser competed for the kick
+    restart INTEGER, -- 1 if a penalty was given as a set restart
+    -- Worked out at import: the positions the two players played that day.
+    position TEXT,
+    other_position TEXT,
+    -- Worked out at import: the player's tackles and runs in the 10 minutes
+    -- before, and the seconds since they last came onto the field.
+    recent_work INTEGER,
+    spell_seconds INTEGER,
+    PRIMARY KEY (play_id, number)
+);
+CREATE INDEX actions_type ON play_actions (type, team_id);
+
+-- When each player was on the field, in seconds of match time.
+CREATE TABLE spells (
+    match_id TEXT NOT NULL REFERENCES matches,
+    player_id TEXT NOT NULL REFERENCES players,
+    seconds_on INTEGER NOT NULL,
+    seconds_off INTEGER NOT NULL,
+    ended_by TEXT, -- such as interchange, full time or sin bin
+    PRIMARY KEY (match_id, player_id, seconds_on),
+    CHECK (seconds_off >= seconds_on)
+);
+
+-- What stands out on the main play explorer pages, worked out ahead by saved.py.
+CREATE TABLE saved_findings (
+    page TEXT PRIMARY KEY,
+    compared INTEGER NOT NULL, -- how many comparisons were made
+    found TEXT NOT NULL -- JSON
+);

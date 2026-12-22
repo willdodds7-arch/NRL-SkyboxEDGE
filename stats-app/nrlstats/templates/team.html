@@ -3,6 +3,7 @@
 {% block title %}{{ club.name }}{% endblock %}
 {% block content %}
 <h1>{{ chip(club) }} {{ club.name }}</h1>
+{% if has_plays() %}<p class="under"><a href="{{ url_for('plays', season=filters.season, team=club.team_id) }}">What {{ club.name }} do, play by play</a><a href="{{ url_for('plays', season=filters.season, vs=club.team_id) }}">What teams do against {{ club.name }}</a></p>{% endif %}
 {% if record %}
 <p class="under">Place {{ place }} on the ladder: {{ record.won }} won, {{ record.drawn }} drawn, {{ record.lost }} lost, points difference {{ '%+d'|format(record.difference) }}</p>
 {% endif %}

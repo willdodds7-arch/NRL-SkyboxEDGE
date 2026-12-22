@@ -8,6 +8,11 @@ document.addEventListener("change", (event) => {
   if (event.target.matches("form[data-autosubmit] select")) event.target.form.requestSubmit();
 });
 
+// Leave out filters that are not set, to keep addresses short enough to share.
+document.addEventListener("formdata", ({ formData }) => {
+  for (const [name, value] of [...formData]) if (!value) formData.delete(name);
+});
+
 const tip = document.createElement("div");
 tip.className = "tip";
 tip.hidden = true;
@@ -17,7 +22,7 @@ tip.append(tipValue, tipLabel);
 document.body.append(tip);
 
 function showTip(event) {
-  const column = event.target.closest?.(".column[data-value]");
+  const column = event.target.closest?.("[data-value]");
   tip.hidden = !column;
   if (!column) return;
   tipValue.textContent = column.dataset.value;

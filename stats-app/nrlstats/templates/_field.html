@@ -1,0 +1,30 @@
+{# A field drawn in metres. The team with the ball always attacks to the right. #}
+{% macro field(label, show_zones=false) %}
+<svg class="field" viewBox="-11 -5 122 78" role="img" aria-label="{{ label }}">
+  <defs>{% for name in ('plain', 'marked') %}<marker id="end-{{ name }}" class="{{ name }}" viewBox="0 0 4 4" refX="3.4" refY="2" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 4 2 0 4z"/></marker>{% endfor %}</defs>
+  <rect class="ingoal" x="-10" y="0" width="120" height="68"/>
+  <rect class="grass" x="0" y="0" width="100" height="68"/>
+  <g class="lines">
+    {% for x in range(0, 101, 10) %}<line x1="{{ x }}" x2="{{ x }}" y1="0" y2="68"{% if x in (0, 50, 100) %} class="strong"{% endif %}/>{% endfor %}
+    {% if not show_zones %}{% for x in range(10, 91, 10) %}<text x="{{ x }}" y="71.5">{{ x if x <= 50 else 100 - x }}</text>{% endfor %}{% endif %}
+  </g>
+  <text class="way" x="100" y="-1.6" text-anchor="end">Ball side attacks this way →</text>
+  {% if g.source.is_sample %}<text class="way" x="0" y="-1.6">Made-up sample plays</text>{% endif %}
+  {{ caller() }}
+</svg>
+{% endmacro %}
+
+{# One action: a line from where it started to where it ended, or a dot. #}
+{% macro mark(action, marked, lined=true) %}
+{% set look = 'marked' if marked else 'plain' %}
+{% if action.x is not none and action.y is not none %}
+{% if lined and action.end_x is not none and action.end_y is not none %}
+<line class="hit" x1="{{ action.x }}" y1="{{ action.y }}" x2="{{ action.end_x }}" y2="{{ action.end_y }}"/>
+<line class="path {{ look }} {{ action.type }}" x1="{{ action.x }}" y1="{{ action.y }}" x2="{{ action.end_x }}" y2="{{ action.end_y }}" marker-end="url(#end-{{ look }})"/>
+<circle class="from {{ look }}" cx="{{ action.x }}" cy="{{ action.y }}" r=".45"/>
+{% else %}
+<circle class="hit" cx="{{ action.x }}" cy="{{ action.y }}" r="1.6"/>
+<circle class="dot {{ look }}" cx="{{ action.x }}" cy="{{ action.y }}" r="{{ 1 if marked else 0.8 }}"/>
+{% endif %}
+{% endif %}
+{% endmacro %}

@@ -13,10 +13,12 @@ import os
 import re
 import sqlite3
 import tempfile
+from collections import deque
 from contextlib import closing
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from .actions import ACTIONS, CONTACT, REASONS, RESULTS, SET_STARTS
 from .stats import POSITIONS, RAW_STATS
 
 SCHEMA = Path(__file__).with_name("schema.sql")
@@ -69,6 +71,22 @@ def _one_of(options):
     return parse
 
 
+def _decimal(low, high):
+    def parse(value):
+        if not value:
+            return None
+        if not re.fullmatch(r"-?\d+(\.\d+)?", value, re.ASCII) or not low <= float(value) <= high:
+            raise ValueError(f"must be a number from {low} to {high}, not {value!r}")
+        return float(value)
+    return parse
+
+
+def _optional(parse):
+    return lambda value: parse(value) if value else None
+
+
+ALONG, ACROSS = _decimal(-15, 115), _decimal(-5, 73)  # metres; a little past every line
+
 FILES = {
     "teams": {"team_id": _text, "name": _text, "abbreviation": _text, "colour": _colour},
     "players": {"player_id": _text, "name": _text},
@@ -76,20 +94,55 @@ FILES = {
         "match_id": _text, "season": _integer, "round": _integer,
         "stage": _one_of(["regular", "finals"]), "date": _date,
         "home_team_id": _text, "away_team_id": _text,
-        "home_score": _integer, "away_score": _integer,
+        "home_score": _integer, "away_score": _integer, "weather": _optional(_one_of(["Dry", "Wet"])),
     },
     "byes": {"season": _integer, "round": _integer, "team_id": _text},
     "player_match_stats": {
         "match_id": _text, "player_id": _text, "team_id": _text,
         "position": _one_of(POSITIONS), "jersey": _optional_integer,
         **{stat: _optional_integer for stat in RAW_STATS},
+        "distance": _decimal(0, 30_000), "high_speed_metres": _decimal(0, 10_000), "sprints": _optional_integer,
+        "top_speed": _decimal(0, 15),
+    },
+    "plays": {
+        "play_id": _text, "match_id": _text, "number": _integer, "team_id": _text, "clock": _integer,
+        "score_for": _optional_integer, "score_against": _optional_integer,
+        "set_number": _integer, "set_start": _optional(_one_of(SET_STARTS)), "tackle": _optional_integer,
+        "x": ALONG, "y": ACROSS, "end_x": ALONG, "end_y": ACROSS,
+        "result": _optional(_one_of(RESULTS)), "line_break": _optional(_one_of(["0", "1"])),
+        "end_clock": _decimal(0, 10_000), "clip_start": _decimal(0, 100_000), "clip_end": _decimal(0, 100_000),
+        "line_back": _decimal(-20, 60), "line_width": _decimal(0, 80), "line_speed": _decimal(-10, 12),
+        "attack_back": _decimal(-20, 60),
+    },
+    "play_actions": {
+        "play_id": _text, "number": _integer, "type": _one_of(list(ACTIONS)), "kind": _optional(_text),
+        "team_id": _text, "player_id": _optional(_text), "other_player_id": _optional(_text),
+        "x": ALONG, "y": ACROSS, "end_x": ALONG, "end_y": ACROSS,
+        "outcome": _optional(_text), "clock": _decimal(0, 10_000), "seconds": _decimal(0, 60), "defenders": _optional_integer,
+        "contact": _optional(_one_of(CONTACT)), "reason": _optional(_one_of(REASONS)),
+        "reason_by": _optional(_one_of(["tagger", "app"])),
+        "closest": _decimal(0, 150), "closest_player_id": _optional(_text),
+        "contact_x": ALONG, "contested": _optional(_one_of(["0", "1"])), "restart": _optional(_one_of(["0", "1"])),
+    },
+    "spells": {
+        "match_id": _text, "player_id": _text, "seconds_on": _integer, "seconds_off": _integer,
+        "ended_by": _optional(_text),
     },
 }
-OPTIONAL_COLUMNS = {"jersey", *RAW_STATS}
+PLAY_FILES = {"plays", "play_actions", "spells"}  # a source without play-by-play leaves these out
+OPTIONAL_COLUMNS = {
+    "jersey", *RAW_STATS, "score_for", "score_against", "set_start", "tackle", "x", "y", "end_x", "end_y",
+    "result", "line_break", "clip_start", "clip_end", "kind", "other_player_id", "outcome", "seconds", "defenders",
+    "contact", "reason", "reason_by", "closest", "closest_player_id",
+    "weather", "end_clock", "ended_by", "contact_x", "contested", "restart", "line_back", "line_width", "line_speed", "attack_back",
+    "distance", "high_speed_metres", "sprints", "top_speed",
+}
 KEYS = {
     "teams": ["team_id"], "players": ["player_id"], "matches": ["match_id"],
     "byes": ["season", "round", "team_id"],
     "player_match_stats": ["match_id", "player_id"],
+    "plays": ["play_id"], "play_actions": ["play_id", "number"],
+    "spells": ["match_id", "player_id", "seconds_on"],
 }
 
 
@@ -198,6 +251,45 @@ def _check_references(data, errors, warnings):
     )
     if mismatched:
         warnings.append(f"{mismatched} team scores differ from the points of the players in that match")
+    _check_plays(data, matches, players, errors)
+
+
+def _check_plays(data, matches, players, errors):
+    def sides(match):
+        return match["home_team_id"], match["away_team_id"]
+
+    plays, order = {}, set()
+    for row in data["plays"]:
+        plays[row["play_id"]] = row
+        match = matches.get(row["match_id"])
+        if match is None:
+            errors.append(f"{row['_where']}: unknown match_id {row['match_id']!r}")
+        elif row["team_id"] not in sides(match):
+            errors.append(f"{row['_where']}: team {row['team_id']!r} did not play in this match")
+        place = row["match_id"], row["number"]
+        if place in order:
+            errors.append(f"{row['_where']}: another play in this match has number {row['number']}")
+        order.add(place)
+    for row in data["play_actions"]:
+        play, action = plays.get(row["play_id"]), ACTIONS[row["type"]]
+        if play is None:
+            errors.append(f"{row['_where']}: unknown play_id {row['play_id']!r}")
+        elif play["match_id"] in matches and row["team_id"] not in sides(matches[play["match_id"]]):
+            errors.append(f"{row['_where']}: team {row['team_id']!r} did not play in this match")
+        for column in ("player_id", "other_player_id", "closest_player_id"):
+            if row[column] is not None and row[column] not in players:
+                errors.append(f"{row['_where']}: unknown {column} {row[column]!r}")
+        for column, options in (("kind", action.kinds), ("outcome", action.outcomes)):
+            if row[column] is not None and row[column] not in options:
+                allowed = f"one of {', '.join(options)}" if options else "blank"
+                errors.append(f"{row['_where']}: {column} of a {action.one} must be {allowed}, not {row[column]!r}")
+    for row in data["spells"]:
+        if row["match_id"] not in matches:
+            errors.append(f"{row['_where']}: unknown match_id {row['match_id']!r}")
+        if row["player_id"] not in players:
+            errors.append(f"{row['_where']}: unknown player_id {row['player_id']!r}")
+        if row["seconds_off"] < row["seconds_on"]:
+            errors.append(f"{row['_where']}: seconds_off is before seconds_on")
 
 
 def _merge_existing(db_path, source, data, errors):
@@ -205,7 +297,7 @@ def _merge_existing(db_path, source, data, errors):
 
     A new row replaces the old one with the same key. When a match has new
     player rows they replace all its old ones, so a corrected line-up leaves
-    nobody behind.
+    nobody behind. Its plays and spells work the same way.
     """
     with closing(sqlite3.connect(db_path)) as db:
         db.row_factory = sqlite3.Row
@@ -215,18 +307,73 @@ def _merge_existing(db_path, source, data, errors):
                 f"source.json: the database holds {current['name']!r}, so {source['name']!r} cannot be"
                 " added to it. Import without --add to replace it")
             return data
-        replaced = {row["match_id"] for row in data["player_match_stats"]}
+        replaced = {name: {row["match_id"] for row in data[name]} for name in ("player_match_stats", "plays", "spells")}
+        old_matches = dict(db.execute("SELECT play_id, match_id FROM plays"))
+        new_plays = {row["play_id"] for row in data["plays"]}
         merged = {}
         for name, columns in FILES.items():
             rows = {}
             for old in db.execute(f"SELECT {', '.join(columns)} FROM {name}"):
-                if name == "player_match_stats" and old["match_id"] in replaced:
+                if name in replaced and old["match_id"] in replaced[name]:
+                    continue
+                if name == "play_actions" and (
+                        old["play_id"] in new_plays or old_matches[old["play_id"]] in replaced["plays"]):
                     continue
                 rows[tuple(old[key] for key in KEYS[name])] = {**dict(old), "_where": f"existing {name}"}
             for new in data[name]:
                 rows[tuple(new[key] for key in KEYS[name])] = new
             merged[name] = list(rows.values())
     return merged
+
+
+def _add_context(db):
+    """Work out what each action needs to explain it: the play-the-ball before it, the
+    positions of its players, and how hard and how long its player had been working."""
+    for ours, player in (("position", "player_id"), ("other_position", "other_player_id")):
+        db.execute(
+            f"UPDATE play_actions SET {ours} = (SELECT s.position FROM player_match_stats s JOIN plays p"
+            f" ON p.match_id = s.match_id WHERE p.play_id = play_actions.play_id AND s.player_id = play_actions.{player})")
+    # A source that marks set restarts leaves the other penalties blank.
+    if db.execute("SELECT 1 FROM play_actions WHERE restart = 1 LIMIT 1").fetchone():
+        db.execute("UPDATE play_actions SET restart = 0 WHERE type = 'penalty' AND restart IS NULL")
+    db.execute("""
+        UPDATE plays SET ruck_before = (
+            SELECT a.seconds FROM plays b JOIN play_actions a ON a.play_id = b.play_id
+            WHERE b.match_id = plays.match_id AND b.number = plays.number - 1
+              AND b.set_number = plays.set_number AND a.type = 'ruck'
+            ORDER BY a.number DESC LIMIT 1)""")
+    last, tries = {}, []
+    for play_id, match_id, team, clock, result in db.execute(
+            "SELECT play_id, match_id, team_id, clock, result FROM plays ORDER BY match_id, number"):
+        if match_id in last:
+            by, when = last[match_id]
+            tries.append((by, clock - when, play_id))
+        if result == "Try":
+            last[match_id] = team, clock
+    db.executemany("UPDATE plays SET last_try_by = ?, since_try = ? WHERE play_id = ?", tries)
+    for side in ("home", "away"):
+        db.execute(
+            f"UPDATE matches SET {side}_rest = (SELECT julianday(matches.date) - MAX(julianday(o.date)) FROM matches o"
+            f" WHERE o.season = matches.season AND o.date < matches.date"
+            f" AND matches.{side}_team_id IN (o.home_team_id, o.away_team_id))")
+    spells = {}
+    for match_id, player_id, on, off in db.execute("SELECT match_id, player_id, seconds_on, seconds_off FROM spells ORDER BY seconds_on"):
+        spells.setdefault((match_id, player_id), []).append((on, off))
+    done, updates = {}, []
+    for play_id, number, kind, match_id, clock, player_id in db.execute(
+            "SELECT a.play_id, a.number, a.type, p.match_id, p.clock, a.player_id"
+            " FROM play_actions a JOIN plays p USING (play_id)"
+            " WHERE a.player_id IS NOT NULL ORDER BY p.match_id, p.number, a.number"):
+        key = match_id, player_id
+        efforts = done.setdefault(key, deque())
+        while efforts and efforts[0][0] <= clock - 600:
+            efforts.popleft()
+        earlier = sum(play != play_id for _, play in efforts)
+        on = max((on for on, off in spells.get(key, []) if on <= clock <= off), default=None)
+        updates.append((earlier, None if on is None else clock - on, play_id, number))
+        if kind in ("run", "tackle"):
+            efforts.append((clock, play_id))
+    db.executemany("UPDATE play_actions SET recent_work = ?, spell_seconds = ? WHERE play_id = ? AND number = ?", updates)
 
 
 def import_folder(folder, db_path, add=False):
@@ -242,7 +389,7 @@ def import_folder(folder, db_path, add=False):
     source = _read_source(folder, errors)
     if add and not db_path.exists():
         errors.append("There is no data to add to yet. Import without --add first")
-    data = {name: _read_csv(folder, name, errors, warnings, optional=add) for name in FILES}
+    data = {name: _read_csv(folder, name, errors, warnings, optional=add or name in PLAY_FILES) for name in FILES}
     counts = {name: len(rows) for name, rows in data.items()}
     if add and not any(counts.values()):
         errors.append(f"{folder} has no rows to add")
@@ -271,6 +418,7 @@ def import_folder(folder, db_path, add=False):
                 names = ", ".join(columns)
                 values = ", ".join(f":{column}" for column in columns)
                 db.executemany(f"INSERT INTO {name} ({names}) VALUES ({values})", data[name])
+            _add_context(db)
         os.replace(temporary, db_path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)

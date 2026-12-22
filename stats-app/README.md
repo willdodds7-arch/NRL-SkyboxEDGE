@@ -20,6 +20,14 @@ python manage.py sample          # writes made-up data and loads it
 python manage.py run             # then open http://127.0.0.1:5000
 ```
 
+To try the play explorer, run `python manage.py sample-plays` in place of `sample`. It
+loads made-up plays for four clubs. Their names are real, as placeholders, but every
+player, play and result is invented.
+
+With a full season of plays, run `python manage.py save-findings` after each import. It takes
+a few minutes, and then the main play explorer pages open quickly. Pages with other filters
+still work out what stands out when you open them. Run it again after changing the trend rules.
+
 On a Mac, port 5000 may be taken by AirPlay. Use `python manage.py run --port 5050`.
 
 To share it without a server, save it as a folder of files. The app then runs inside the
@@ -66,6 +74,17 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/queries.py` | Every database query |
 | `nrlstats/evidence.py` | The limits and luck tests behind every trend |
 | `nrlstats/insights.py` | Finds trends, winning patterns and unusual games, with the rules at the top |
+| `nrlstats/actions.py` | The list of play types and the ways to filter and split them |
+| `nrlstats/explorer.py` | The play explorer's queries |
+| `nrlstats/findings.py` | Finds what stands out in any set of plays, with the rules at the top |
+| `nrlstats/games.py` | The same for whole sets and games: how sets start and end, tempo, the bench and movement |
+| `nrlstats/tracks.py` | Turns player positions into line speed, line depth and other measures of each play |
+| `nrlstats/saved.py` | Saves the findings of the main pages, so they open quickly |
+| `nrlstats/behind.py` | Shows what is behind a trend: game by game, where on the field and which plays |
+| `nrlstats/advice.py` | Ideas for a coach that go with each trend |
+| `nrlstats/wording.py` | Puts plays and findings into sentences |
+| `nrlstats/play_pages.py` | The play explorer's pages |
+| `nrlstats/sample_plays.py` | Writes made-up play-by-play data for four clubs |
 | `nrlstats/matchup.py` | Finds player mismatches between two teams |
 | `nrlstats/web.py` | Filters and pages |
 | `nrlstats/preview.py` | Saves the site as files that run in a browser, with `preview.js` and `preview_worker.js` |
@@ -99,6 +118,18 @@ git: `data/` and `.env` are already ignored.
 - `player_match_stats.csv`: `match_id, player_id, team_id, position, jersey`, then the
   statistics in `RAW_STATS` in `stats.py`
 
+Three more files are optional and fill the play explorer:
+
+- `plays.csv`: one row per tackle. `play_id, match_id, number, team_id, clock, score_for, score_against,
+  set_number, set_start, tackle, x, y, end_x, end_y, result, line_break, clip_start, clip_end`
+- `play_actions.csv`: what happened inside each play, in order. `play_id, number, type, kind, team_id,
+  player_id, other_player_id, x, y, end_x, end_y, outcome, clock, seconds, defenders, contact, reason, reason_by`
+- `spells.csv`: when each player was on the field. `match_id, player_id, seconds_on, seconds_off`
+
+`clock` is match seconds from 0 to 4800. Positions are metres from the view of the team with the
+ball: `x` from its own try line, `y` from its left touchline. `seconds` is the play-the-ball time or
+the time a kick is in the air. The allowed types, kinds and outcomes are in `actions.py`.
+
 Leave a statistic blank, or leave out its column, when the source does not have it.
 The app shows "–" instead of zero.
 
@@ -107,6 +138,11 @@ The app shows "–" instead of zero.
 - Position means the position played in that match, so a bench player counts as Interchange.
 - Averages leave out players with few games, and rates such as tackle efficiency
   need a minimum number of attempts. The leaderboard page states the minimum used.
+- A fast play-the-ball is under 3 seconds and a slow one 4 or more. Heavy recent work is 8 or more tackles
+  and runs in 10 minutes. These limits, in `actions.py`, are guesses for coaches to correct.
+- Line speed, line depth, line width and attack depth need player positions. `python manage.py add-tracks FOLDER NEW_FOLDER`
+  works them out from the folder's `tracks` files, and needs `pip install numpy`. Then import the new folder.
+- A kick is "won" when the kicking team scores, gets the ball back, or forces a drop-out, an error or a 40/20.
 - A trend must be big enough to matter and so clear that luck would produce it in fewer than 1 in 1,000 comparisons.
   A change can start at any game with 6 on each side. Weaker differences are early signs. The 10% limit for metres,
   and the advice shown with each trend, are guesses for coaches to correct.
@@ -118,4 +154,4 @@ The app shows "–" instead of zero.
 ## Not built yet
 
 There are no logins, so run it on your own computer only. Finals are supported by the
-format but not in the sample. There is no play-by-play or location data.
+format but not in the sample.
