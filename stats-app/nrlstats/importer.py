@@ -106,6 +106,7 @@ FILES = {
         "stage": _one_of(["regular", "finals"]), "date": _date,
         "home_team_id": _text, "away_team_id": _text,
         "home_score": _integer, "away_score": _integer, "weather": _optional(_one_of(["Dry", "Wet"])),
+        "venue": _optional(_text),
     },
     "byes": {"season": _integer, "round": _integer, "team_id": _text},
     "player_match_stats": {
@@ -146,7 +147,7 @@ OPTIONAL_COLUMNS = {
     "jersey", *RAW_STATS, "score_for", "score_against", "set_start", "tackle", "x", "y", "end_x", "end_y",
     "result", "line_break", "clip_start", "clip_end", "kind", "other_player_id", "outcome", "seconds", "defenders",
     "contact", "reason", "reason_by", "closest", "closest_player_id",
-    "weather", "end_clock", "ended_by", "contact_x", "contested", "restart", "line_back", "line_width", "line_speed", "attack_back",
+    "weather", "venue", "end_clock", "ended_by", "contact_x", "contested", "restart", "line_back", "line_width", "line_speed", "attack_back",
     "distance", "high_speed_metres", "sprints", "top_speed",
 }
 KEYS = {
@@ -433,8 +434,8 @@ def import_folder(folder, db_path, add=False):
             db.execute("PRAGMA foreign_keys = ON")
             db.executescript(SCHEMA.read_text(encoding="utf-8"))
             db.execute(
-                "INSERT INTO source VALUES (1, ?, ?, ?, ?)",
-                (source["name"], source["is_sample"], source.get("terms_url"),
+                "INSERT INTO source VALUES (1, ?, ?, ?, ?, ?)",
+                (source["name"], source["is_sample"], source.get("terms_url"), source.get("may_share") is True,
                  datetime.now(timezone.utc).isoformat(timespec="seconds")),
             )
             for name, columns in FILES.items():

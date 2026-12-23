@@ -37,6 +37,26 @@
 </form>
 {% endmacro %}
 
+{% macro records_table(records) %}
+{% set draws = records|sum(attribute="drawn") %}
+<div class="scroll bare"><table>
+  <thead><tr><th>Games</th><th class="n">P</th><th class="n">W</th>{% if draws %}<th class="n">D</th>{% endif %}<th class="n">L</th><th class="n">For</th><th class="n">Against</th></tr></thead>
+  <tbody>
+  {% for row in records %}
+    <tr><td>{{ row.label }}</td><td class="n">{{ row.games }}</td><td class="n strong">{{ row.won }}</td>{% if draws %}<td class="n">{{ row.drawn }}</td>{% endif %}<td class="n">{{ row.lost }}</td><td class="n">{{ '%.1f'|format(row.scored) }}</td><td class="n">{{ '%.1f'|format(row.conceded) }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table></div>
+{% endmacro %}
+
+{% macro ranks_list(club, form) %}
+<dl class="tiles">
+  {% for label, value, place in form.ranks(club.team_id) %}
+  <div><dt>{{ label }} per game</dt><dd>{{ '%.1f'|format(value) }} <small>{{ place }} of {{ form.games|length }}</small></dd></div>
+  {% endfor %}
+</dl>
+{% endmacro %}
+
 {% macro pager(page, page_size, total) %}
 {% if total > page_size or page > 1 %}
 <nav class="pager" aria-label="Pages">

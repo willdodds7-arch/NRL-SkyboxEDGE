@@ -4,9 +4,10 @@ A web app for clubs to study opponents and themselves: player pages, team pages
 with a scouting view, a section on opponents' tells, a match-up page for two teams, leaderboards and match pages, all filtered by season and
 round, and by team and position where that makes sense.
 
-**It ships with made-up sample data only.** Every club, player and number is
-invented, and a banner says so on every page. For real matches, tag them yourself from
-video, which is described below.
+**It loads every real NRL result of a season**, finals included, from [TheSportsDB](https://www.thesportsdb.com).
+That source has scores, dates and grounds, but no player statistics or plays, so the pages that need those are
+hidden. To see plays from real matches, tag them from video, which is described below. Made-up data that fills
+every page is still there for trying things out, and a banner on every page says which of the two you are looking at.
 
 ## Run it
 
@@ -17,11 +18,15 @@ cd stats-app
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python manage.py sample          # writes made-up data and loads it
+python manage.py season 2026     # fetches every real result, in about a minute and a half
 python manage.py run             # then open http://127.0.0.1:5000
 ```
 
-To try the play explorer, run `python manage.py sample-plays` in place of `sample`. It
+Run the `season` command again after each round to bring in the new results. `--add` keeps the seasons you already have.
+[TheSportsDB's terms](https://www.thesportsdb.com/docs_terms_of_use.php) (read December 2026) let you store its data while you develop
+an app. Publishing on an app store needs its paid plan.
+
+`python manage.py sample` loads made-up player statistics instead. To try the play explorer, run `python manage.py sample-plays`. It
 loads made-up plays for four clubs. Their names are real, as placeholders, but every
 player, play and result is invented.
 
@@ -41,7 +46,7 @@ Press **B** as each ball is played, and the app times the ruck. Every key is sho
 Every other page then works on those matches, at addresses that start with `/real`. They have their own database, so
 real and made-up plays never mix. Your tags are in `data/real/tagged.db`: back that file up, because nothing else has them.
 
-To fill in the form from a list of results, put a CSV file from [TheSportsDB](https://www.thesportsdb.com) at `data/real/fixtures.csv`,
+The `season` command also fills in the form for you: choose any real result from the list. The list is `data/real/fixtures.csv`,
 with the columns `strSeason, intRound, dateEventLocal, strHomeTeam, strAwayTeam, intHomeScore, intAwayScore`.
 
 Tagging does not record where the other players stood, so practice mode, the quiz, line speed and pressure stay
@@ -59,7 +64,7 @@ npm pack pyodide@314.0.8 && tar xzf pyodide-314.0.8.tgz
 python manage.py preview package     # writes data/preview
 ```
 
-The folder holds the whole database, so the command refuses real data. It does include `data/real/fixtures.csv` if there is one.
+The folder holds the whole database, so the command refuses real data unless `source.json` has `"may_share": true`. It does include `data/real/fixtures.csv` if there is one.
 Matches tagged in a preview are kept only where its host gives the page a database, as Claude artifacts do. Elsewhere the page warns that they will be lost.
 
 Run the tests with `pip install -r requirements-dev.txt` and then `pytest`.
@@ -90,6 +95,8 @@ It also needs logins, each club's data kept separate, a production web server an
 | File | Job |
 | --- | --- |
 | `nrlstats/importer.py` | Checks a folder of CSV files and loads it into the database |
+| `nrlstats/thesportsdb.py` | Fetches a season's real results and writes them in that format |
+| `nrlstats/form.py` | A team's record at home, away, in close games and so on, from results alone |
 | `nrlstats/sample.py` | Writes made-up data in that same CSV format |
 | `nrlstats/schema.sql` | Tables. Statistics are stored per player per match |
 | `nrlstats/stats.py` | The list of positions and statistics, and how each is worked out |
@@ -156,7 +163,7 @@ git: `data/` and `.env` are already ignored.
 - `source.json`: `{"name": "...", "is_sample": false, "terms_url": "https://...", "terms_checked": true}`
 - `teams.csv`: `team_id, name, abbreviation, colour` (colour like `#1f4e79`)
 - `players.csv`: `player_id, name`
-- `matches.csv`: `match_id, season, round, stage, date, home_team_id, away_team_id, home_score, away_score`
+- `matches.csv`: `match_id, season, round, stage, date, home_team_id, away_team_id, home_score, away_score`, and `venue` if known
   (stage is `regular` or `finals`; finals carry on the round numbers)
 - `byes.csv`: `season, round, team_id`
 - `player_match_stats.csv`: `match_id, player_id, team_id, position, jersey`, then the
@@ -233,5 +240,4 @@ The app shows "–" instead of zero.
 
 ## Not built yet
 
-There are no logins, so run it on your own computer only. Finals are supported by the
-format but not in the sample.
+There are no logins, so run it on your own computer only.

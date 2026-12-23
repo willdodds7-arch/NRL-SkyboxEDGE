@@ -28,8 +28,8 @@ UNUSED = ("unittest/", "xmlrpc/", "doctest.py", "pydoc.py", "imaplib.py", "mailb
 ENCODINGS = {"__init__", "aliases", "ascii", "utf_8", "utf_8_sig", "latin_1", "idna", "punycode", "cp437",
              "cp1252", "unicode_escape", "raw_unicode_escape", "utf_16", "utf_32"}
 DESCRIPTION = (
-    "Rugby league statistics web app with made-up sample data. Browse team insights, plays on a field map, "
-    "leaderboards, player and team pages, match pages and a two-team match-up, all with working filters."
+    "Rugby league statistics web app. Browse results, the ladder, team insights, team and match pages "
+    "and a two-team match-up, all with working filters."
 )
 
 
@@ -41,8 +41,9 @@ def write_preview(db_path, engine, folder, fixtures=None):
     if missing:
         raise FileNotFoundError(f"{engine} is not the pyodide package: it has no {', '.join(missing)}")
     with closing(sqlite3.connect(db_path)) as db:
-        if not db.execute("SELECT is_sample FROM source").fetchone()[0]:
-            raise ValueError("A preview holds the whole database, so it is only made from sample data")
+        if not any(db.execute("SELECT is_sample, may_share FROM source").fetchone()):
+            raise ValueError("A preview holds the whole database, so it is only made from sample data,"
+                             " or from a source whose terms let the data be shared")
         data = pack(db)
     if folder.exists():
         shutil.rmtree(folder)

@@ -269,19 +269,29 @@ def by_position(db, filters, team_id, keys, conceded=False):
     return results
 
 
+def has_stats(db):
+    """Whether the source gives player statistics, and not only results."""
+    return db.execute("SELECT 1 FROM player_match_stats LIMIT 1").fetchone() is not None
+
+
 def team_games(db, filters, keys):
-    """One row per team per match, oldest first, with that team's totals."""
-    where, values = _where(filters.only_rounds())
-    columns = ", ".join(f"{aggregate_sql(STATS[key], 'total')} AS {key}" for key in keys)
+    """One row per team per match, oldest first, with that team's totals. The points are from the
+    final score, so they are there even when the source has no player statistics."""
+    columns = "".join(f", {aggregate_sql(STATS[key], 'total')} AS {key}" for key in keys if key != "points")
     return db.execute(
         f"""
-        SELECT s.team_id, s.match_id, m.round, {OPPONENT} AS opponent_id,
-               CASE WHEN m.home_team_id = s.team_id THEN m.home_score ELSE m.away_score END AS scored,
-               CASE WHEN m.home_team_id = s.team_id THEN m.away_score ELSE m.home_score END AS conceded,
-               {columns}
-        {FROM} WHERE {where} GROUP BY s.match_id, s.team_id ORDER BY m.round, m.date, s.match_id
+        WITH sides AS (
+            SELECT *, home_team_id AS team_id, away_team_id AS opponent_id, home_score AS scored, away_score AS conceded
+            FROM matches
+            UNION ALL
+            SELECT *, away_team_id, home_team_id, away_score, home_score FROM matches
+        )
+        SELECT m.team_id, m.match_id, m.round, m.opponent_id, m.scored, m.conceded, m.scored AS points{columns}
+        FROM sides m LEFT JOIN player_match_stats s ON s.match_id = m.match_id AND s.team_id = m.team_id
+        WHERE m.season = ? AND m.round BETWEEN ? AND ?
+        GROUP BY m.match_id, m.team_id ORDER BY m.round, m.date, m.match_id
         """,
-        values,
+        [filters.season, filters.first_round, filters.last_round],
     ).fetchall()
 
 
@@ -329,6 +339,19 @@ def matches(db, filters, team_id=None):
         " ORDER BY round, date, match_id",
         values,
     ).fetchall()
+
+
+def meetings(db, us, them):
+    """Every match between two teams, in all seasons, newest first."""
+    return db.execute(
+        "SELECT * FROM matches WHERE ? IN (home_team_id, away_team_id) AND ? IN (home_team_id, away_team_id)"
+        " ORDER BY date DESC", [us, them]).fetchall()
+
+
+def finals_rounds(db, season):
+    """The round numbers of a season's finals, in order."""
+    return [row[0] for row in db.execute(
+        "SELECT DISTINCT round FROM matches WHERE season = ? AND stage = 'finals' ORDER BY round", [season])]
 
 
 def match(db, match_id):

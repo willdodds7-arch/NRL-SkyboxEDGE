@@ -23,23 +23,29 @@
         <a href="{{ url_for('tagging') }}"{% if request.endpoint in ('tagging', 'tag_match') %} aria-current="page"{% endif %}>Tag matches</a>
       </div>
       {% endif %}
+      {% set stats_here, plays_here = not g.source or g.has_stats, not g.source or has_plays() or g.source.is_sample or tagged %}
       {% for name, links in [
         ('Prepare', [('antistrat', 'Anti-strat', ['antistrat', 'tell', 'sheet', 'quiz', 'practice']), ('matchup', 'Match-up', ['matchup']), ('insights', 'Insights', ['insights'])]),
         ('Plays', [('plays', 'Plays', ['plays', 'play']), ('search', 'Search', ['search', 'similar']), ('playbook', 'Playbook', ['playbook', 'saved_play']), ('analysis_value', 'Analysis', analysis_tabs|map(attribute=0)|list)]),
         ('Season', [('teams', 'Teams', ['teams', 'team']), ('players', 'Players', ['players', 'player']), ('leaderboards', 'Leaderboards', ['leaderboards'])]),
       ] %}
+      {% if plays_here or name != 'Plays' %}
       <div role="group" aria-label="{{ name }}">
-        {% for endpoint, label, section in links %}
+        {% for endpoint, label, section in links if (plays_here or endpoint not in ('antistrat', 'plays', 'search', 'playbook', 'analysis_value')) and (stats_here or endpoint not in ('players', 'leaderboards')) %}
         <a href="{{ url_for(endpoint, season=filters.season if filters else none) }}"{% if request.endpoint in section %} aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
       </div>
+      {% endif %}
       {% endfor %}
     </nav>
-    {% if tagged %}<a class="side-switch" href="/">Made-up season</a>{% elif real_matches %}<a class="side-switch" href="{{ real_matches }}">Real matches</a>{% endif %}
+    {% if tagged %}<a class="side-switch" href="/">Full season</a>{% elif real_matches %}<a class="side-switch" href="{{ real_matches }}">{{ "Real" if not g.source or g.source.is_sample else "Tagged" }} matches</a>{% endif %}
     <button class="theme" type="button" data-theme-switch hidden>Dark mode</button>
   </header>
   {% if g.source and g.source.is_sample %}
   <p class="sample"><span class="wrap"><strong>Sample data.</strong> Every player, play and result on this site is made up. Where a real club is named, it is only a placeholder.</span></p>
+  {% endif %}
+  {% if g.source and not tagged and not g.has_stats %}
+  <p class="sample real"><span class="wrap"><strong>Real results.</strong> Every score here is from {{ g.source.name }}. It has no player statistics or plays, so those pages are hidden.</span></p>
   {% endif %}
   {% if tagged and g.source %}
   <p class="sample real"><span class="wrap"><strong>Real matches, tagged by you.</strong> {% for doc in tagged_so_far() %}{{ doc.words }}{{ '. ' if loop.last else '; ' }}{% endfor %}Trends need several matches before they mean much.</span></p>

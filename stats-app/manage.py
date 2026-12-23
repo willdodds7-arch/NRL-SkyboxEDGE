@@ -1,4 +1,4 @@
-"""Commands: `sample` and `sample-plays` load made-up data, `import FOLDER` loads your own, `run` starts the site."""
+"""Commands: `season` loads a real season's results, `sample` and `sample-plays` load made-up data, `import FOLDER` loads your own, `run` starts the site."""
 
 import argparse
 import sys
@@ -10,6 +10,7 @@ from nrlstats.preview import write_preview
 from nrlstats.sample import write_sample
 from nrlstats.sample_plays import write_play_sample
 from nrlstats.saved import save_all
+from nrlstats.thesportsdb import read_season, write_fixtures, write_season
 
 DATA = Path(__file__).resolve().parent / "data"
 DATABASE = DATA / "nrl.db"
@@ -29,6 +30,9 @@ def load(folder, add=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    fetching = commands.add_parser("season", help="fetch every real result of a season so far. Run it again after each round")
+    fetching.add_argument("year", type=int)
+    fetching.add_argument("--add", action="store_true", help="keep the seasons already loaded")
     commands.add_parser("sample", help="write made-up data to data/sample and import it")
     commands.add_parser("sample-plays", help="the same for four clubs, with every play, for the play explorer")
     importing = commands.add_parser("import", help="load a folder of CSV files, replacing the current data")
@@ -47,7 +51,17 @@ def main():
     running.add_argument("--debug", action="store_true", help="reload when code changes")
     args = parser.parse_args()
 
-    if args.command == "sample":
+    if args.command == "season":
+        print("Fetching results from TheSportsDB. This takes about a minute and a half.")
+        folder = DATA / f"season-{args.year}"
+        try:
+            matches = read_season(args.year)
+            write_season(args.year, folder, matches)
+            write_fixtures(args.year, DATA / "real" / "fixtures.csv", matches)
+        except (OSError, ValueError) as problem:
+            sys.exit(f"Nothing was imported. {problem}")
+        load(folder, args.add)
+    elif args.command == "sample":
         write_sample(DATA / "sample")
         load(DATA / "sample")
     elif args.command == "sample-plays":
