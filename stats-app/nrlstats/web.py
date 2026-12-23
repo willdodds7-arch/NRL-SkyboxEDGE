@@ -2,12 +2,14 @@
 
 import math
 import sqlite3
+from functools import wraps
+from itertools import groupby
 from pathlib import Path
 
 from flask import Flask, abort, g, render_template, request, url_for
 from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
-from . import analysis_pages, antistrat_pages, insights, matchup, play_pages, playbook_pages, queries, search_pages, tag_pages
+from . import analysis_pages, antistrat_pages, form, insights, matchup, play_pages, playbook_pages, queries, search_pages, tag_pages
 from .importer import ImportFailed
 from .queries import Filters
 from .stats import MODES, POSITIONS, STATS, format_value
@@ -64,6 +66,7 @@ def create_app(db_path, store=None):
         g.db.row_factory = sqlite3.Row
         g.source = queries.source(g.db)
         g.seasons = queries.seasons(g.db)
+        g.has_stats = queries.has_stats(g.db)
         g.teams = {row["team_id"]: row for row in queries.teams(g.db)}
         return None
 
@@ -79,7 +82,7 @@ def create_app(db_path, store=None):
                 "real_matches": app.config.get("REAL_MATCHES")}
 
     app.jinja_env.filters["ink"] = readable_ink
-    app.jinja_env.globals.update(show=show, page_link=page_link, team_rows=team_rows)
+    app.jinja_env.globals.update(show=show, page_link=page_link, team_rows=team_rows, round_words=round_words)
 
     app.add_url_rule("/", "home", home)
     app.add_url_rule("/leaderboards", "leaderboards", leaderboards)
@@ -143,6 +146,22 @@ def team_rows(team_ids):
     return [g.teams[team_id] for team_id in team_ids.split(",")]
 
 
+def round_words(game):
+    """What a match's round is called, such as "Round 4" or "Grand final"."""
+    if game["stage"] == "regular":
+        return f"Round {game['round']}"
+    week = queries.finals_rounds(g.db, game["season"]).index(game["round"]) + 1
+    return "Grand final" if week == 4 else f"Finals week {week}"
+
+
+def needs_stats(page):
+    """For pages about players: says so when the source has results only."""
+    @wraps(page)
+    def checked(*args, **kwargs):
+        return page(*args, **kwargs) if g.has_stats else render_template("results_only.html")
+    return checked
+
+
 def show(key, value, mode="total"):
     return format_value(STATS[key], value, mode)
 
@@ -172,17 +191,20 @@ def axis_top(value):
 
 def home():
     filters = read_filters(team=False, position=False)
-    latest = queries.matches(
-        g.db, Filters(filters.season, filters.last_round, filters.last_round))
+    # With results only, the results are the page, so show every round.
+    first = filters.last_round if g.has_stats else filters.first_round
+    games = queries.matches(g.db, Filters(filters.season, first, filters.last_round))
+    rounds = [(round_words(each[0]), each) for _, group in groupby(games, key=lambda row: row["round"]) if (each := list(group))][::-1]
     boards = [
         (STATS[key], mode, queries.leaderboard(g.db, filters, STATS[key], mode, limit=5)[0])
         for key, mode in HEADLINE_BOARDS
-    ]
+    ] if g.has_stats else []
     return render_template(
-        "home.html", map=play_pages.field_map(filters, [("", "", "by all teams", {})]), boards=boards, latest=latest, ladder=queries.ladder(g.db, filters)[:8],
+        "home.html", rounds=rounds, map=play_pages.field_map(filters, [("", "", "by all teams", {})]), boards=boards, ladder=queries.ladder(g.db, filters)[:None if not g.has_stats else 8],
         **filter_context(filters))
 
 
+@needs_stats
 def leaderboards():
     filters = read_filters()
     stat = STATS[read_choice("stat", STATS, "run_metres")]
@@ -205,6 +227,7 @@ def leaderboards():
         min_games_options=MIN_GAMES, **filter_context(filters))
 
 
+@needs_stats
 def players():
     filters = read_filters()
     search = request.args.get("q", "").strip()[:60]
@@ -215,6 +238,7 @@ def players():
         search=search, **filter_context(filters))
 
 
+@needs_stats
 def player(player_id):
     person = queries.player(g.db, player_id) or abort(404)
     filters = read_filters(team=False)
@@ -267,7 +291,7 @@ def team(team_id):
     squad, _ = queries.player_list(g.db, squad_filters, limit=200)
     return render_template(
         "team.html", club=club, map=play_pages.field_map(filters, play_pages.team_sides(team_id)), results=results, margins=margins, top=top, place=place,
-        record=table[place - 1] if place else None, squad=squad, tiles=TEAM_TILES,
+        record=table[place - 1] if place else None, squad=squad, tiles=TEAM_TILES, form=form.Form(g.db, filters.only_rounds()),
         ranks=queries.team_ranks(g.db, filters, team_id, SCOUTING),
         by_position=[
             queries.by_position(g.db, filters, team_id, BY_POSITION, conceded=conceded)
@@ -297,7 +321,7 @@ def insights_page():
     chosen = [filters.team] if filters.team else list(season.games)
     changes = sorted((change for team_id in chosen for change in season.changes(team_id)), key=lambda change: change.order)
     enough = [team_id for team_id in chosen if len(season.games.get(team_id, [])) >= 2 * insights.CHANGE_GAMES]
-    compared = len(insights.TOPICS) * len(enough)
+    compared = len(season.topics()) * len(enough)
     return render_template(
         "insights.html", changes=changes, compared=compared, by_chance=compared * insights.CHANCE,
         winning=season.winning_pattern(filters.team) if filters.team else [], rules=insights,
@@ -321,7 +345,7 @@ def matchup_page():
         ("they-make", "They make", f"by {their_name}", {"team": them}),
         ("we-allow", "We allow", f"against {our_name}", {"vs": us})])
     return render_template(
-        "matchup.html", us=g.teams[us], them=g.teams[them], map=field, ours=ours, theirs=theirs,
+        "matchup.html", us=g.teams[us], them=g.teams[them], map=field, ours=ours, theirs=theirs, meetings=queries.meetings(g.db, us, them), form=form.Form(g.db, filters),
         attack=attack, threats=threats, starters=matchup.STARTERS, flag_at=matchup.FLAG_AT,
         needed=needed, we_make=line_breaks(us, False), we_concede=line_breaks(us, True),
         they_make=line_breaks(them, False), they_concede=line_breaks(them, True),

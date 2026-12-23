@@ -10,7 +10,9 @@
 <p>This side of the app fills up as you tag real matches from video. <a href="{{ url_for('tagging') }}">Tag a match</a></p>
 {% else %}
 <h1>No data yet</h1>
-<p>Load the made-up sample data, then refresh this page:</p>
+<p>Load the real results of a season, then refresh this page:</p>
+<pre>python manage.py season 2026</pre>
+<p>Or load made-up data, which fills every page:</p>
 <pre>python manage.py sample</pre>
 {% endif %}
 {% endblock %}

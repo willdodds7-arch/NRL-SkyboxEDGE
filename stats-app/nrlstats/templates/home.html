@@ -27,10 +27,11 @@
   </div>
   <div class="middle">
 {% if map %}{{ map_card(map) }}{% endif %}
+  {% for name, games in rounds %}
   <section class="card">
-    <h2>Round {{ filters.last_round }} results</h2>
+    <h2>{{ name }} result{{ "s" if games|length != 1 }}</h2>
     <ul class="results flat">
-      {% for row in latest %}
+      {% for row in games %}
       {% set home, away = g.teams[row.home_team_id], g.teams[row.away_team_id] %}
       <li><a href="{{ url_for('match', match_id=row.match_id) }}">
         <span>{{ chip(home) }} {{ home.name }}</span><strong>{{ row.home_score }}–{{ row.away_score }}</strong><span>{{ chip(away) }} {{ away.name }}</span>
@@ -38,6 +39,7 @@
       {% endfor %}
     </ul>
   </section>
+  {% endfor %}
 <div class="boards">
   {% for stat, mode, rows in boards %}
   <section class="card">

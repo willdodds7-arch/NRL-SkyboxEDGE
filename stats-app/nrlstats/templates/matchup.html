@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_parts.html" import chip, player_link, filter_bar with context %}
+{% from "_parts.html" import chip, player_link, filter_bar, records_table, ranks_list with context %}
 {% from "_map.html" import map_card, kept with context %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
 {% block title %}{{ us.name }} against {{ them.name }}{% endblock %}
@@ -37,10 +37,11 @@
   {{ kept() }}
 {% endcall %}
 {% if has_looks() %}<p><a class="button" href="{{ antistrat_link('antistrat', filters, us.team_id, them.team_id) }}">See how to read {{ them.name }}</a></p>{% endif %}
-<p class="note"><strong>How a mismatch is scored is a first guess.</strong> It averages the attacker's rating for line breaks, tackle breaks and run metres with how poor the defender's rating is for tackle efficiency. 50 is even, and {{ flag_at }} or more is listed. Ratings run from 0 to 100 against everyone in the same position. Size, speed, fatigue and side of the field are not in the data yet, so either winger may be shown against either winger.</p>
+{% if g.has_stats %}<p class="note"><strong>How a mismatch is scored is a first guess.</strong> It averages the attacker's rating for line breaks, tackle breaks and run metres with how poor the defender's rating is for tackle efficiency. 50 is even, and {{ flag_at }} or more is listed. Ratings run from 0 to 100 against everyone in the same position. Size, speed, fatigue and side of the field are not in the data yet, so either winger may be shown against either winger.</p>{% endif %}
   </div>
   <div class="middle">
 {% if map %}{{ map_card(map) }}{% endif %}
+{% if g.has_stats %}
 <section class="card">
   <h2>Position by position</h2>
   <div class="scroll bare"><table>
@@ -72,8 +73,31 @@
   </table></div>
   <p class="note">Per game, with the difference from an average team. Blue in both of the first two columns is a chance for us. Red in both of the last two is a danger.</p>
 </section>
+{% endif %}
+{% if not g.has_stats %}
+{% for club in (us, them) %}
+<section class="card">
+  <h2>{{ chip(club) }} When {{ club.name }} win</h2>
+  {{ ranks_list(club, form) }}
+  {{ records_table(form.records(club.team_id)) }}
+</section>
+{% endfor %}
+<p class="note">For and Against are points per game, and 1 of {{ form.games|length }} is best. Small groups swing on one result, so treat fewer than 6 games as a hint.</p>
+{% endif %}
   </div>
   <div>
+<section class="card">
+  <h2>When they have met</h2>
+  {% if meetings %}
+  <ul class="results flat">
+    {% for row in meetings %}
+    {% set home, away = g.teams[row.home_team_id], g.teams[row.away_team_id] %}
+    <li><a href="{{ url_for('match', match_id=row.match_id) }}" title="{{ round_words(row) }}, {{ row.season }}"><span>{{ chip(home) }}</span><strong>{{ row.home_score }}–{{ row.away_score }}</strong><span>{{ chip(away) }}</span></a></li>
+    {% endfor %}
+  </ul>
+  {% else %}<p>They have not met in this data.</p>{% endif %}
+</section>
+{% if g.has_stats %}
 <section class="card answer">
   <h2>Where we can go at them</h2>
   {{ mismatch_list(attack, us, them) }}
@@ -82,6 +106,7 @@
   <h2>Where they can come at us</h2>
   {{ mismatch_list(threats, them, us) }}
 </section>
+{% endif %}
   </div>
 </div>
 {% endblock %}

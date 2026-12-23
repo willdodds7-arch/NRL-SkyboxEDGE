@@ -1,18 +1,21 @@
 {% extends "base.html" %}
 {% from "_parts.html" import chip, team_link, player_link with context %}
 {% set home, away = sides[0], sides[1] %}
+{% set lines_known = home[2] or away[2] %}
 {% from "_analysis.html" import flow_chart with context %}
 {% from "_map.html" import map_card with context %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='analysis.css') }}">{% endblock %}
 {% block title %}{{ home[0].name }} v {{ away[0].name }}{% endblock %}
 {% block content %}
-<div class="stage">
+{% set side_by_side = not lines_known and not map %}
+<div class="stage{{ " two" if side_by_side }}">
   <div>
 <header class="top-line">
   <h1 class="versus-score">{% for club, score, _ in sides %}<span>{{ club.name }}</span> <strong>{{ score }}</strong> {% endfor %}</h1>
-  <p class="under">{{ 'Finals round' if game.stage == 'finals' else 'Round' }} {{ game.round }}, season {{ game.season }}, played {{ game.date }}</p>
+  <p class="under">{{ round_words(game) }}, season {{ game.season }}, played {{ game.date }}{% if game.venue %} at {{ game.venue }}{% endif %}</p>
   {% if map %}<p><a href="{{ url_for('plays', season=game.season, match=game.match_id, type='pass') }}">See every play from this match</a></p>{% endif %}
 </header>
+{% if lines_known %}
 <section class="card">
   <h2>Team comparison</h2>
   <table class="versus">
@@ -24,8 +27,9 @@
     </tbody>
   </table>
 </section>
+{% endif %}
   </div>
-  <div class="middle">
+  {% if not side_by_side %}<div class="middle">
 {% if map %}{{ map_card(map) }}{% endif %}
 {% set flow = match_flow(game) %}
 {% if flow %}
@@ -35,7 +39,7 @@
   <p class="note">The further the line is from the middle, the more that team had gained in recent minutes, in points. <a href="{{ url_for('analysis_flow', season=game.season, match=game.match_id) }}">See the biggest swings and the plays behind them</a></p>
 </section>
 {% endif %}
-{% for club, score, lines in sides %}
+{% for club, score, lines in sides if lines %}
 <section class="card">
   <h2>{{ team_link(club, game.season) }}</h2>
   <div class="scroll bare"><table>
@@ -48,8 +52,8 @@
   </table></div>
 </section>
 {% endfor %}
-  </div>
-  <div>
+  </div>{% endif %}
+  <div{% if side_by_side %} class="middle"{% endif %}>
     {% for club, items in unusual %}
     <section class="card">
       <h2>What was different for {{ club.name }}</h2>

@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Results only{% endblock %}
+{% block content %}
+<h1>This data has results only</h1>
+<p>{{ g.source.name }} gives every score, date and ground, but nothing about players or plays, so this page has nothing real to show.</p>
+<p><a href="{{ url_for('teams') }}">Teams</a>, <a href="{{ url_for('insights') }}">Insights</a> and the <a href="{{ url_for('matchup') }}">match-up</a> work from results.{% if real_matches %} To see plays from a real match, <a href="{{ real_matches }}">tag it from video</a>.{% endif %}</p>
+{% endblock %}

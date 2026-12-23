@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_parts.html" import chip, player_link, filter_bar, tiles as stat_tiles with context %}
+{% from "_parts.html" import chip, player_link, filter_bar, records_table, ranks_list, tiles as stat_tiles with context %}
 {% from "_map.html" import map_card, kept with context %}
 {% block title %}{{ club.name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
@@ -10,7 +10,7 @@
       <h1>{{ chip(club) }} {{ club.name }}</h1>
       {% if record %}<p>Place {{ place }} on the ladder: {{ record.won }} won, {{ record.drawn }} drawn, {{ record.lost }} lost, points difference {{ '%+d'|format(record.difference) }}</p>{% endif %}
     </header>
-    {% call filter_bar(filters, season_options, round_options, none, positions) %}{{ kept() }}{% endcall %}
+    {% call filter_bar(filters, season_options, round_options, none, positions if g.has_stats else none) %}{{ kept() }}{% endcall %}
     <ul class="links">
       <li><a href="{{ url_for('matchup', them=club.team_id, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">Match them up against another team</a></li>
       <li><a href="{{ url_for('insights', team=club.team_id, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">See their trends</a></li>
@@ -47,6 +47,12 @@
   </div>
   <p class="note">Above the line is a win and below is a loss. A gap is a bye or a draw. Select a column to open the match.</p>
 </section>
+<section class="card">
+  <h2>When {{ club.name }} win</h2>
+  {{ records_table(form.records(club.team_id)) }}
+  <p class="note">For and Against are points per game. The top 8 is the ladder for these rounds. Matches at a neutral ground count as home for the side listed first. Small groups swing on one result, so treat fewer than 6 games as a hint.</p>
+</section>
+{% if g.has_stats %}
   {% for heading, first, mark, cells in [
     ('Where ' ~ club.name ~ ' threaten', 'Position', 'good', by_position[0]),
     ('Where ' ~ club.name ~ ' leak', 'Opposing', 'poor', by_position[1])] %}
@@ -74,12 +80,16 @@
       </tbody>
     </table></div>
   </section>
+{% endif %}
 {% else %}
 <p class="empty">{{ club.name }} has no games in these rounds.</p>
 {% endif %}
   </div>
   <div>
-{% if results %}
+{% if results and not g.has_stats %}
+{{ ranks_list(club, form) }}
+<p class="note">1 is best: most scored, or fewest conceded.</p>
+{% elif results %}
 {{ stat_tiles(tiles, totals) }}
 <section class="card">
   <h2>Where {{ club.name }} rank</h2>

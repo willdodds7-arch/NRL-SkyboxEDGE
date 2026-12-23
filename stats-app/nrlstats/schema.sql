@@ -4,6 +4,7 @@ CREATE TABLE source (
     name TEXT NOT NULL,
     is_sample INTEGER NOT NULL CHECK (is_sample IN (0, 1)),
     terms_url TEXT,
+    may_share INTEGER NOT NULL DEFAULT 0, -- 1 if the terms let a copy of the data go in a preview
     imported_at TEXT NOT NULL
 );
 
@@ -33,6 +34,7 @@ CREATE TABLE matches (
     home_rest INTEGER,
     away_rest INTEGER,
     weather TEXT CHECK (weather IN ('Dry', 'Wet')),
+    venue TEXT,
     CHECK (home_team_id <> away_team_id)
 );
 CREATE INDEX matches_season_round ON matches (season, round);

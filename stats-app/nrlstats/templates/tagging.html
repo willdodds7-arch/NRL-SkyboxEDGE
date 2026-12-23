@@ -23,9 +23,9 @@
 <section class="card">
   <h2>Add a match</h2>
   {% if problem %}<p class="problem" role="alert">{{ problem }}.</p>{% endif %}
-  {% if fixtures %}<label class="wide">Fill in from a 2026 result
+  {% if fixtures %}<label class="wide">Fill in from a real result
     <select data-fixtures><option value="">Choose a match</option>{% for row in fixtures %}<option value="{{ row|tojson|forceescape }}">Round {{ row.round }}: {{ clubs[row.home][1] }} {{ row.home_score }}–{{ row.away_score }} {{ clubs[row.away][1] }}</option>{% endfor %}</select></label>
-  <p class="note">Results from <a href="https://www.thesportsdb.com">TheSportsDB.com</a>. A few of its dates look wrong, so check the date.</p>{% endif %}
+  <p class="note">Results from <a href="https://www.thesportsdb.com">TheSportsDB.com</a>.</p>{% endif %}
   <form class="tag-form" method="post" action="{{ url_for('tagging') }}" data-new-match>
     {% for name, label in [('home', 'Home team'), ('away', 'Away team')] %}<label>{{ label }}<select name="{{ name }}" required><option value="">Choose</option>{% for key, club in clubs.items() %}<option value="{{ key }}"{% if form[name] == key %} selected{% endif %}>{{ club[1] }}</option>{% endfor %}</select></label>{% endfor %}
     <label>Season<input name="season" inputmode="numeric" value="{{ form.season or this_year }}" required></label>

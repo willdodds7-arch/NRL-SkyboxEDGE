@@ -133,6 +133,7 @@ tbody tr:hover { background: color-mix(in srgb, var(--link) 7%, transparent); }
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: 1rem; margin: 0; padding: .95rem; background: var(--surface); border: 1px solid var(--hair); border-radius: var(--radius); box-shadow: var(--raised); }
 .tiles div { display: flex; flex-direction: column; justify-content: space-between; }
 .tiles dt { color: var(--soft); font-size: .8125rem; line-height: 1.3; }
+.tiles dd small { color: var(--soft); font-size: .8125rem; font-weight: 500; }
 .tiles dd { margin: .2rem 0 0; font: 700 1.6rem/1.2 var(--title); font-variant-numeric: tabular-nums; }
 
 .chart { display: grid; grid-template-columns: auto 1fr; gap: .35rem .5rem; }

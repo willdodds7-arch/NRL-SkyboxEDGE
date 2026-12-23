@@ -28,7 +28,7 @@
 {% macro listed(found, first_group, second_group) %}
 {% set trends, signs = found|selectattr('is_trend')|list, found|rejectattr('is_trend')|list %}
 {% if trends %}<ul class="insights">{% for change in trends %}{{ insight(change, first_group, second_group) }}{% endfor %}</ul>{% endif %}
-{% if filters.team and signs %}
+{% if (filters.team or not g.has_stats) and signs %}
 <h3>Early signs, nearest to a trend first</h3>
 <ul class="insights">{% for change in signs[:rules.SIGNS_SHOWN] %}{{ insight(change, first_group, second_group) }}{% endfor %}</ul>
 {% if signs|length > rules.SIGNS_SHOWN %}
@@ -61,9 +61,9 @@
   <p class="empty">{% if compared %}No trends: nothing has changed by clearly more than luck would.{% else %}Too few games to find a trend. It takes {{ 2 * rules.CHANGE_GAMES }} in the chosen rounds.{% endif %}</p>
   {% endif %}
   {{ listed(changes, 'earlier games', 'recent games') }}
-  <p class="note">{% if compared %}{{ compared }} comparisons were made, so expect about {{ '%.1f'|format(by_chance) if by_chance >= 0.1 else '%.2f'|format(by_chance) }} to pass as trends by luck alone. {% endif %}{% if not filters.team %}Choose a team to see its early signs and what happened in its wins. {% endif %}Dark columns are the games since the change began and pale ones the games before it. Opponents' strength is allowed for.</p>
+  <p class="note">{% if compared %}{{ compared }} comparisons were made, so expect about {{ '%.1f'|format(by_chance) if by_chance >= 0.1 else '%.2f'|format(by_chance) }} to pass as trends by luck alone. {% endif %}{% if not filters.team and g.has_stats %}Choose a team to see its early signs and what happened in its wins. {% endif %}Dark columns are the games since the change began and pale ones the games before it. Opponents' strength is allowed for.</p>
 </section>
-{% if filters.team %}
+{% if filters.team and g.has_stats %}
 <section>
   <h2>What happened in their wins</h2>
   {% if not winning|selectattr('is_trend')|list %}

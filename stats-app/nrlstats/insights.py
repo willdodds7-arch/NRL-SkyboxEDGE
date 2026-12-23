@@ -58,6 +58,12 @@ class Topic:
 
 
 TOPICS = [
+    Topic("points", False, "points scored", True,
+          "Their attack has gone quiet. Make them score the long way and do not hand them field position.",
+          "Their attack is on a run. Check on video where the tries come from before choosing your edges."),
+    Topic("points", True, "points scored", False,
+          "Their defence is leaking. Back your attack and keep the ball in play.",
+          "They are hard to score against. Take the points on offer, including penalty goals."),
     Topic("run_metres", False, "run metres", True,
           "Kick long and make them start sets deep, and see if they can still run it out.",
           "Get numbers into the first three tackles of each set to slow their start."),
@@ -264,6 +270,11 @@ class Season:
                     label = "Strong trend"
         return label, likely, strength, cut
 
+    def topics(self):
+        """The topics that the source has numbers for."""
+        return [topic for topic in TOPICS
+                if any(row[topic.key] is not None for games in self.games.values() for row in games)]
+
     def changes(self, team_id):
         """What is different in the team's recent games, whenever that began."""
         found = []
@@ -279,6 +290,8 @@ class Season:
         """What separates this team's wins from its losses more, or less, than it does for other teams."""
         found = []
         for topic in TOPICS:
+            if topic.key == "points":
+                continue  # scoring more is what winning is
             groups = {(ours, won): [] for ours in (True, False) for won in (True, False)}
             for club in self.games:
                 for point in self.points(club, topic):
