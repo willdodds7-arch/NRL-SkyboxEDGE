@@ -182,3 +182,45 @@ def test_unfinished_matches_are_left_out(tmp_path):
     (tmp_path / "2026" / "r01-a.json").write_text(json.dumps(doc))
     with pytest.raises(ValueError, match="No finished matches"):
         nrlcom.write_season([2026], tmp_path, tmp_path / "csv")
+
+
+def test_a_refusal_is_not_taken_for_a_missing_player_page(tmp_path):
+    web = Web()
+
+    def refusing(address):
+        if "/players/500011" in address:
+            raise urllib.error.HTTPError(address, 403, "Forbidden", {}, None)
+        return web(address)
+    with pytest.raises(urllib.error.HTTPError):
+        nrlcom.fetch_profiles(tmp_path, refusing, 0, lambda _words: None)
+
+
+def test_the_app_says_its_own_name(monkeypatch):
+    asked = []
+
+    class Answer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            pass
+
+        def read(self):
+            return b"fine"
+    monkeypatch.setattr("urllib.request.urlopen", lambda request, timeout: asked.append(request) or Answer())
+    assert nrlcom.ask("https://example.com") == "fine"
+    assert asked[0].get_header("User-agent") == "nrl-stats-app/1.0"
+
+
+def test_a_squad_list_without_its_players_is_asked_for_again(tmp_path):
+    web, lists = Web(), []
+
+    def forgetful(address):
+        if "/players/data" in address and address.endswith("=500011"):
+            lists.append(address)
+            if len(lists) < 3:
+                return json.dumps({"profileGroups": [{"title": ""}]})
+        return web(address)
+    nrlcom.fetch_profiles(tmp_path, forgetful, 0, lambda _words: None)
+    assert len(lists) == 3
+    assert "/players/500011/" in json.loads((tmp_path / "profiles.json").read_text())

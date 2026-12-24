@@ -57,7 +57,7 @@ def main():
     args = parser.parse_args()
 
     if args.command == "season":
-        print("NRL.com's terms allow personal, non-commercial use only. NRL.com may refuse: see README.md.")
+        print("NRL.com's terms allow personal, non-commercial use only. The first time takes about 20 minutes.")
         folder = DATA / "nrlcom"
         try:
             for year in args.years:

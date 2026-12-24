@@ -19,15 +19,15 @@ cd stats-app
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python manage.py season 2026     # fetches every real match. See the note on NRL.com below
+python manage.py season 2026     # fetches every real match. The first time takes about 20 minutes
 python manage.py run             # then open http://127.0.0.1:5000
 ```
 
 Name every season you want each time, such as `season 2024 2025 2026`. What was fetched is kept in `data/nrlcom`, so running it again
 after a round asks only for the new matches.
 
-**NRL.com may refuse this command.** In December 2026 its bot protection answered Python's built-in downloader with an error 403.
-Matches already in `data/nrlcom` still load. `python manage.py results 2026` does not use NRL.com.
+The command tells NRL.com that it is `nrl-stats-app/1.0`, because the site refuses Python's default name, and waits between requests.
+If NRL.com refuses it with an error 403, stop and ask the NRL. What is already in `data/nrlcom` stays there.
 
 ### Where the data comes from
 
