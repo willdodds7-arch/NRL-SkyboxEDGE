@@ -1,0 +1,110 @@
+/* The simple pages: one column, one idea at a time, and a coach's magnet board for every picture. */
+.simple { max-width: 62rem; margin-inline: auto; font-size: 1.0625rem; }
+.simple h1 { margin: 0 0 .5rem; font-size: clamp(2rem, 6vw, 3.1rem); line-height: 1.05; }
+.simple h2 { margin: 0 0 .8rem; font-size: 1.5rem; }
+.simple section { margin-top: 2.25rem; }
+.ask p { margin: 0 0 .5rem; max-width: 42rem; }
+.swap, .next { display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; align-items: center; }
+.simple a:not(.button, .clubs a), .simple .link, .fold summary { display: inline-block; padding-block: .3rem; }
+.ask p a:not(.button), .calls a { padding-block: 0; }
+.link { border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
+
+.clubs { list-style: none; margin: 1.5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 46%), 1fr)); gap: .7rem; }
+.clubs a { display: flex; align-items: center; min-height: 4rem; padding: .6rem 1rem; border-radius: 10px; box-shadow: var(--raised-small); font: 600 1.25rem/1.15 var(--title); text-decoration: none; }
+.clubs a:hover { text-decoration: underline; }
+
+.calls { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+.call { display: grid; grid-template-columns: 1fr; background: var(--surface); border-radius: var(--radius); box-shadow: var(--raised); overflow: hidden; }
+.call > div { padding: 1rem 1.1rem 1.1rem; align-self: center; }
+.call h3 { margin: 0 0 .35rem; font-size: 1.5rem; line-height: 1.15; }
+.call p { margin: 0; max-width: 38rem; }
+.call .whose { font-weight: 600; color: var(--soft); }
+.call .odds { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6rem; margin-top: .6rem; color: var(--soft); font-size: .9rem; }
+.pips { display: inline-flex; gap: 3px; }
+.pips i { width: 7px; height: 13px; border-radius: 2px; background: var(--line); }
+.pips .on { background: var(--bar); }
+@media (min-width: 44rem) { .call { grid-template-columns: 20rem 1fr; } .call > div { padding: 1.1rem 1.5rem; } }
+
+.board-picture { display: block; width: 100%; height: 100%; max-height: 13rem; background: var(--turf); }
+.watch .board-picture { background: light-dark(#8d3140, #6d2733); }
+.news .board-picture { background: light-dark(#3a4768, #2c3650); }
+.board-picture text { font-family: var(--title); font-weight: 700; text-anchor: middle; fill: #fff; }
+.board-picture .lines path { fill: none; stroke: #ffffff38; stroke-width: 1.5; }
+.board-picture .dash { stroke-dasharray: 5 6; }
+.magnet circle { fill: #ffffff2e; stroke: #ffffff8a; stroke-width: 1.2; }
+.magnet.lit circle { fill: var(--look); stroke: none; }
+.magnet.lit text { fill: #1b2338; }
+.spot { fill: #ffffff66; }
+.arrow { fill: none; stroke: var(--look); stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.board-picture .name { font-size: 17px; }
+.board-picture .big { font-size: 21px; }
+.board-picture .small { font-size: 14px; font-weight: 600; }
+.board-picture .end { font-size: 14px; font-weight: 600; text-anchor: start; }
+.board-picture .last { text-anchor: end; }
+.block { fill: #ffffff66; }
+.block.lit { fill: var(--look); }
+
+.plain { margin: 1rem 0 0; max-width: 42rem; }
+.fold { margin-top: 1.5rem; }
+.fold summary, .all > summary { cursor: pointer; color: var(--link); font-weight: 600; }
+.fold p { max-width: 42rem; margin: .5rem 0; }
+
+/* The short answer at the top of a page, with everything else folded under it. */
+.short-list { list-style: none; margin: 1.25rem 0 0; padding: 0; display: grid; gap: .6rem; }
+.short-list li { display: grid; grid-template-columns: 1.6rem 1fr; gap: .6rem; padding: .8rem 1rem; background: var(--surface); border-radius: var(--radius); box-shadow: var(--raised-small); font-size: 1.15rem; }
+.short-list svg { width: 1.6rem; height: 1.6rem; }
+.short-list small { display: block; min-width: 0; font-size: .95rem; color: var(--soft); }
+.up path { stroke: var(--bar); } .down path { stroke: var(--loss); }
+.short-list path { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.all { margin-top: 2rem; }
+.all > summary { max-width: 62rem; margin-inline: auto; padding: .8rem 1rem; border-radius: 10px; background: var(--surface); box-shadow: var(--raised-small); }
+.all[open] > summary { margin-bottom: 1rem; }
+main:has(> .all[open]) { max-width: none; }
+.choose-filters { min-width: 0; }
+.choose-filters > summary { cursor: pointer; color: var(--link); padding-block: .3rem; }
+
+.top nav > a { font-weight: 600; }
+.more-pages { position: relative; }
+.more-pages summary { list-style: none; cursor: pointer; padding: .35rem .6rem; border-radius: 9px; }
+.more-pages summary::-webkit-details-marker { display: none; }
+.more-pages summary::after { content: ""; display: inline-block; width: .45em; height: .45em; margin-left: .45em; border: solid currentColor; border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -.2em; }
+.more-pages[open] summary { background: var(--well); }
+.more-pages div { position: absolute; z-index: 5; right: 0; min-width: 14rem; margin: .3rem 0 0; padding: .4rem; display: grid; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 8px 24px light-dark(#1b233840, #00000080); }
+@media (max-width: 40rem) {
+  .top nav { justify-content: space-between; }
+  .top nav > a, .more-pages summary { padding: .55rem .5rem; }
+  .theme { padding: .35rem .6rem; }
+}
+@media print {
+  .top, .skip, .swap, .next, .fold, footer { display: none !important; }
+  .call { grid-template-columns: 13rem 1fr; break-inside: avoid; box-shadow: none; border: 1px solid var(--line); }
+  .board-picture { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .simple { font-size: .95rem; } .simple section { margin-top: 1rem; } .call h3 { font-size: 1.2rem; } .simple h1 { font-size: 1.8rem; }
+}
+
+.round summary { cursor: pointer; }
+.round summary h2 { display: inline; }
+.round .results { margin-top: .6rem; }
+
+/* Moving between pages: the old one fades as the new one settles in. */
+@view-transition { navigation: auto; }
+.top { view-transition-name: menu; }
+::view-transition-old(root) { animation: leave .12s ease-in both; }
+::view-transition-new(root) { animation: arrive .26s cubic-bezier(.2, .8, .3, 1) both; }
+@keyframes leave { to { opacity: 0; } }
+@keyframes arrive { from { opacity: 0; transform: translateY(14px); } }
+.clubs a, .call, .button { transition: transform .15s ease-out, filter .15s ease-out; }
+.clubs a:active, .button:active { transform: scale(.97); }
+@media (hover: hover) { .clubs a:hover { transform: translateY(-2px); filter: brightness(1.08); } }
+/* Each picture makes its point once, when the page opens. */
+@media (prefers-reduced-motion: no-preference) {
+  .magnet.lit { animation: stick .45s .2s cubic-bezier(.3, 1.6, .5, 1) backwards; transform-box: fill-box; transform-origin: center; }
+  .arrow { stroke-dasharray: 130; animation: draw-arrow .5s .25s ease-out backwards; }
+  .block { transform-box: fill-box; transform-origin: bottom; animation: rise .5s .2s cubic-bezier(.2, .8, .3, 1) backwards; }
+}
+@keyframes stick { from { opacity: 0; transform: scale(1.9); } }
+@keyframes draw-arrow { from { stroke-dashoffset: 130; } }
+@keyframes rise { from { transform: scaleY(0); } }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } .clubs a, .call, .button { transition: none; } }
+.in-preview [data-print] { display: none; } /* the preview's viewer refuses to print */
+.ask + .calls { margin-top: 1.25rem; }

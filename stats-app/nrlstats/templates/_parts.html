@@ -12,6 +12,7 @@
 
 {# Season and rounds are on every page; the caller adds the rest. #}
 {% macro filter_bar(filters, season_options, round_options, teams=none, positions=none) %}
+<details class="choose-filters"{% if request.args.keys()|reject('equalto', 'season')|list %} open{% endif %}><summary>Season {{ filters.season }}: change{{ ' team,' if teams }} season or rounds</summary>
 <form class="filters" method="get" data-autosubmit>
   <label>Season
     <select name="season">{% for season in season_options %}<option{% if season == filters.season %} selected{% endif %}>{{ season }}</option>{% endfor %}</select>
@@ -35,6 +36,7 @@
   <button>Apply</button>
   <a class="reset" href="{{ request.path }}">Reset</a>
 </form>
+</details>
 {% endmacro %}
 
 {% macro records_table(records) %}

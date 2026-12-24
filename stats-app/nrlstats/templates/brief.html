@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip with context %}
+{% from "_brief.html" import calls, card, how_sure with context %}
+{% block title %}{{ us.name }} v {{ them.name }}{% endblock %}
+{% block content %}
+<div class="simple" data-game="{{ us.name }} v {{ them.name }}" data-address="{{ url_for('home', us=us.team_id, them=them.team_id) }}">
+  <header class="ask">
+    <h1>How to beat the {{ them.name }}</h1>
+    <p>{% if place %}They {{ "finished" if over else "are" }} {{ place }}{% endif %} in {{ filters.season }}{% if games %} and {{ "won" if over else "have won" }} {{ games|selectattr('result', 'equalto', 'Won')|list|length }} of {{ games|length }} games{% endif %}.{% if met %} You last played them in {{ met.date[:4] }}: <a href="{{ url_for('match', match_id=met.match_id) }}">{{ {'Won': 'won', 'Lost': 'lost', 'Drew': 'drew'}[met.result] }} {{ met.scored }}–{{ met.conceded }}</a>.{% endif %}</p>
+    <p class="swap"><a href="{{ url_for('home', us=us.team_id) }}">Pick another opponent</a> <a href="{{ url_for('home', us=them.team_id, them=us.team_id) }}">See how they'd beat you</a></p>
+  </header>
+  {% if not enough %}
+  <p class="empty">It's too early to say. Both teams need at least {{ fewest }} games in {{ filters.season }}.</p>
+  {% else %}
+  <section>
+    <h2>Do this</h2>
+    {% if plan %}{{ calls(plan, 'do') }}{% endif %}
+    {% if plan|length < 3 %}<p class="plain">{{ "Nothing else about them" if plan else "Nothing about them" }} stands out as a weakness.</p>{% endif %}
+    {% if not leak %}<p class="plain"><strong>Where do they let in tries?</strong> No one spot. They're spread about the same as for other teams, so don't chase one player or position.</p>{% endif %}
+  </section>
+  <section>
+    <h2>Watch out for this</h2>
+    {% if watch %}{{ calls(watch, 'watch') }}{% endif %}
+    {% if watch|length < 3 %}<p class="plain">{{ "Nothing else about them" if watch else "Nothing about them" }} stands out as a danger.</p>{% endif %}
+  </section>
+  {% if lately %}
+  <section>
+    <h2>What's changed with them lately</h2>
+    {{ calls(lately, 'news') }}
+  </section>
+  {% endif %}
+  <section class="next">
+    <a class="button" href="{{ url_for('team', team_id=them.team_id, season=filters.season) }}">More about the {{ them.name }}</a>
+    <a href="{{ url_for('matchup', us=us.team_id, them=them.team_id, season=filters.season) }}">Compare every position</a>
+    <button type="button" class="link" data-print hidden>Print this page</button>
+  </section>
+  {{ how_sure() }}
+  {% endif %}
+</div>
+{% endblock %}

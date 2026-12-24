@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 from math import sqrt
 from random import Random
-from statistics import mean, stdev
+from statistics import fmean as mean, stdev
 
 from . import evidence, queries
 from .evidence import CHANCE, CHANGE_GAMES, LATER_GAMES, SHORT_RUNS, needed_t

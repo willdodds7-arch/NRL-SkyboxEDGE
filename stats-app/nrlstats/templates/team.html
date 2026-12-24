@@ -1,9 +1,28 @@
 {% extends "base.html" %}
+{% from "_brief.html" import calls, card, arrow, how_sure with context %}
 {% from "_parts.html" import chip, player_link, filter_bar, records_table, ranks_list, tiles as stat_tiles with context %}
 {% from "_map.html" import map_card, kept with context %}
 {% block title %}{{ club.name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
 {% block content %}
+{% if short %}
+<div class="simple">
+  <header class="ask">
+    <h1>The {{ club.name }} in short</h1>
+    <p>{% if place %}{{ filters.season }}: number {{ place }} on the ladder.{% endif %}{% if results %} Last game: {{ results[-1].result|lower }} {{ results[-1].scored }}–{{ results[-1].conceded }} against the {{ results[-1].opponent.name }}.{% endif %}</p>
+    <p class="swap"><a href="{{ url_for('home', us=club.team_id) }}">Plan a game as the {{ club.name }}</a></p>
+  </header>
+    {% for heading, tone, empty in (('What they do well', 'good', 'Nothing stands out as a strength.'), ('Where they can be beaten', 'poor', 'Nothing stands out as a weakness.')) %}
+    <section>
+      <h2>{{ heading }}</h2>
+      {% if short[tone] %}{{ calls(short[tone], 'watch' if tone == 'good' else 'do') }}{% else %}<p class="plain">{{ empty }}</p>{% endif %}
+    </section>
+    {% endfor %}
+  {% if short.lately %}<section><h2>What's changed lately</h2>{{ calls(short.lately, 'news') }}</section>{% endif %}
+  {{ how_sure() }}
+</div>
+{% endif %}
+<details class="all"{% if request.args.keys()|reject('in', ['season'])|list %} open{% endif %}><summary>All of the numbers, results and players</summary>
 <div class="stage">
   <div>
     <header class="top-line">
@@ -141,4 +160,5 @@
 {% endif %}
   </div>
 </div>
+</details>
 {% endblock %}

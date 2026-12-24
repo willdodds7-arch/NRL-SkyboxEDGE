@@ -1,0 +1,61 @@
+{# What brief.py finds, as a coach would put it on a magnet board: a few words and one picture. #}
+{% set spots = {1: (160, 128), 2: (296, 104), 5: (24, 104), 3: (252, 84), 4: (68, 84), 6: (112, 74), 7: (206, 74), 9: (160, 52), 8: (128, 30), 10: (192, 30), 13: (160, 24), 11: (232, 44), 12: (88, 44), 14: (296, 20), 15: (296, 42), 16: (24, 20), 17: (24, 42)} %}
+{% macro magnet(x, y, words, look='', r=11) %}<g class="magnet {{ look }}"><circle cx="{{ x }}" cy="{{ y }}" r="{{ r }}"/><text x="{{ x }}" y="{{ y + r * 0.38 }}" style="font-size:{{ '%.1f'|format(r) }}px">{{ words }}</text></g>{% endmacro %}
+
+{% macro initials(name) %}{{ name.split()[0][0] }}{{ name.split()[-1][0] }}{% endmacro %}
+
+{% macro board(point, club) %}
+{% set p = point.picture %}
+<svg class="board-picture" viewBox="0 0 320 150" role="img" aria-label="{{ p.words }}">
+  <g class="lines"><path d="M0 12H320M0 138H320"/><path class="dash" d="M107 12V138M213 12V138"/></g>
+{% if p.kind == 'team' %}
+  {% for number, (x, y) in spots.items() if number not in p.lit %}{{ magnet(x, y, number) }}{% endfor %}
+  {% for number, (x, y) in spots.items() if number in p.lit %}{{ magnet(x, y, number, 'lit', 16) }}{% endfor %}
+{% elif p.kind == 'duel' %}
+  {% set runner, tackler = g.teams[p.runs_for], g.teams[p.tackles_for] %}
+  <path class="arrow" d="M112 66H196M184 54L198 66L184 78"/>
+  {% for name, team, x in ((p.runner, runner, 72), (p.tackler, tackler, 248)) %}
+  <g class="magnet"><circle cx="{{ x }}" cy="66" r="31" style="fill:{{ team.colour }}"/><text x="{{ x }}" y="76" style="font-size:27px;fill:{{ team.colour|ink }}">{{ initials(name) }}</text></g>
+  <text class="name" x="{{ x }}" y="121">{{ name.split()[1:]|join(' ') or name }}</text>
+  {% endfor %}
+{% elif p.kind == 'place' %}
+  {% set gap = 280 / (p.teams - 1) %}
+  {% for n in range(p.teams) if n != p.teams - p.place %}<circle class="spot" cx="{{ '%.1f'|format(20 + n * gap) }}" cy="86" r="5.5"/>{% endfor %}
+  {% set x = 20 + (p.teams - p.place) * gap %}
+  {{ magnet(x|round(1), 86, '', 'lit', 11) }}
+  <text class="name big" x="{{ [[x, 82]|max, 238]|min }}" y="58">{{ p.words }}</text>
+  <text class="end" x="14" y="122">Worst</text><text class="end last" x="306" y="122">Best</text>
+{% elif p.kind == 'change' %}
+  {% set top = p.sizes|max %}
+  {% for value, words, label, x, look in ((p.sizes[0], p.before, 'Before', 74, ''), (p.sizes[1], p.after, 'Last %d games'|format(p.games), 182, 'lit')) %}
+  {% set tall = 68 * value / top if top else 0 %}
+  <rect class="block {{ look }}" x="{{ x }}" y="{{ '%.1f'|format(112 - tall) }}" width="64" height="{{ '%.1f'|format(tall) }}" rx="4"/>
+  <text class="name" x="{{ x + 32 }}" y="{{ '%.1f'|format(105 - tall) }}">{{ words }}</text><text class="name small" x="{{ x + 32 }}" y="130">{{ label }}</text>
+  {% endfor %}
+{% endif %}
+</svg>
+{% endmacro %}
+
+{% macro card(point, tone, club=none) %}
+<li class="call {{ tone }}">
+  {{ board(point, club) }}
+  <div>
+    {% if club %}<p class="whose">{{ club.name }}</p>{% endif %}
+    <h3>{{ point.headline }}</h3>
+    <p>{{ point.reason }}</p>
+    {% if point.holds %}<p class="odds"><span class="pips" aria-hidden="true">{% for n in range(10) %}<i{% if n < point.holds %} class="on"{% endif %}></i>{% endfor %}</span> Tips like this held up {{ point.holds }} times in 10</p>
+    {% elif point.kind == 'change' %}<p class="odds">Could be a blip, so check the video</p>{% endif %}
+  </div>
+</li>
+{% endmacro %}
+
+{% macro arrow(good) %}<svg class="{{ 'up' if good else 'down' }}" viewBox="0 0 24 24" role="img" aria-label="{{ 'Good' if good else 'Bad' }}"><path d="{{ 'M4 13l5 5L20 6' if good else 'M6 6l12 12M18 6L6 18' }}"/></svg>{% endmacro %}
+
+{% macro calls(points, tone) %}<ul class="calls">{% for point in points %}{{ card(point, tone) }}{% endfor %}</ul>{% endmacro %}
+
+{% macro how_sure() %}
+<details class="fold"><summary>How sure are these tips?</summary>
+  <p>We checked them on the 2024 to 2026 seasons. We took what the app would have said halfway through each season, then looked at whether it was still true in the second half. "8 times in 10" means it was still true 8 times out of 10. A coin toss would be 5.</p>
+  <p>Tips come from match statistics. They don't know about injuries, team changes or which side of the field things happen on, so check the video too.</p>
+</details>
+{% endmacro %}

@@ -58,7 +58,27 @@ new MutationObserver(nameSwitch).observe(root, { attributeFilter: ["data-theme"]
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", nameSwitch);
 nameSwitch();
 
-for (const button of document.querySelectorAll("[data-print]")) {
-  button.hidden = false;
-  button.addEventListener("click", () => print());
+function showPrint() { for (const button of document.querySelectorAll("[data-print]")) button.hidden = false; }
+document.addEventListener("drawn", showPrint);
+document.addEventListener("click", (event) => { if (event.target.closest("[data-print]")) print(); });
+showPrint();
+
+// The last game someone looked up is offered on the page for picking a team. Pages can be swapped without a reload, hence the event.
+function lastGame() {
+  try {
+    const game = document.querySelector("[data-game]");
+    if (game) localStorage.game = JSON.stringify([game.dataset.game, game.dataset.address]);
+    const offer = document.querySelector("[data-last-game]");
+    const [words, address] = JSON.parse(localStorage.game ?? "[]");
+    if (!offer || !address) return;
+    offer.firstElementChild.textContent = `Carry on with ${words}`;
+    offer.firstElementChild.setAttribute("href", address);
+    offer.hidden = false;
+  } catch { /* storage is blocked, so there is nothing to offer */ }
 }
+document.addEventListener("drawn", lastGame);
+lastGame();
+
+document.addEventListener("click", (event) => {
+  for (const menu of document.querySelectorAll(".more-pages[open]")) if (!menu.contains(event.target) || event.target.closest("a")) menu.open = false;
+});

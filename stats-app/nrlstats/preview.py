@@ -28,8 +28,8 @@ UNUSED = ("unittest/", "xmlrpc/", "doctest.py", "pydoc.py", "imaplib.py", "mailb
 ENCODINGS = {"__init__", "aliases", "ascii", "utf_8", "utf_8_sig", "latin_1", "idna", "punycode", "cp437",
              "cp1252", "unicode_escape", "raw_unicode_escape", "utf_16", "utf_32"}
 DESCRIPTION = (
-    "Rugby league statistics web app. Browse results, the ladder, team insights, team and match pages "
-    "and a two-team match-up, all with working filters."
+    "Rugby league match preparation. Pick your team and who you are playing to get three ways to beat them and "
+    "what to watch out for, in plain words. Also team, player, match and results pages."
 )
 
 

@@ -33,7 +33,7 @@ def test_every_kind_of_page_and_its_links_work(client):
         assert response.status_code == 200, address
         assert "Sample data." in response.text, address
         waiting.extend(sorted(Links(response.text).found))
-    assert set(kinds) == {"/", "/leaderboards", "/players", "/players/*", "/teams", "/teams/*", "/matches/*", "/matchup", "/insights", "/plays", "/analysis", "/antistrat", "/search", "/playbook"}
+    assert set(kinds) == {"/", "/season", "/leaderboards", "/players", "/players/*", "/teams", "/teams/*", "/matches/*", "/matchup", "/insights", "/plays", "/analysis", "/antistrat", "/search", "/playbook"}
 
 
 @pytest.mark.parametrize("stat", STATS)
@@ -50,7 +50,7 @@ def test_every_statistic_has_a_leaderboard(client, stat, by):
     "from=20&to=3", "page=99999999999999999999", "team=ash'--", "season=",
 ])
 def test_nonsense_filters_do_not_break_pages(client, query):
-    for address in ("/", "/leaderboards", "/players", "/players/p001", "/teams", "/teams/ash", "/matchup", "/insights"):
+    for address in ("/", "/?us=ash", "/?us=ash&them=nobody", "/season", "/leaderboards", "/players", "/players/p001", "/teams", "/teams/ash", "/matchup", "/insights"):
         assert client.get(f"{address}?{query}").status_code == 200
 
 

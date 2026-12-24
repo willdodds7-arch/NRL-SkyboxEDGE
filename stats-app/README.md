@@ -50,7 +50,7 @@ still work out what stands out when you open them. Run it again after changing t
 
 ## Tag real matches
 
-Press **Real matches** at the top of any page, add a match, and choose its video. That can be a file on
+Open **More** at the top of any page and choose **Tag matches from video** (**Real matches** with made-up data), add a match, and choose its video. That can be a file on
 your computer, a YouTube link, or a clock to use beside a TV. The video is never copied or uploaded.
 
 At each tackle, press the place on the field and type the ball carrier's number. Everything else is optional:
@@ -113,6 +113,7 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/nrlcom.py` | Fetches seasons from NRL.com, with the weather, and writes them in that format |
 | `nrlstats/moments.py` | When tries come and what led to them, from the minute of each event |
 | `nrlstats/conditions.py` | How matches differ with the weather, the crowd and the referee |
+| `nrlstats/brief.py` | The home page: the few things to do and to watch in a match-up, in plain words, with how often such tips hold up |
 | `nrlstats/form.py` | A team's record at home, away, in close games and so on, from results alone |
 | `nrlstats/sample.py` | Writes made-up data in that same CSV format |
 | `nrlstats/schema.sql` | Tables. Statistics are stored per player per match |

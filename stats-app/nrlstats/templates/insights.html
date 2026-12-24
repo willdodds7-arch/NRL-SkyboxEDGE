@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_brief.html" import calls, card, arrow, how_sure with context %}
 {% from "_parts.html" import chip, team_link, filter_bar with context %}
 {% block title %}Insights{% endblock %}
 {% macro columns(change) %}
@@ -38,6 +39,16 @@
 {% endif %}
 {% endmacro %}
 {% block content %}
+{% if g.has_stats %}
+<div class="simple">
+  <header class="ask">
+    <h1>What's changed{% if filters.team %} with the {{ g.teams[filters.team].name }}{% endif %}</h1>
+    <p>{% if top_changes %}The biggest changes in how {{ 'they play' if filters.team else 'teams play' }}, up to round {{ filters.last_round }} of {{ filters.season }}.{% else %}Nothing has clearly changed.{% endif %}</p>
+  </header>
+  <ul class="calls">{% for team_id, proven, point in top_changes %}{{ card(point, 'news', none if filters.team else g.teams[team_id]) }}{% endfor %}</ul>
+</div>
+{% endif %}
+<details class="all"{% if request.args.keys()|reject('in', ['season'])|list %} open{% endif %}><summary>Every change, one team at a time, and how it is worked out</summary>
 <div class="stage two">
   <div>
 <header class="top-line">
@@ -75,4 +86,5 @@
 {% endif %}
   </div>
 </div>
+</details>
 {% endblock %}
