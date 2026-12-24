@@ -52,11 +52,14 @@ class Mismatch:
     score: int
 
 
-def usual_side(db, filters, team_id, ratings):
-    """The players a team has used most in each position, each player once."""
+def usual_side(db, filters, team_id, ratings, squad=None):
+    """The players a team has used most in each position, each player once.
+
+    With `squad`, the ids of who could play now, it is the same choice from those players, wherever they played.
+    """
     side = {position: [] for position in STARTERS}
     taken = set()
-    for row in queries.position_use(db, filters, team_id):
+    for row in queries.position_use(db, filters, team_id, squad):
         chosen = side.get(row["position"])
         if chosen is None or row["player_id"] in taken or len(chosen) == STARTERS[row["position"]]:
             continue
@@ -68,13 +71,13 @@ def usual_side(db, filters, team_id, ratings):
     return side
 
 
-def compare(db, filters, us, them, min_games):
+def compare(db, filters, us, them, min_games, squads=None):
     """Both usual sides, and the mismatches in each direction, biggest first."""
     ratings = {
         position: queries.position_ratings(db, filters, position, [*ATTACK, DEFENCE], min_games)
         for position in STARTERS
     }
-    ours, theirs = (usual_side(db, filters, team_id, ratings) for team_id in (us, them))
+    ours, theirs = (usual_side(db, filters, team_id, ratings, (squads or {}).get(team_id)) for team_id in (us, them))
     return ours, theirs, mismatches(ours, theirs), mismatches(theirs, ours)
 
 

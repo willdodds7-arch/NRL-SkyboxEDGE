@@ -3,12 +3,15 @@
 The home page is built from these. Everything on it has to pass a limit first, and the limits
 come from asking the data itself: `manage.py check-brief` finds what this module would have said
 in the first half of each season, and counts how often it was still true in the second half.
-In 2024 to 2026 that was:
+In 2016 to 2026 that was:
 
 - a team's strengths and weaknesses, at STANDS_OUT or more: 8 times in 10
-- who scores against a team, or for it, at STANDS_OUT or more: 6 times in 10
+- who scores against a team, or for it, at STANDS_OUT or more: 7 times in 10
 - a mismatch between two players: 9 times in 10
 - which ten minutes of a match a team concedes in: 5 times in 10, no better than a coin, so it is left out
+
+It also counts how often what it says about a whole season is still true in the next one, for the
+weeks before a new season starts. That was 8, 6 and 9 times in 10, so one set of numbers does for both.
 """
 
 from collections import Counter
@@ -17,15 +20,16 @@ from functools import cached_property
 from math import sqrt
 from statistics import fmean as mean, stdev
 
-from . import insights, matchup, queries
+from . import insights, matchup, news, queries
 from .queries import Filters
 from .stats import STATS, format_value
 
 STANDS_OUT = 2.0  # how many times the size that luck usually makes a gap
 FEWEST_GAMES = 6  # before anything is said about a team
 SHOWN = 3
+REGULAR = 10  # games in a season before a player coming or going is news
 GOOD_RUNNER, POOR_TACKLER = 60, 40  # ratings out of 100 that both halves of a mismatch need
-HOLDS = {"side": 8, "tries": 6, "duel": 9}  # times in 10, from the check above
+HOLDS = {"side": 8, "tries": 6, "duel": 9}  # times in 10, the lower of the two checks above
 
 GROUPS = {  # who scores: (positions, jerseys, what we do, what to watch for)
     "fullback": (["Fullback"], [1], "Bring your fullback into the attack", "Keep track of their fullback"),
@@ -157,8 +161,11 @@ def latest(db, seasons, *team_ids):
 
 
 class Brief:
-    def __init__(self, db, filters):
-        self.db, self.filters = db, filters.only_rounds()
+    """`ahead` is for the next match: players who are injured or have left are not mentioned, and new ones are."""
+
+    def __init__(self, db, filters, ahead=False):
+        self.db, self.filters, self.ahead = db, filters.only_rounds(), ahead
+        self._squads = {}
 
     @cached_property
     def season(self):
@@ -167,6 +174,12 @@ class Brief:
     @cached_property
     def names(self):
         return {row["team_id"]: row["name"] for row in queries.teams(self.db)}
+
+    def squad(self, team_id):
+        """The ids of who could play next, or None when that is not known or not asked for."""
+        if team_id not in self._squads:
+            self._squads[team_id] = news.available(self.db, team_id) if self.ahead else None
+        return self._squads[team_id]
 
     # --- strengths and weaknesses ---
 
@@ -221,19 +234,25 @@ class Brief:
 
     @cached_property
     def _tries(self):
-        """({(team, group): tries scored}, {(team, group): tries let in}, {(team, group): {player: tries}})"""
+        """({(team, group): tries scored}, {(team, group): tries let in}, {(team, group): {(player id, name): tries}})"""
         group_of = {position: name for name, (positions, *_) in GROUPS.items() for position in positions}
         scored, allowed, scorers = Counter(), Counter(), {}
         for row in self.db.execute(
-            f"SELECT s.team_id, {queries.OPPONENT} AS opponent_id, s.position, p.name, SUM(s.tries) AS tries"
+            f"SELECT s.team_id, {queries.OPPONENT} AS opponent_id, s.position, s.player_id, p.name, SUM(s.tries) AS tries"
             f" {queries.FROM} JOIN players p USING (player_id) WHERE m.season = ? AND m.round BETWEEN ? AND ? AND s.tries > 0"
             " GROUP BY 1, 2, 3, s.player_id", [self.filters.season, self.filters.first_round, self.filters.last_round]):
             group = group_of.get(row["position"])
             if group:
                 scored[row["team_id"], group] += row["tries"]
                 allowed[row["opponent_id"], group] += row["tries"]
-                scorers.setdefault((row["team_id"], group), Counter())[row["name"]] += row["tries"]
+                scorers.setdefault((row["team_id"], group), Counter())[row["player_id"], row["name"]] += row["tries"]
         return scored, allowed, scorers
+
+    def _gone(self, team_id, group):
+        """Tries scored for the team by players who can't play for it next."""
+        squad = self.squad(team_id)
+        scorers = self._tries[2].get((team_id, group), {})
+        return 0 if squad is None else sum(count for (player_id, _), count in scorers.items() if player_id not in squad)
 
     def tries(self, team_id, allowed):
         """[(strength, group, tries, what an average team would have)], most out of the ordinary first."""
@@ -244,14 +263,14 @@ class Brief:
             elsewhere = sum(count for (team, each), count in counts.items() if each == group and team != team_id)
             usual = elsewhere / others * games.get(team_id, 0) if others else 0
             if usual:
-                own = counts[team_id, group]
+                own = counts[team_id, group] - (0 if allowed else self._gone(team_id, group))
                 found.append(((own - usual) / sqrt(usual), group, own, usual))
         return sorted(found, reverse=True)
 
     def try_point(self, team_id, allowed, advise=True):
         """Who gets more tries against a team than usual, or for it. None when nobody clearly does."""
         found = self.tries(team_id, allowed)
-        if not found or found[0][0] < STANDS_OUT or len(self.season.games[team_id]) < FEWEST_GAMES:
+        if not found or found[0][0] < STANDS_OUT or len(self.season.games.get(team_id, [])) < FEWEST_GAMES:
             return None
         strength, group, own, usual = found[0]
         _, jerseys, attack, watch = GROUPS[group]
@@ -261,25 +280,39 @@ class Brief:
             reason = f"They've let in {own} tries by {group if not one else f'the other {group}'}. An average team lets in {usual:.0f}."
         else:
             headline = watch if advise else f"Their {group} score{'s' if one else ''} a lot"
-            best, most = self._tries[2][team_id, group].most_common(1)[0]
+            gone = self._gone(team_id, group)
+            squad = self.squad(team_id)
+            (_, best), most = next(each for each in self._tries[2][team_id, group].most_common() if squad is None or each[0][0] in squad)
             by = f", {most} of them by {best}" if most > 1 and most < own else ""
-            reason = f"Their {group} {'has' if one else 'have'} scored {own} tries{by}. An average team's {'has' if one else 'have'} {usual:.0f}."
+            but = f", not counting {gone} by players who are injured or have left" if gone else ""
+            reason = f"Their {group} {'has' if one else 'have'} scored {own} tries{by}{but}. An average team's {'has' if one else 'have'} {usual:.0f}."
         return Point("tries", headline, reason, HOLDS["tries"], strength, {"kind": "team", "lit": jerseys, "words": f"{own} tries, average {usual:.0f}"}, not allowed)
 
     # --- one player against another ---
 
     def duels(self, us, them):
         """(our mismatches, theirs), biggest first and each player once. Fullbacks are left out: they rarely mark each other."""
-        *_, ours, theirs = matchup.compare(self.db, self.filters, us, them, insights.MIN_GAMES)
+        *_, ours, theirs = matchup.compare(self.db, self.filters, us, them, insights.MIN_GAMES,
+                                               {team_id: self.squad(team_id) for team_id in (us, them)})
         return [self._duel(pair, us, them, True) for pair in _each_once(ours)], [self._duel(pair, us, them, False) for pair in _each_once(theirs)]
 
-    @staticmethod
-    def _duel(pair, us, them, mine):
+    def _news(self, player, team_id):
+        """Sentences about a player who is coming back from injury, or whose matches this season were for another team."""
+        last = self.db.execute(
+            "SELECT s.team_id FROM player_match_stats s JOIN matches m USING (match_id) WHERE s.player_id = ? AND m.season = ?"
+            " ORDER BY m.date DESC LIMIT 1", (player.player_id, self.filters.season)).fetchone()[0]
+        hurt = any(row["player_id"] == player.player_id for row in news.injuries(self.db, team_id))
+        return (("" if last == team_id else f" {player.name} has just joined from the {self.names[last]}.")
+                + (f" {player.name} is coming back from injury, so check they're playing." if hurt else ""))
+
+    def _duel(self, pair, us, them, mine):
         attacker, defender, position = pair.attacker, pair.defender, pair.attacker.position.lower()
         made = format_value(STATS[matchup.DEFENCE], defender.stats[matchup.DEFENCE][0], "game")
         headline = f"Run {attacker.name} at {defender.name}" if mine else f"Give {defender.name} help against {attacker.name}"
         reason = (f"With the ball, {attacker.name} is better than {_in_ten(attacker.attack)} other {plural(position)}. "
                   f"{defender.name} makes {made} of tackles, worse than {_in_ten(100 - defender.defence)}.")
+        if self.ahead:
+            reason += self._news(attacker, us if mine else them) + self._news(defender, them if mine else us)
         return Point("duel", headline, reason, HOLDS["duel"], pair.score, {
             "kind": "duel", "runner": attacker.name, "tackler": defender.name, "runs_for": us if mine else them,
             "tackles_for": them if mine else us, "words": f"{attacker.position} against {position}"}, mine)
@@ -389,17 +422,29 @@ def match_points(season, match_id, winner, loser):
 
 # --- the check that the limits above come from ---
 
-def check(db):
-    """{kind: (times it was still true, times it was said)}, from the first half of every season to the second."""
+def _halves(db):
+    """(first half, second half) of each season."""
+    for season in queries.seasons(db):
+        year, low, high = season["season"], season["first_round"], season["last_round"]
+        middle = (low + high) // 2 - 1
+        yield Brief(db, Filters(year, low, middle)), Brief(db, Filters(year, middle + 1, high))
+
+
+def _years(db):
+    """(season, the one after) for each season that has one."""
+    whole = {row["season"]: Brief(db, Filters(row["season"], row["first_round"], row["last_round"])) for row in queries.seasons(db)}
+    return [(whole[year], whole[year + 1]) for year in sorted(whole) if year + 1 in whole]
+
+
+def check(db, next_season=False):
+    """{kind: (times it was still true, times it was said)}, from the first half of every season to the second,
+    or from every season to the next."""
     held = {kind: [0, 0] for kind in HOLDS}
 
     def count(kind, still):
         held[kind][0] += bool(still)
         held[kind][1] += 1
-    for season in queries.seasons(db):
-        year, low, high = season["season"], season["first_round"], season["last_round"]
-        middle = (low + high) // 2 - 1
-        early, late = Brief(db, Filters(year, low, middle)), Brief(db, Filters(year, middle + 1, high))
+    for early, late in _years(db) if next_season else _halves(db):
         for topic, teams in early._standings.items():
             for team, (*_, strength) in teams.items():
                 later = late._standings.get(topic, {}).get(team)

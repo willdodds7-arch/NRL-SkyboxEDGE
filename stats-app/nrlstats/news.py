@@ -36,6 +36,11 @@ def coming_up(db, team_id, limit=6):
     return found
 
 
+def next_game(db, team_id, today):
+    """A team's next match that is still to come, or None."""
+    return next((game for game in coming_up(db, team_id, limit=40) if game.day is None or game.day >= today), None)
+
+
 def next_meeting(db, us, them):
     return db.execute("SELECT * FROM fixtures WHERE home_team_id IN (?, ?) AND away_team_id IN (?, ?) ORDER BY season, round",
                       (us, them, us, them)).fetchone()
@@ -45,6 +50,28 @@ def injuries(db, team_id):
     return db.execute("SELECT * FROM injuries WHERE team_id = ? ORDER BY name", (team_id,)).fetchall()
 
 
+def sidelined(db, team_id):
+    """The team's injured players who are not expected back for its next match."""
+    coming = coming_up(db, team_id, limit=1)
+    fixture = coming[0].fixture if coming else None
+    return [row for row in injuries(db, team_id) if not _back_for(row["expected_return"], fixture, latest_season(db))]
+
+
+def _back_for(words, fixture, season):
+    if fixture is None:
+        return False
+    kind, _, number = words.partition(" ")
+    if kind == "Round" and number.isdecimal():
+        return int(number) <= fixture["round"]
+    return words in ("Next Season", "Pre-Season Challenge") and fixture["season"] > season
+
+
+def available(db, team_id):
+    """The ids of the players who could play for a team next, or None when the data has no squad for it."""
+    squad = {row["player_id"] for row in db.execute("SELECT player_id FROM squads WHERE team_id = ?", (team_id,))}
+    return squad - {None} - {row["player_id"] for row in sidelined(db, team_id)} if squad else None
+
+
 def moves(db, team_id):
     """(players who joined, players who left), against who took the field in the latest season."""
     if not db.execute("SELECT 1 FROM squads LIMIT 1").fetchone():
@@ -52,7 +79,10 @@ def moves(db, team_id):
     # SQLite takes the other columns from the row that holds the MAX, which is each player's last match.
     played = """
         WITH newest AS (SELECT MAX(season) AS season FROM matches),
-        latest AS (SELECT s.player_id, s.team_id, m.season, MAX(m.date) FROM player_match_stats s JOIN matches m USING (match_id) GROUP BY s.player_id),
+        latest AS (SELECT s.player_id, s.team_id, m.season, MAX(m.date) FROM player_match_stats s JOIN matches m USING (match_id)
+            WHERE s.player_id IN (SELECT player_id FROM squads WHERE team_id = ? UNION
+                                  SELECT player_id FROM player_match_stats JOIN matches USING (match_id)
+                                  WHERE team_id = ? AND season = (SELECT MAX(season) FROM matches)) GROUP BY s.player_id),
         last AS (
             SELECT l.player_id, l.team_id, l.season = (SELECT season FROM newest) AS is_now,
                    (SELECT COUNT(*) FROM player_match_stats s JOIN matches m USING (match_id) WHERE s.player_id = l.player_id
@@ -61,13 +91,13 @@ def moves(db, team_id):
     """
     joined = db.execute(played + """
         SELECT q.player_id, q.name, l.team_id AS other, l.games FROM squads q LEFT JOIN last l ON l.player_id = q.player_id
-        WHERE q.team_id = ? AND l.team_id IS NOT q.team_id AND q.player_id IS NOT NULL ORDER BY l.games DESC, q.name""", (team_id,)).fetchall()
+        WHERE q.team_id = ? AND l.team_id IS NOT q.team_id AND q.player_id IS NOT NULL ORDER BY l.games DESC, q.name""", (team_id,) * 3).fetchall()
     left = db.execute(played + """
         SELECT l.player_id, p.name, (SELECT q.team_id FROM squads q WHERE q.player_id = l.player_id) AS other, l.games
         FROM last l JOIN players p USING (player_id)
         WHERE l.team_id = ? AND l.is_now AND NOT EXISTS (SELECT 1 FROM squads q WHERE q.player_id = l.player_id AND q.team_id = l.team_id)
           AND EXISTS (SELECT 1 FROM squads q WHERE q.team_id = l.team_id)
-        ORDER BY l.games DESC, p.name""", (team_id,)).fetchall()
+        ORDER BY l.games DESC, p.name""", (team_id,) * 3).fetchall()
     return joined, left
 
 

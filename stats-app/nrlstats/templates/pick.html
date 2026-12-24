@@ -9,6 +9,14 @@
     {% else %}<p>Pick your team, then who you're playing. You'll get the three best ways to beat them and what to watch for.</p>
     <p data-last-game hidden><a class="button" href="/">Carry on</a></p>{% endif %}
   </header>
+  {% if next %}{% set them = g.teams[next.opponent] %}
+  <a class="next-game" href="{{ url_for('home', us=us.team_id, them=them.team_id) }}" style="--us:{{ us.colour }};--them:{{ them.colour }}">
+    <span>Your next game</span>
+    <strong>{{ us.name }} v {{ them.name }}</strong>
+    <span>Round {{ next.fixture.round }}{% if next.day %}, {{ next.day.strftime('%A') }} {{ next.day.day }} {{ next.day.strftime('%B') }}{% endif %}{% if next.fixture.venue %}, {{ next.fixture.venue }}{% endif %}</span>
+  </a>
+  <h2>Or pick another opponent</h2>
+  {% endif %}
   <ul class="clubs">
     {% for team in g.teams.values() if not us or team.team_id != us.team_id %}
     <li><a href="{{ url_for('home', us=us.team_id, them=team.team_id) if us else url_for('home', us=team.team_id) }}" style="background:{{ team.colour }};color:{{ team.colour|ink }}">{{ team.name }}</a></li>

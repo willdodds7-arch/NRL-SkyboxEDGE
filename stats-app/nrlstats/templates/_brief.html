@@ -53,9 +53,9 @@
 
 {% macro calls(points, tone) %}<ul class="calls">{% for point in points %}{{ card(point, tone) }}{% endfor %}</ul>{% endmacro %}
 
-{% macro how_sure() %}
+{% macro how_sure(ahead=false) %}
 <details class="fold"><summary>How sure are these tips?</summary>
-  <p>We checked them on the 2024 to 2026 seasons. We took what the app would have said halfway through each season, then looked at whether it was still true in the second half. "8 times in 10" means it was still true 8 times out of 10. A coin toss would be 5.</p>
-  <p>Tips come from match statistics. They don't know about injuries, team changes or which side of the field things happen on, so check the video too.</p>
+  <p>We checked them on the 2016 to 2026 seasons. We took what the app would have said halfway through a season, then looked at whether it was still true in the second half. We did the same from one season to the next, and show the lower result. "8 times in 10" means it was still true 8 times out of 10. A coin toss would be 5.</p>
+  <p>Tips come from match statistics. They don't know about {{ 'who gets picked, a new coach' if ahead else 'injuries, team changes' }} or which side of the field things happen on, so check the video too.</p>
 </details>
 {% endmacro %}

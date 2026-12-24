@@ -111,8 +111,9 @@ def main():
     elif args.command == "check-brief":
         with closing(sqlite3.connect(DATABASE)) as db:
             db.row_factory = sqlite3.Row
-            for kind, (held, said) in check(db).items():
-                print(f"{kind}: still true {held} times out of {said}")
+            for words, next_season in (("later in the season", False), ("in the next season", True)):
+                for kind, (held, said) in check(db, next_season).items():
+                    print(f"{kind}: still true {words} {held} times out of {said}")
     elif args.command == "save-findings":
         if not DATABASE.exists():
             sys.exit("There is no data yet. Import some first")

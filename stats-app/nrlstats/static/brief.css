@@ -5,13 +5,20 @@
 .simple section { margin-top: 2.25rem; }
 .ask p { margin: 0 0 .5rem; max-width: 42rem; }
 .swap, .next { display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; align-items: center; }
-.simple a:not(.button, .clubs a), .simple .link, .fold summary { display: inline-block; padding-block: .3rem; }
+.simple a:not(.button, .next-game, .clubs a), .simple .link, .fold summary { display: inline-block; padding-block: .3rem; }
 .ask p a:not(.button), .calls a { padding-block: 0; }
 .link { border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
 
 .clubs { list-style: none; margin: 1.5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(9.5rem, 46%), 1fr)); gap: .7rem; }
 .clubs a { display: flex; align-items: center; min-height: 4rem; padding: .6rem 1rem; border-radius: 10px; box-shadow: var(--raised-small); font: 600 1.25rem/1.15 var(--title); text-decoration: none; }
 .clubs a:hover { text-decoration: underline; }
+
+.next-game { display: grid; gap: .2rem; margin: 1.5rem 0 2.25rem; padding: 1.2rem 1.4rem; background: var(--surface); color: inherit; border-radius: var(--radius); box-shadow: var(--raised); text-decoration: none; }
+.next-game::before { content: ""; height: 6px; margin-bottom: .6rem; border-radius: 3px; background: linear-gradient(100deg, var(--us) 0 49.5%, var(--them) 50.5%); }
+.next-game strong { font: 700 clamp(1.7rem, 5vw, 2.4rem)/1.1 var(--title); }
+.next-game:hover strong { text-decoration: underline; }
+.team-news { list-style: none; margin: 0; padding: 0; display: grid; gap: .8rem; max-width: 42rem; }
+.team-news strong { display: block; }
 
 .calls { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
 .call { display: grid; grid-template-columns: 1fr; background: var(--surface); border-radius: var(--radius); box-shadow: var(--raised); overflow: hidden; }
@@ -93,8 +100,8 @@ main:has(> .all[open]) { max-width: none; }
 ::view-transition-new(root) { animation: arrive .26s cubic-bezier(.2, .8, .3, 1) both; }
 @keyframes leave { to { opacity: 0; } }
 @keyframes arrive { from { opacity: 0; transform: translateY(14px); } }
-.clubs a, .call, .button { transition: transform .15s ease-out, filter .15s ease-out; }
-.clubs a:active, .button:active { transform: scale(.97); }
+.clubs a, .next-game, .call, .button { transition: transform .15s ease-out, filter .15s ease-out; }
+.clubs a:active, .next-game:active, .button:active { transform: scale(.97); }
 @media (hover: hover) { .clubs a:hover { transform: translateY(-2px); filter: brightness(1.08); } }
 /* Each picture makes its point once, when the page opens. */
 @media (prefers-reduced-motion: no-preference) {
@@ -105,6 +112,6 @@ main:has(> .all[open]) { max-width: none; }
 @keyframes stick { from { opacity: 0; transform: scale(1.9); } }
 @keyframes draw-arrow { from { stroke-dashoffset: 130; } }
 @keyframes rise { from { transform: scaleY(0); } }
-@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } .clubs a, .call, .button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } .clubs a, .next-game, .call, .button { transition: none; } }
 .in-preview [data-print] { display: none; } /* the preview's viewer refuses to print */
 .ask + .calls { margin-top: 1.25rem; }

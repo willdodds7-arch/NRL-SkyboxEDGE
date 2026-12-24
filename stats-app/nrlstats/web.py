@@ -218,16 +218,25 @@ def home():
     if store or not g.has_stats:
         return season_page()  # results alone, or a few tagged matches, are too little to advise from
     if not them:
-        return render_template("pick.html", us=g.teams.get(us), **filter_context(filters))
+        return render_template("pick.html", us=g.teams.get(us), next=news.next_game(g.db, us, date.today()) if us else None, **filter_context(filters))
+    squads = {team_id: news.available(g.db, team_id) for team_id in (us, them)}
+    ahead = "season" not in request.args and None not in squads.values()  # about the next match, not an old season
     if "season" not in request.args:
-        filters = brief.latest(g.db, g.seasons, us, them)
-    found = brief.Brief(g.db, filters)
-    enough = all(len(found.season.games.get(team_id, [])) >= brief.FEWEST_GAMES for team_id in (us, them))
+        # A new team has no season of its own yet, so the other team's decides.
+        filters = brief.latest(g.db, g.seasons, *[team_id for team_id in (us, them) if queries.has_played(g.db, team_id)])
+    found = brief.Brief(g.db, filters, ahead)
+    new = [g.teams[team_id] for team_id in (us, them) if ahead and not queries.has_played(g.db, team_id)]
+    enough = all(len(found.season.games.get(team_id, [])) >= brief.FEWEST_GAMES or g.teams[team_id] in new for team_id in (us, them))
+    joined, left = news.moves(g.db, them) if ahead else ([], [])
+    coming = news.next_meeting(g.db, us, them)
     plan, watch = found.match_up(us, them) if enough else ([], [])
     table = queries.ladder(g.db, filters)
     games = [team_result(row, them) for row in queries.matches(g.db, filters, them)]
     return render_template(
         "brief.html", us=g.teams[us], them=g.teams[them], plan=plan, watch=watch, enough=enough, fewest=brief.FEWEST_GAMES,
+        new=new, ahead=ahead, sidelined=news.sidelined(g.db, them) if ahead else [], fetched_on=news.fetched_on(g.db),
+        joined=[row for row in joined if (row["games"] or 0) >= brief.REGULAR], left=[row for row in left if row["games"] >= brief.REGULAR],
+        coming=coming, coming_day=date.fromisoformat(coming["date"]) if coming and coming["date"] else None,
         lately=found.changes(them) if enough else [], leak=any(point.kind == "tries" for point in plan),
         place=next((brief.nth(n) for n, row in enumerate(table, start=1) if row["team_id"] == them), None), games=games,
         over=len(queries.finals_rounds(g.db, filters.season)) == FINALS_WEEKS,
