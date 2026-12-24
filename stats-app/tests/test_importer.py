@@ -139,6 +139,8 @@ def test_missing_statistics_show_as_not_recorded(folder, tmp_path):
     result = import_folder(folder, tmp_path / "nrl.db")
     assert any("line_breaks" in warning for warning in result["warnings"])
     client = create_app(tmp_path / "nrl.db").test_client()
-    assert "Nobody matches" in client.get("/leaderboards?stat=line_breaks").text
+    page = client.get("/leaderboards?stat=line_breaks")  # a statistic nobody recorded is not offered, so the usual one shows
+    assert page.status_code == 200
+    assert 'value="line_breaks"' not in page.text and 'value="run_metres" selected' in page.text
     assert client.get("/players/p001").status_code == 200
     assert client.get("/teams/ash").status_code == 200

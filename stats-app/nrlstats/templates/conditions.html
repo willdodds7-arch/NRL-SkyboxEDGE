@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_parts.html" import team_link, filter_bar with context %}
+{% block title %}Conditions{% endblock %}
+{% macro number(value, places=1) %}{% if value is none %}–{% else %}{{ ('%.' ~ places ~ 'f')|format(value) }}{% endif %}{% endmacro %}
+{% macro groups_table(heading, groups) %}
+<section class="card">
+  <h2>{{ heading }}</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th></th><th class="n">Matches</th><th class="n">Points</th><th class="n">Margin</th><th class="n">Home wins</th><th class="n">Errors</th><th class="n">Penalties</th><th class="n">Set restarts</th></tr></thead>
+    <tbody>
+    {% for row in groups %}
+      <tr><td>{{ row.label }}{% if row.is_small %} <small>few matches</small>{% endif %}</td><td class="n">{{ row.matches }}</td><td class="n">{{ number(row.points) }}</td><td class="n">{{ number(row.margin) }}</td><td class="n">{{ number(row.home_wins, 0) }}%</td><td class="n">{{ number(row.errors) }}</td><td class="n">{{ number(row.penalties) }}</td><td class="n">{{ number(row.restarts) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+</section>
+{% endmacro %}
+{% block content %}
+<div class="stage two">
+  <div>
+<header class="top-line">
+  <h1>{% if filters.team %}{{ g.teams[filters.team].name }} conditions{% else %}Conditions{% endif %}</h1>
+</header>
+{{ filter_bar(filters, season_options, round_options, g.teams.values()) }}
+<p class="note">Averages for a match, with both teams added together. They show what went with what, not what caused it: big crowds, for example, go to matches between good teams. Fewer than {{ fewest }} matches says very little.</p>
+<p class="note">Weather is for the nearest point on a grid about 10 km wide, from <a href="https://open-meteo.com/">Open-Meteo</a> (CC BY 4.0). Rain is the total for the two hours from kick-off. Matches under a closed roof are left out.</p>
+  </div>
+  <div class="middle">
+{% for heading, groups in bands.items() %}{{ groups_table(heading, groups) }}{% endfor %}
+{% if referees %}{{ groups_table('Referees', referees) }}{% endif %}
+{% if grounds %}{{ groups_table('Grounds', grounds) }}{% endif %}
+{% if crowds %}
+<section class="card">
+  <h2>Home crowds</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th>Team</th><th class="n">Home matches</th><th class="n">Average</th><th class="n">Biggest</th></tr></thead>
+    <tbody>
+    {% for team_id, matches, average, biggest in crowds %}
+      <tr><td>{{ team_link(g.teams[team_id], filters.season) }}</td><td class="n">{{ matches }}</td><td class="n">{{ '{:,.0f}'.format(average) }}</td><td class="n">{{ '{:,}'.format(biggest) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="note">Regular season only. At a shared or neutral ground, the crowd counts for the side listed as home.</p>
+</section>
+{% endif %}
+{% if not bands and not referees %}<p class="empty">This data does not record the weather, the crowd or the referee.</p>{% endif %}
+  </div>
+</div>
+{% endblock %}

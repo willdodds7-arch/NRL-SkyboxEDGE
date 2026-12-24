@@ -100,21 +100,33 @@ ALONG, ACROSS = _decimal(-15, 115), _decimal(-5, 73)  # metres; a little past ev
 
 FILES = {
     "teams": {"team_id": _text, "name": _text, "abbreviation": _text, "colour": _colour},
-    "players": {"player_id": _text, "name": _text},
+    "players": {"player_id": _text, "name": _text, "height": _optional_integer, "weight": _optional_integer, "born": _optional(_date)},
     "matches": {
         "match_id": _text, "season": _integer, "round": _integer,
         "stage": _one_of(["regular", "finals"]), "date": _date,
         "home_team_id": _text, "away_team_id": _text,
         "home_score": _integer, "away_score": _integer, "weather": _optional(_one_of(["Dry", "Wet"])),
-        "venue": _optional(_text),
+        "venue": _optional(_text), "city": _optional(_text), "kick_off": _optional(_text), "attendance": _optional_integer,
+        "conditions": _optional(_text), "ground": _optional(_text), "referee": _optional(_text),
+        "temperature": _decimal(-30, 60), "humidity": _optional_integer, "rain": _decimal(0, 500), "wind": _decimal(0, 300),
     },
     "byes": {"season": _integer, "round": _integer, "team_id": _text},
     "player_match_stats": {
         "match_id": _text, "player_id": _text, "team_id": _text,
         "position": _one_of(POSITIONS), "jersey": _optional_integer,
-        **{stat: _optional_integer for stat in RAW_STATS},
+        **{stat: _optional_integer for stat in RAW_STATS}, "play_the_ball_seconds": _decimal(0, 60),
         "distance": _decimal(0, 30_000), "high_speed_metres": _decimal(0, 10_000), "sprints": _optional_integer,
         "top_speed": _decimal(0, 15),
+    },
+    "team_match_stats": {
+        "match_id": _text, "team_id": _text, "half_time_score": _optional_integer, "possession": _decimal(0, 100),
+        "sets": _optional_integer, "completed_sets": _optional_integer, "completion": _decimal(0, 100),
+        "set_distance": _decimal(0, 100), "play_the_ball_seconds": _decimal(0, 60), "kick_defusal": _decimal(0, 100),
+        "interchanges": _optional_integer,
+    },
+    "match_events": {
+        "match_id": _text, "number": _integer, "clock": _integer, "type": _text, "detail": _optional(_text), "team_id": _text,
+        "player_id": _optional(_text), "other_player_id": _optional(_text),
     },
     "plays": {
         "play_id": _text, "match_id": _text, "number": _integer, "team_id": _text, "clock": _integer,
@@ -142,18 +154,20 @@ FILES = {
     },
     "formations": {"play_id": _text, "attack": _formation, "defence": _formation},
 }
-PLAY_FILES = {"plays", "play_actions", "spells", "formations"}  # a source without play-by-play leaves these out
+OPTIONAL_FILES = {"team_match_stats", "match_events", "plays", "play_actions", "spells", "formations"}  # not every source has these
 OPTIONAL_COLUMNS = {
     "jersey", *RAW_STATS, "score_for", "score_against", "set_start", "tackle", "x", "y", "end_x", "end_y",
     "result", "line_break", "clip_start", "clip_end", "kind", "other_player_id", "outcome", "seconds", "defenders",
     "contact", "reason", "reason_by", "closest", "closest_player_id",
-    "weather", "venue", "end_clock", "ended_by", "contact_x", "contested", "restart", "line_back", "line_width", "line_speed", "attack_back",
+    "weather", "venue", "city", "kick_off", "attendance", "conditions", "ground", "referee", "temperature", "humidity", "rain", "wind",
+    "height", "weight", "born", "play_the_ball_seconds", "end_clock", "ended_by", "contact_x", "contested", "restart", "line_back", "line_width", "line_speed", "attack_back",
     "distance", "high_speed_metres", "sprints", "top_speed",
 }
 KEYS = {
     "teams": ["team_id"], "players": ["player_id"], "matches": ["match_id"],
     "byes": ["season", "round", "team_id"],
     "player_match_stats": ["match_id", "player_id"],
+    "team_match_stats": ["match_id", "team_id"], "match_events": ["match_id", "number"],
     "plays": ["play_id"], "play_actions": ["play_id", "number"],
     "spells": ["match_id", "player_id", "seconds_on"],
     "formations": ["play_id"],
@@ -245,6 +259,17 @@ def _check_references(data, errors, warnings):
         if row["team_id"] not in teams:
             errors.append(f"{row['_where']}: unknown team_id {row['team_id']!r}")
 
+    for name in ("team_match_stats", "match_events"):
+        for row in data[name]:
+            match = matches.get(row["match_id"])
+            if match is None:
+                errors.append(f"{row['_where']}: unknown match_id {row['match_id']!r}")
+            elif row["team_id"] not in (match["home_team_id"], match["away_team_id"]):
+                errors.append(f"{row['_where']}: team {row['team_id']!r} did not play in this match")
+            for column in ("player_id", "other_player_id"):
+                if row.get(column) is not None and row[column] not in players:
+                    errors.append(f"{row['_where']}: unknown {column} {row[column]!r}")
+
     points = {}
     for row in data["player_match_stats"]:
         match = matches.get(row["match_id"])
@@ -325,7 +350,7 @@ def _merge_existing(db_path, source, data, errors):
                 f"source.json: the database holds {current['name']!r}, so {source['name']!r} cannot be"
                 " added to it. Import without --add to replace it")
             return data
-        replaced = {name: {row["match_id"] for row in data[name]} for name in ("player_match_stats", "plays", "spells")}
+        replaced = {name: {row["match_id"] for row in data[name]} for name in ("player_match_stats", "team_match_stats", "match_events", "plays", "spells")}
         old_matches = dict(db.execute("SELECT play_id, match_id FROM plays"))
         new_plays = {row["play_id"] for row in data["plays"]}
         merged = {}
@@ -407,7 +432,7 @@ def import_folder(folder, db_path, add=False):
     source = _read_source(folder, errors)
     if add and not db_path.exists():
         errors.append("There is no data to add to yet. Import without --add first")
-    data = {name: _read_csv(folder, name, errors, warnings, optional=add or name in PLAY_FILES) for name in FILES}
+    data = {name: _read_csv(folder, name, errors, warnings, optional=add or name in OPTIONAL_FILES) for name in FILES}
     if not errors and not data["formations"] and (folder / "tracks").is_dir():
         try:
             data["formations"] = from_tracks(folder, data)

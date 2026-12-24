@@ -33,6 +33,7 @@ class Rated:
     position: str
     games: int
     stats: dict  # {key: (per game, rating)}, empty with too few games to rate
+    size: str = ""
 
     @property
     def attack(self):
@@ -62,7 +63,8 @@ def usual_side(db, filters, team_id, ratings):
         taken.add(row["player_id"])
         chosen.append(Rated(
             row["player_id"], row["name"], row["position"], row["games"],
-            ratings.get(row["position"], {}).get(row["player_id"], {})))
+            ratings.get(row["position"], {}).get(row["player_id"], {}),
+            " ".join(f"{row[key]} {unit}" for key, unit in (("height", "cm"), ("weight", "kg")) if row[key])))
     return side
 
 

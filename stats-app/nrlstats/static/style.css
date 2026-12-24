@@ -281,3 +281,8 @@ main:has(> .stage) { max-width: none; padding-bottom: 1.5rem; }
   .stage > div { overflow: visible; margin-bottom: 1rem; }
 }
 @media print { :root:root { color-scheme: light; --page: #fff; --surface: #fff; --raised: none; --raised-small: none; --pressed: none; --hair: var(--line); } }
+
+/* Moments of a match, and tries conceded */
+.meter.against span { background: var(--loss); }
+.moments li { padding-block: .2rem; }
+.moments strong { display: inline-block; min-width: 2.4rem; font-variant-numeric: tabular-nums; }

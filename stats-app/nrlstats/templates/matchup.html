@@ -37,7 +37,7 @@
   {{ kept() }}
 {% endcall %}
 {% if has_looks() %}<p><a class="button" href="{{ antistrat_link('antistrat', filters, us.team_id, them.team_id) }}">See how to read {{ them.name }}</a></p>{% endif %}
-{% if g.has_stats %}<p class="note"><strong>How a mismatch is scored is a first guess.</strong> It averages the attacker's rating for line breaks, tackle breaks and run metres with how poor the defender's rating is for tackle efficiency. 50 is even, and {{ flag_at }} or more is listed. Ratings run from 0 to 100 against everyone in the same position. Size, speed, fatigue and side of the field are not in the data yet, so either winger may be shown against either winger.</p>{% endif %}
+{% if g.has_stats %}<p class="note"><strong>How a mismatch is scored is a first guess.</strong> It averages the attacker's rating for line breaks, tackle breaks and run metres with how poor the defender's rating is for tackle efficiency. 50 is even, and {{ flag_at }} or more is listed. Ratings run from 0 to 100 against everyone in the same position. Size is shown but not scored. Speed, fatigue and side of the field are not in the data, so either winger may be shown against either winger.</p>{% endif %}
   </div>
   <div class="middle">
 {% if map %}{{ map_card(map) }}{% endif %}
@@ -53,7 +53,7 @@
     {% for position, count in starters.items() %}{% for slot in range(count) %}
       <tr>{% if slot == 0 %}<th rowspan="{{ count }}" scope="rowgroup">{{ position }}</th>{% endif %}
       {% for side in (ours, theirs) %}{% set player = side[position][slot] if slot < side[position]|length else none %}
-        {% if player %}<td>{{ player_link(player.player_id, player.name, filters.season) }}</td><td class="n">{{ rating(player.attack) }}</td><td class="n">{{ rating(player.defence) }}</td>
+        {% if player %}<td>{{ player_link(player.player_id, player.name, filters.season) }}{% if player.size %} <small>{{ player.size }}</small>{% endif %}</td><td class="n">{{ rating(player.attack) }}</td><td class="n">{{ rating(player.defence) }}</td>
         {% else %}<td>–</td><td class="n">–</td><td class="n">–</td>{% endif %}
       {% endfor %}</tr>
     {% endfor %}{% endfor %}
@@ -92,7 +92,7 @@
   <ul class="results flat">
     {% for row in meetings %}
     {% set home, away = g.teams[row.home_team_id], g.teams[row.away_team_id] %}
-    <li><a href="{{ url_for('match', match_id=row.match_id) }}" title="{{ round_words(row) }}, {{ row.season }}"><span>{{ chip(home) }}</span><strong>{{ row.home_score }}–{{ row.away_score }}</strong><span>{{ chip(away) }}</span></a></li>
+    <li><a href="{{ url_for('match', match_id=row.match_id) }}" title="{{ round_words(row) }}, {{ row.season }}"><span>{{ chip(home) }}</span><strong>{{ row.home_score }}–{{ row.away_score }}</strong><span>{{ chip(away) }} <small>{{ row.season }}</small></span></a></li>
     {% endfor %}
   </ul>
   {% else %}<p>They have not met in this data.</p>{% endif %}

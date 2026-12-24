@@ -4,7 +4,7 @@ text comes from the definitions in stats.py, never from a request."""
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, replace
 
-from .stats import STATS, aggregate_sql
+from .stats import RAW_STATS, STATS, TEAM_STATS, aggregate_sql
 
 
 @dataclass(frozen=True)
@@ -200,7 +200,7 @@ def position_use(db, filters, team_id):
     where, values = _where(filters.only_rounds(), team_id=team_id)
     return db.execute(
         f"""
-        SELECT s.player_id, p.name, s.position, COUNT(*) AS games
+        SELECT s.player_id, p.name, p.height, p.weight, s.position, COUNT(*) AS games
         {FROM} JOIN players p USING (player_id) WHERE {where}
         GROUP BY s.player_id, s.position ORDER BY games DESC, MAX(m.round) DESC, p.name
         """,
@@ -274,10 +274,56 @@ def has_stats(db):
     return db.execute("SELECT 1 FROM player_match_stats LIMIT 1").fetchone() is not None
 
 
+def has_conditions(db):
+    """Whether the source gives the crowd, the referee or the weather of any match."""
+    return db.execute("SELECT 1 FROM matches WHERE COALESCE(attendance, referee, temperature) IS NOT NULL LIMIT 1").fetchone() is not None
+
+
+def recorded(db):
+    """The statistics that the source gives, out of STATS."""
+    row = db.execute(f"SELECT {', '.join(f'MAX({key} IS NOT NULL) AS {key}' for key in [*RAW_STATS, 'play_the_ball_seconds'])}"
+                     " FROM player_match_stats").fetchone()
+    return {key: stat for key, stat in STATS.items()
+            if row["play_the_ball_seconds" if key == "ruck_speed" else key if key in row.keys() else "tries"]}
+
+
+def team_averages(db, filters, team_id):
+    """[(stat, own average, place, opponents' average, place, teams)] for the figures that are kept for whole teams.
+    First is always best for the team."""
+    rows = team_games(db, filters, list(TEAM_STATS))
+    by_match = {(row["match_id"], row["team_id"]): row for row in rows}
+    found = []
+    for key, stat in TEAM_STATS.items():
+        own, against = {}, {}
+        for row in rows:
+            other = by_match[row["match_id"], row["opponent_id"]]
+            if row[key] is not None:
+                own.setdefault(row["team_id"], []).append(row[key])
+            if other[key] is not None:
+                against.setdefault(row["team_id"], []).append(other[key])
+        cells = []
+        for held, low_is_best in ((own, stat.lower_is_better), (against, not stat.lower_is_better)):
+            averages = {team: sum(values) / len(values) for team, values in held.items()}
+            if team_id not in averages:
+                break
+            mine = averages[team_id]
+            cells += [mine, 1 + sum(value < mine if low_is_best else value > mine for value in averages.values())]
+        if len(cells) == 4:
+            found.append((stat, *cells, len(own)))
+    return found
+
+
+def match_teams(db, match_id):
+    """{team id: its row of team_match_stats}"""
+    return {row["team_id"]: row for row in db.execute("SELECT * FROM team_match_stats WHERE match_id = ?", [match_id])}
+
+
 def team_games(db, filters, keys):
     """One row per team per match, oldest first, with that team's totals. The points are from the
     final score, so they are there even when the source has no player statistics."""
-    columns = "".join(f", {aggregate_sql(STATS[key], 'total')} AS {key}" for key in keys if key != "points")
+    columns = "".join(
+        f", MAX({TEAM_STATS[key].value}) AS {key}" if key in TEAM_STATS else f", {aggregate_sql(STATS[key], 'total')} AS {key}"
+        for key in keys if key != "points")
     return db.execute(
         f"""
         WITH sides AS (
@@ -288,6 +334,7 @@ def team_games(db, filters, keys):
         )
         SELECT m.team_id, m.match_id, m.round, m.opponent_id, m.scored, m.conceded, m.scored AS points{columns}
         FROM sides m LEFT JOIN player_match_stats s ON s.match_id = m.match_id AND s.team_id = m.team_id
+        LEFT JOIN team_match_stats t ON t.match_id = m.match_id AND t.team_id = m.team_id
         WHERE m.season = ? AND m.round BETWEEN ? AND ?
         GROUP BY m.match_id, m.team_id ORDER BY m.round, m.date, m.match_id
         """,

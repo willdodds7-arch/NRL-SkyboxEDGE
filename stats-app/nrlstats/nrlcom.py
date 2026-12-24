@@ -1,0 +1,345 @@
+"""Fetches a season from NRL.com's match pages, with the weather from Open-Meteo, and writes the import's CSV files.
+
+NRL.com's terms (https://www.nrl.com/terms-of-use) allow personal, non-commercial use only. Get the NRL's
+written consent before this data is shown to anyone else or used in anything that is sold. Open-Meteo's
+free service is also for non-commercial use, and its data needs a credit (CC BY 4.0).
+
+It gives every player's statistics for each match, and the minute of each try, error, penalty and interchange.
+It does not say where on the field anything happened, and has no player movement.
+
+Answers are kept in a folder, so that running it again asks only for what is new.
+"""
+
+import csv
+import html
+import json
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from .stats import POSITIONS, RAW_STATS
+from .tagged import CLUBS
+
+SITE = "https://www.nrl.com"
+TERMS = "https://www.nrl.com/terms-of-use"
+NAME = "NRL.com, with weather from Open-Meteo"
+PAUSE = 0.6  # seconds between requests, to go easy on the site
+MOST_ROUNDS = 32
+FULL_TIME = "FullTime"
+
+TEAMS = {500011: "BRI", 500013: "CBR", 500010: "CBY", 500028: "CRO", 500723: "DOL", 500004: "GLD", 500002: "MAN",
+         500021: "MEL", 500003: "NEW", 500012: "NQL", 500032: "NZL", 500031: "PAR", 500014: "PEN", 500022: "SGI",
+         500005: "SOU", 500001: "SYD", 500023: "WST"}
+PLACES = {"2nd Row": "Second row", "Five-Eighth": "Five-eighth", "Replacement": "Interchange", "Reserve": "Interchange"}
+# Ours, and NRL.com's name for the same thing.
+PLAYER_STATS = {
+    "minutes": "minutesPlayed", "tries": "tries", "field_goals": "onePointFieldGoals",
+    "two_point_field_goals": "twoPointFieldGoals", "try_assists": "tryAssists", "line_breaks": "lineBreaks",
+    "line_break_assists": "lineBreakAssists", "tackle_breaks": "tackleBreaks", "offloads": "offloads", "runs": "allRuns",
+    "run_metres": "allRunMetres", "post_contact_metres": "postContactMetres", "kick_metres": "kickMetres",
+    "forced_dropouts": "forcedDropOutKicks", "tackles": "tacklesMade", "missed_tackles": "missedTackles", "errors": "errors",
+    "penalties_conceded": "penalties", "passes": "passes", "receipts": "receipts", "hit_ups": "hitUps",
+    "dummy_half_runs": "dummyHalfRuns", "kick_return_metres": "kickReturnMetres", "kicks": "kicks", "bombs": "bombKicks",
+    "grubbers": "grubberKicks", "kicks_defused": "kicksDefused", "ineffective_tackles": "ineffectiveTackles",
+    "intercepts": "intercepts", "one_on_one_steals": "oneOnOneSteal", "ruck_infringements": "ruckInfringements",
+    "sin_bins": "sinBins", "on_reports": "onReport",
+}
+TEAM_STATS = {"possession": "Possession %", "completion": "Completion Rate", "set_distance": "Average Set Distance",
+              "play_the_ball_seconds": "Average Play The Ball Speed", "kick_defusal": "Kick Defusal %",
+              "interchanges": "Used"}
+EVENTS = {  # NRL.com's type: ours
+    "Try": "Try", "Goal": "Goal", "GoalMissed": "Missed goal", "Error": "Error", "Penalty": "Penalty",
+    "SetRestart": "Set restart", "LineBreak": "Line break", "KickBomb": "Bomb", "LineDropout": "Drop-out",
+    "OffsideWithinTenMetres": "Inside 10 metres", "RuckInfringement": "Ruck infringement", "Interchange": "Interchange",
+    "SinBin": "Sin bin", "SendOff": "Sent off", "FortyTwenty": "40/20", "TwentyForty": "20/40", "OnePointFieldGoal": "Field goal",
+    "TwoPointFieldGoal": "Field goal", "OnePointFieldGoalMissed": "Missed field goal", "TwoPointFieldGoalMissed": "Missed field goal",
+    "CaptainsChallenge": "Captain's challenge",
+}
+# Latitude and longitude, close enough for the weather. A ground is looked up first, then its city.
+PLACES_ON_MAP = {
+    "4 Pines Park": (-33.76, 151.25), "Campbelltown Sports Stadium": (-34.05, 150.83), "CommBank Stadium": (-33.81, 151.00),
+    "Accor Stadium": (-33.85, 151.06), "Ocean Protect Stadium": (-34.04, 151.14), "Sharks Stadium": (-34.04, 151.14),
+    "PointsBet Stadium": (-34.04, 151.14), "Leichhardt Oval": (-33.87, 151.15), "BlueBet Stadium": (-33.76, 150.69),
+    "Sydney": (-33.89, 151.22), "Kogarah": (-33.97, 151.13), "Kogarah, NSW": (-33.97, 151.13), "Brisbane": (-27.46, 153.01),
+    "Redcliffe": (-27.23, 153.10), "Gold Coast": (-28.07, 153.38), "Townsville": (-19.26, 146.82), "Canberra": (-35.25, 149.10),
+    "Melbourne": (-37.82, 144.98), "Newcastle": (-32.92, 151.73), "Wollongong": (-34.43, 150.90), "Gosford": (-33.43, 151.34),
+    "Bathurst": (-33.42, 149.58), "Mudgee": (-32.59, 149.59), "Perth": (-31.95, 115.86), "Darwin": (-12.40, 130.89),
+    "Auckland": (-36.92, 174.81), "Wellington": (-41.27, 174.79), "Christchurch": (-43.53, 172.64), "Wagga Wagga": (-35.12, 147.37),
+    "Tamworth": (-31.09, 150.93), "Bundaberg": (-24.87, 152.35), "Cairns": (-16.92, 145.77), "Optus Stadium": (-31.95, 115.89),
+}
+WET_WORDS = ("rain", "shower", "storm", "drizzle")
+WET_GROUND = ("slippery", "wet", "heavy", "muddy")
+HOURS = 2  # of weather from kick-off
+WEATHER = "https://archive-api.open-meteo.com/v1/archive"
+
+
+def ask(address):
+    """What an address answers, as text. Tries again when the site is busy."""
+    for wait in (5, 20, 60, None):
+        try:
+            with urllib.request.urlopen(address, timeout=30) as answer:
+                return answer.read().decode("utf-8", "replace")
+        except (urllib.error.URLError, TimeoutError) as problem:
+            if wait is None or getattr(problem, "code", None) in (403, 404, 410):
+                raise  # asking again would not help
+            time.sleep(wait)
+
+
+def fetch_season(season, kept, get=ask, pause=PAUSE, say=print):
+    """Puts the answer for every finished match of a season in the folder `kept`, one file each."""
+    folder = Path(kept) / str(season)
+    folder.mkdir(parents=True, exist_ok=True)
+    for number in range(1, MOST_ROUNDS + 1):
+        draw = json.loads(get(f"{SITE}/draw/data?competition=111&season={season}&round={number}"))
+        time.sleep(pause)
+        if draw.get("selectedRoundId") != number:
+            break  # past the last round, the site answers with another one
+        matches = [each for each in draw["fixtures"] if each.get("type") == "Match"]
+        finished = [each for each in matches if each.get("matchState") == FULL_TIME]
+        for each in finished:
+            path = folder / f"r{number:02}-{each['matchCentreUrl'].strip('/').split('/')[-1]}.json"
+            if not path.exists():
+                path.write_text(get(f"{SITE}{each['matchCentreUrl']}data"), encoding="utf-8")
+                time.sleep(pause)
+        say(f"{season} round {number}: {len(finished)} of {len(matches)} matches")
+        if not finished:
+            break
+
+
+def fetch_profiles(kept, get=ask, pause=PAUSE, say=print):
+    """Heights, weights and birthdays from the player pages of today's squads, in profiles.json."""
+    path, found = Path(kept) / "profiles.json", {}
+    if path.exists():
+        found = json.loads(path.read_text(encoding="utf-8"))
+    for team, short in TEAMS.items():
+        squad = json.loads(get(f"{SITE}/players/data?competition=111&team={team}"))
+        time.sleep(pause)
+        for person in [each for group in squad["profileGroups"] for each in group["profiles"]]:
+            if person["url"] not in found:
+                try:
+                    page = get(f"{SITE}{urllib.parse.quote(person['url'])}")
+                except urllib.error.HTTPError:
+                    page = ""  # some players are listed but have no page
+                found[person["url"]] = {"team": team, "first": person["firstName"], "last": person["lastName"], **read_profile(page)}
+                time.sleep(pause)
+        path.write_text(json.dumps(found), encoding="utf-8")
+        say(f"{CLUBS[short][1]}: {len(found)} players so far")
+
+
+def read_profile(page):
+    text = re.sub(r"<(script|style).*?</\1>", "", page, flags=re.S)
+    text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", text)))
+
+    def part(pattern):
+        match = re.search(pattern, text)
+        return match and match[1]
+    return {"height": part(r"Height: (\d+) cm"), "weight": part(r"Weight: (\d+) kg"),
+            "born": part(r"Date of Birth: (\d+ \w+ \d{4})")}
+
+
+def fetch_weather(kept, get=ask, pause=PAUSE):
+    """Hourly weather for every place and season in the folder, in weather.json as {place: {hour: values}}."""
+    path, found = Path(kept) / "weather.json", {}
+    if path.exists():
+        found = json.loads(path.read_text(encoding="utf-8"))
+    wanted = {}
+    for doc in _read_matches(kept):
+        place = _place(doc)
+        if place and _hour(doc["startTime"]) not in found.get(place, {}):
+            wanted.setdefault((place, doc["startTime"][:4]), []).append(doc["startTime"][:10])
+    for (place, _), days in wanted.items():
+        north, east = place.split(",")
+        last = (datetime.fromisoformat(max(days)) + timedelta(days=1)).date()
+        query = urllib.parse.urlencode({
+            "latitude": north, "longitude": east, "start_date": min(days), "end_date": last, "timezone": "GMT",
+            "hourly": "temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m"}, safe=",")
+        hourly = json.loads(get(f"{WEATHER}?{query}"))["hourly"]
+        found.setdefault(place, {}).update(zip(hourly["time"], zip(
+            hourly["temperature_2m"], hourly["relative_humidity_2m"], hourly["precipitation"], hourly["wind_speed_10m"])))
+        time.sleep(pause)
+    path.write_text(json.dumps(found), encoding="utf-8")
+
+
+def _place(doc):
+    at = PLACES_ON_MAP.get(doc.get("venue")) or PLACES_ON_MAP.get(doc.get("venueCity"))
+    return at and f"{at[0]},{at[1]}"
+
+
+def _hour(start, after=0):
+    when = datetime.fromisoformat(start.replace("Z", "+00:00")).astimezone(timezone.utc)
+    return (when.replace(minute=0, second=0) + timedelta(hours=after)).strftime("%Y-%m-%dT%H:%M")
+
+
+def _read_matches(kept, seasons=None):
+    for path in sorted(Path(kept).glob("20[0-9][0-9]/r[0-9][0-9]-*.json")):
+        if seasons is None or int(path.parent.name) in seasons:
+            yield {**json.loads(path.read_text(encoding="utf-8")), "_season": int(path.parent.name)}
+
+
+def write_season(seasons, kept, folder):
+    """Writes the files that `import_folder` reads, for one or more seasons. Returns the number of matches."""
+    tables = {name: [] for name in ("players", "matches", "byes", "player_match_stats", "team_match_stats", "match_events")}
+    weather = _load(Path(kept) / "weather.json")
+    names, played, finals, clubs = {}, {}, {}, {}
+    for doc in _read_matches(kept, seasons):
+        if doc.get("matchState") != FULL_TIME or not doc.get("stats"):
+            continue
+        season, number = doc["_season"], doc["roundNumber"]
+        home, away = (TEAMS[doc[f"{side}Team"]["teamId"]] for side in ("home", "away"))
+        is_final = not re.fullmatch(r"Round \d+", doc["roundTitle"])
+        if is_final:
+            finals.setdefault(season, set()).add(number)
+        else:
+            played.setdefault((season, number), set()).update((home, away))
+        match_id = f"{season}-r{number:02}-{home}-{away}".lower()
+        tables["matches"].append(_match_row(doc, match_id, home, away, is_final, weather.get(_place(doc) or "", {})))
+        attempts = {}
+        for event in doc.get("timeline") or []:
+            if event["type"] in ("Goal", "GoalMissed") and event.get("playerId"):
+                attempts[event["playerId"]] = attempts.get(event["playerId"], 0) + 1
+        on_field = set()
+        for side, team in (("home", home), ("away", away)):
+            on_field |= _add_side(tables, doc, side, team, match_id, attempts, names, clubs)
+        _add_events(tables, doc, match_id, on_field)
+    if not tables["matches"]:
+        raise ValueError(f"No finished matches of {', '.join(map(str, seasons))} in {kept}")
+    for (season, number), teams in sorted(played.items()):
+        everyone = set().union(*(each for (year, _), each in played.items() if year == season))
+        latest = max(each for year, each in played if year == season)
+        # The latest round may be half played, and a club still to play does not have a bye.
+        if number != latest or season in finals:
+            tables["byes"] += [{"season": season, "round": number, "team_id": team} for team in sorted(everyone - teams)]
+    profiles = _profiles(_load(Path(kept) / "profiles.json"), names, clubs)
+    tables["players"] = [{"player_id": key, "name": name, **profiles.get(key, {})} for key, name in names.items()]
+
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    tables["teams"] = [{"team_id": row[0], "name": row[1], "abbreviation": row[0], "colour": row[2]} for row in CLUBS.values()]
+    from .importer import FILES
+    for name, rows in tables.items():
+        with (folder / f"{name}.csv").open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, FILES[name])
+            writer.writeheader()
+            writer.writerows(rows)
+    (folder / "source.json").write_text(json.dumps(
+        {"name": NAME, "is_sample": False, "terms_url": TERMS, "terms_checked": True, "may_share": False}), encoding="utf-8")
+    return len(tables["matches"])
+
+
+def _load(path):
+    return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+
+def _match_row(doc, match_id, home, away, is_final, weather):
+    words, ground = doc.get("weather") or "", doc.get("groundConditions") or ""
+    hours = [weather[hour] for after in range(HOURS) if (hour := _hour(doc["startTime"], after)) in weather]
+    indoor = words == "Indoor"
+    wet = None
+    if words or ground:
+        wet = not indoor and (any(each in words.lower() for each in WET_WORDS) or any(each in ground.lower() for each in WET_GROUND))
+    referee = next((each for each in doc.get("officials") or [] if each["position"] == "Referee"), None)
+    row = {
+        "match_id": match_id, "season": doc["_season"], "round": doc["roundNumber"], "stage": "finals" if is_final else "regular",
+        "date": local_day(doc), "home_team_id": home, "away_team_id": away,
+        "home_score": doc["homeTeam"]["score"], "away_score": doc["awayTeam"]["score"],
+        "weather": None if wet is None else "Wet" if wet else "Dry", "venue": doc.get("venue"), "city": doc.get("venueCity"),
+        "kick_off": doc["startTime"], "attendance": doc.get("attendance") or None, "conditions": words or None, "ground": ground or None,
+        "referee": referee and f"{referee['firstName']} {referee['lastName']}",
+    }
+    if hours and not indoor:
+        temperature, humidity, rain, wind = (([hour[n] for hour in hours if hour[n] is not None]) for n in range(4))
+        row.update(temperature=temperature and round(temperature[0], 1), humidity=humidity and round(humidity[0]),
+                   rain=rain and round(sum(rain), 1), wind=wind and round(max(wind), 1))
+        row.update({key: None for key in ("temperature", "humidity", "rain", "wind") if row[key] == []})
+    return row
+
+
+def local_day(doc):
+    """The date at the ground. No kick-off is near midnight there, so the hours only have to be about right."""
+    ahead = {"Las Vegas": -7, "Perth": 8, "Auckland": 12, "Wellington": 12, "Christchurch": 12}.get(doc.get("venueCity"), 10)
+    return (datetime.fromisoformat(doc["startTime"].replace("Z", "+00:00")) + timedelta(hours=ahead)).date().isoformat()
+
+
+def _add_side(tables, doc, side, team, match_id, attempts, names, clubs):
+    """Adds a side's statistics. Returns the ids of its players who took the field."""
+    listed = {each["playerId"]: each for each in doc[f"{side}Team"]["players"]}
+    figures = {each["title"]: each[f"{side}Value"] for group in doc["stats"]["groups"] for each in group["stats"]}
+    row = {"match_id": match_id, "team_id": team, "half_time_score": (doc[f"{side}Team"].get("scoring") or {}).get("halfTimeScore")}
+    for ours, title in TEAM_STATS.items():
+        row[ours] = (figures.get(title) or {}).get("value")
+    complete = figures.get("Completion Rate") or {}
+    row.update(sets=complete.get("denominator"), completed_sets=complete.get("numerator"))
+    if row["interchanges"] is not None:
+        row["interchanges"] = round(row["interchanges"])
+    tables["team_match_stats"].append(row)
+    on_field = set()
+    for line in doc["stats"]["players"][f"{side}Team"]:
+        person = listed.get(line["playerId"])
+        if not person or not line["minutesPlayed"]:
+            continue  # named, but never took the field
+        key, position = str(line["playerId"]), person["position"]
+        position = PLACES.get(position, position)
+        names[key] = f"{person['firstName']} {person['lastName']}".strip()
+        clubs[key] = team
+        on_field.add(line["playerId"])
+        stats = {ours: line[theirs] for ours, theirs in PLAYER_STATS.items() if line.get(theirs) is not None}
+        # A few players lose metres overall, which the app's counts cannot hold.
+        stats = {name: max(0, round(value)) for name, value in stats.items() if name in RAW_STATS}
+        # Its own "goals" is 0 for some players who kicked them.
+        stats["goals"] = line["conversions"] + line["penaltyGoals"]
+        tables["player_match_stats"].append({
+            "match_id": match_id, "player_id": key, "team_id": team, "position": position if position in POSITIONS else "Interchange",
+            "jersey": person.get("number"), **stats, "goal_attempts": max(attempts.get(line["playerId"], 0), stats["goals"]),
+            "play_the_ball_seconds": line.get("playTheBallAverageSpeed") or None})
+    return on_field
+
+
+def _add_events(tables, doc, match_id, on_field):
+    for event in doc.get("timeline") or []:
+        kind, team = EVENTS.get(event["type"]), TEAMS.get(event.get("teamId"))
+        if not kind or not team:
+            continue
+        detail = event.get("title") or ""
+        if event["type"] == "Penalty":
+            if detail == "Sent Off":
+                kind, detail = "Sent off", ""
+            elif detail == "On Report":
+                kind, detail = "On report", ""
+            detail = re.sub(r"^Penalt(y|ies)( - |$)", "", detail)
+        elif kind not in ("Interchange", "Goal", "Missed goal", "Field goal", "Missed field goal") and detail != "Penalty Try":
+            detail = ""
+
+        def player(name):
+            return str(event[name]) if event.get(name) in on_field else None  # noqa: B023
+        tables["match_events"].append({
+            "match_id": match_id, "number": sum(1 for row in tables["match_events"][-400:] if row["match_id"] == match_id) + 1,
+            "clock": event["gameSeconds"], "type": kind, "detail": detail or None, "team_id": team,
+            "player_id": player("playerId"), "other_player_id": player("offPlayerId")})
+
+
+def _profiles(found, names, clubs):
+    """{player id: height, weight and birthday}. The player pages carry no id, so names are matched,
+    and two players who share a name are told apart by their club or left out."""
+    def plain(name):
+        return re.sub(r"[^a-z]", "", name.lower())
+    by_name = {}
+    for key, name in names.items():
+        by_name.setdefault(plain(name), []).append(key)
+    matched = {}
+    pages = {}
+    for each in found.values():
+        pages.setdefault(plain(each["first"] + each["last"]), []).append(each)
+    for name, people in pages.items():
+        for key in by_name.get(name, []):
+            fits = people
+            if len(people) > 1 or len(by_name[name]) > 1:
+                fits = [each for each in people if TEAMS.get(each["team"]) == clubs[key]]
+            if len(fits) == 1:
+                person = fits[0]
+                born = person["born"] and datetime.strptime(person["born"], "%d %B %Y").date().isoformat()
+                matched[key] = {"height": person["height"], "weight": person["weight"], "born": born}
+    return matched

@@ -25,13 +25,13 @@
       {% endif %}
       {% set stats_here, plays_here = not g.source or g.has_stats, not g.source or has_plays() or g.source.is_sample or tagged %}
       {% for name, links in [
-        ('Prepare', [('antistrat', 'Anti-strat', ['antistrat', 'tell', 'sheet', 'quiz', 'practice']), ('matchup', 'Match-up', ['matchup']), ('insights', 'Insights', ['insights'])]),
+        ('Prepare', [('antistrat', 'Anti-strat', ['antistrat', 'tell', 'sheet', 'quiz', 'practice']), ('matchup', 'Match-up', ['matchup']), ('insights', 'Insights', ['insights']), ('conditions', 'Conditions', ['conditions'])]),
         ('Plays', [('plays', 'Plays', ['plays', 'play']), ('search', 'Search', ['search', 'similar']), ('playbook', 'Playbook', ['playbook', 'saved_play']), ('analysis_value', 'Analysis', analysis_tabs|map(attribute=0)|list)]),
         ('Season', [('teams', 'Teams', ['teams', 'team']), ('players', 'Players', ['players', 'player']), ('leaderboards', 'Leaderboards', ['leaderboards'])]),
       ] %}
       {% if plays_here or name != 'Plays' %}
       <div role="group" aria-label="{{ name }}">
-        {% for endpoint, label, section in links if (plays_here or endpoint not in ('antistrat', 'plays', 'search', 'playbook', 'analysis_value')) and (stats_here or endpoint not in ('players', 'leaderboards')) %}
+        {% for endpoint, label, section in links if (plays_here or endpoint not in ('antistrat', 'plays', 'search', 'playbook', 'analysis_value')) and (stats_here or endpoint not in ('players', 'leaderboards')) and (g.has_conditions or endpoint != 'conditions') %}
         <a href="{{ url_for(endpoint, season=filters.season if filters else none) }}"{% if request.endpoint in section %} aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
       </div>
@@ -46,6 +46,9 @@
   {% endif %}
   {% if g.source and not tagged and not g.has_stats %}
   <p class="sample real"><span class="wrap"><strong>Real results.</strong> Every score here is from {{ g.source.name }}. It has no player statistics or plays, so those pages are hidden.</span></p>
+  {% endif %}
+  {% if g.source and not tagged and not g.source.is_sample and g.has_stats and not has_plays() %}
+  <p class="sample real"><span class="wrap"><strong>Real NRL data.</strong> Where on the field things happened is not public, so pages about single plays are hidden.{% if not g.source.may_share %} For your own use only: the source does not allow sharing or selling.{% endif %}</span></p>
   {% endif %}
   {% if tagged and g.source %}
   <p class="sample real"><span class="wrap"><strong>Real matches, tagged by you.</strong> {% for doc in tagged_so_far() %}{{ doc.words }}{{ '. ' if loop.last else '; ' }}{% endfor %}Trends need several matches before they mean much.</span></p>

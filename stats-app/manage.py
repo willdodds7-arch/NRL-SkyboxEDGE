@@ -6,6 +6,7 @@ from pathlib import Path
 
 from nrlstats import create_site
 from nrlstats.importer import ImportFailed, import_folder
+from nrlstats import nrlcom
 from nrlstats.preview import write_preview
 from nrlstats.sample import write_sample
 from nrlstats.sample_plays import write_play_sample
@@ -30,9 +31,12 @@ def load(folder, add=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    fetching = commands.add_parser("season", help="fetch every real result of a season so far. Run it again after each round")
-    fetching.add_argument("year", type=int)
-    fetching.add_argument("--add", action="store_true", help="keep the seasons already loaded")
+    fetching = commands.add_parser("season", help="fetch real matches from NRL.com, for your own non-commercial use."
+                                                  " Run it again after each round for what is new")
+    fetching.add_argument("years", type=int, nargs="+", metavar="year")
+    scores = commands.add_parser("results", help="fetch real scores only, from TheSportsDB, which lets an app keep them")
+    scores.add_argument("year", type=int)
+    scores.add_argument("--add", action="store_true", help="keep the seasons already loaded")
     commands.add_parser("sample", help="write made-up data to data/sample and import it")
     commands.add_parser("sample-plays", help="the same for four clubs, with every play, for the play explorer")
     importing = commands.add_parser("import", help="load a folder of CSV files, replacing the current data")
@@ -46,12 +50,25 @@ def main():
     tracking.add_argument("to", type=Path, help="the folder to write, which must not exist yet")
     previewing = commands.add_parser("preview", help="save the site as files that run without a server, in data/preview")
     previewing.add_argument("engine", type=Path, help="the unpacked npm package pyodide, see README.md")
+    previewing.add_argument("--private", action="store_true", help="allow data that may not be shared, for a preview only you can open")
     running = commands.add_parser("run", help="start the site on this computer")
     running.add_argument("--port", type=int, default=5000)
     running.add_argument("--debug", action="store_true", help="reload when code changes")
     args = parser.parse_args()
 
     if args.command == "season":
+        print("NRL.com's terms allow personal, non-commercial use only. NRL.com may refuse: see README.md.")
+        folder = DATA / "nrlcom"
+        try:
+            for year in args.years:
+                nrlcom.fetch_season(year, folder)
+            nrlcom.fetch_profiles(folder)
+            nrlcom.fetch_weather(folder)
+            nrlcom.write_season(args.years, folder, DATA / "season")
+        except (OSError, ValueError) as problem:
+            sys.exit(f"Nothing was imported. What was fetched is kept, so try again. {problem}")
+        load(DATA / "season")
+    elif args.command == "results":
         print("Fetching results from TheSportsDB. This takes about a minute and a half.")
         folder = DATA / f"season-{args.year}"
         try:
@@ -69,7 +86,7 @@ def main():
         load(DATA / "sample-plays")
     elif args.command == "preview":
         try:
-            size = write_preview(DATABASE, args.engine, DATA / "preview", DATA / "real" / "fixtures.csv")
+            size = write_preview(DATABASE, args.engine, DATA / "preview", DATA / "real" / "fixtures.csv", args.private)
         except (OSError, ValueError) as problem:
             sys.exit(str(problem))
         print(f"Saved {size / 1e6:.0f} MB in {DATA / 'preview'}")

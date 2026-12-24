@@ -4,10 +4,11 @@ A web app for clubs to study opponents and themselves: player pages, team pages
 with a scouting view, a section on opponents' tells, a match-up page for two teams, leaderboards and match pages, all filtered by season and
 round, and by team and position where that makes sense.
 
-**It loads every real NRL result of a season**, finals included, from [TheSportsDB](https://www.thesportsdb.com).
-That source has scores, dates and grounds, but no player statistics or plays, so the pages that need those are
-hidden. To see plays from real matches, tag them from video, which is described below. Made-up data that fills
-every page is still there for trying things out, and a banner on every page says which of the two you are looking at.
+**It loads every real NRL match of a season**, finals included, from [NRL.com](https://www.nrl.com): about 30 statistics for
+every player, the minute of every try, error, penalty and interchange, crowds, referees and the weather. It is for your own,
+non-commercial use, as described under "Where the data comes from". Where on the field things happened, and how players moved, is not
+public, so the pages about single plays are hidden. To see plays from real matches, tag them from video, which is described
+below. Made-up data that fills every page is still there for trying things out, and a banner says which one you are looking at.
 
 ## Run it
 
@@ -18,13 +19,26 @@ cd stats-app
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-python manage.py season 2026     # fetches every real result, in about a minute and a half
+python manage.py season 2026     # fetches every real match. See the note on NRL.com below
 python manage.py run             # then open http://127.0.0.1:5000
 ```
 
-Run the `season` command again after each round to bring in the new results. `--add` keeps the seasons you already have.
-[TheSportsDB's terms](https://www.thesportsdb.com/docs_terms_of_use.php) (read December 2026) let you store its data while you develop
-an app. Publishing on an app store needs its paid plan.
+Name every season you want each time, such as `season 2024 2025 2026`. What was fetched is kept in `data/nrlcom`, so running it again
+after a round asks only for the new matches.
+
+**NRL.com may refuse this command.** In December 2026 its bot protection answered Python's built-in downloader with an error 403.
+Matches already in `data/nrlcom` still load. `python manage.py results 2026` does not use NRL.com.
+
+### Where the data comes from
+
+| Source | What it gives | What its terms allow (read December 2026) |
+| --- | --- | --- |
+| [NRL.com](https://www.nrl.com/terms-of-use) | Player and team statistics, events by the minute, crowds, referees, player heights, weights and ages | Personal, non-commercial use. Anything else needs the NRL's written consent |
+| [Open-Meteo](https://open-meteo.com/en/terms) | Temperature, humidity, rain and wind at kick-off | Non-commercial use, with a credit (CC BY 4.0). Commercial use needs its paid plan |
+| [TheSportsDB](https://www.thesportsdb.com/docs_terms_of_use.php) | Scores, dates and grounds | Storing it while you develop an app. An app store needs its paid plan |
+
+So get the NRL's consent, or buy a licensed feed, before showing this data to clubs or anyone else. For something you can share in the
+meantime, `python manage.py results 2026` loads scores alone from TheSportsDB, and the app hides the pages that need more.
 
 `python manage.py sample` loads made-up player statistics instead. To try the play explorer, run `python manage.py sample-plays`. It
 loads made-up plays for four clubs. Their names are real, as placeholders, but every
@@ -46,7 +60,7 @@ Press **B** as each ball is played, and the app times the ruck. Every key is sho
 Every other page then works on those matches, at addresses that start with `/real`. They have their own database, so
 real and made-up plays never mix. Your tags are in `data/real/tagged.db`: back that file up, because nothing else has them.
 
-The `season` command also fills in the form for you: choose any real result from the list. The list is `data/real/fixtures.csv`,
+The `results` command also fills in the form for you: choose any real result from the list. The list is `data/real/fixtures.csv`,
 with the columns `strSeason, intRound, dateEventLocal, strHomeTeam, strAwayTeam, intHomeScore, intAwayScore`.
 
 Tagging does not record where the other players stood, so practice mode, the quiz, line speed and pressure stay
@@ -64,7 +78,7 @@ npm pack pyodide@314.0.8 && tar xzf pyodide-314.0.8.tgz
 python manage.py preview package     # writes data/preview
 ```
 
-The folder holds the whole database, so the command refuses real data unless `source.json` has `"may_share": true`. It does include `data/real/fixtures.csv` if there is one.
+The folder holds the whole database, so the command refuses real data unless `source.json` has `"may_share": true`. Add `--private` to make one anyway, for a page that only you can open. It does include `data/real/fixtures.csv` if there is one.
 Matches tagged in a preview are kept only where its host gives the page a database, as Claude artifacts do. Elsewhere the page warns that they will be lost.
 
 Run the tests with `pip install -r requirements-dev.txt` and then `pytest`.
@@ -96,6 +110,9 @@ It also needs logins, each club's data kept separate, a production web server an
 | --- | --- |
 | `nrlstats/importer.py` | Checks a folder of CSV files and loads it into the database |
 | `nrlstats/thesportsdb.py` | Fetches a season's real results and writes them in that format |
+| `nrlstats/nrlcom.py` | Fetches seasons from NRL.com, with the weather, and writes them in that format |
+| `nrlstats/moments.py` | When tries come and what led to them, from the minute of each event |
+| `nrlstats/conditions.py` | How matches differ with the weather, the crowd and the referee |
 | `nrlstats/form.py` | A team's record at home, away, in close games and so on, from results alone |
 | `nrlstats/sample.py` | Writes made-up data in that same CSV format |
 | `nrlstats/schema.sql` | Tables. Statistics are stored per player per match |
@@ -162,14 +179,20 @@ git: `data/` and `.env` are already ignored.
 
 - `source.json`: `{"name": "...", "is_sample": false, "terms_url": "https://...", "terms_checked": true}`
 - `teams.csv`: `team_id, name, abbreviation, colour` (colour like `#1f4e79`)
-- `players.csv`: `player_id, name`
-- `matches.csv`: `match_id, season, round, stage, date, home_team_id, away_team_id, home_score, away_score`, and `venue` if known
+- `players.csv`: `player_id, name`, and `height` (cm), `weight` (kg) and `born` if known
+- `matches.csv`: `match_id, season, round, stage, date, home_team_id, away_team_id, home_score, away_score`, and if known
+  `venue, city, kick_off, attendance, conditions, ground, referee, temperature, humidity, rain, wind`
   (stage is `regular` or `finals`; finals carry on the round numbers)
 - `byes.csv`: `season, round, team_id`
 - `player_match_stats.csv`: `match_id, player_id, team_id, position, jersey`, then the
   statistics in `RAW_STATS` in `stats.py`
 
-Three more files are optional and fill the play explorer:
+Two optional files are for a source that has them:
+
+- `team_match_stats.csv`: `match_id, team_id`, then possession, completion and the other columns in `schema.sql`
+- `match_events.csv`: `match_id, number, clock, type, detail, team_id, player_id, other_player_id`, where `clock` is match seconds
+
+Three more fill the play explorer:
 
 - `plays.csv`: one row per tackle. `play_id, match_id, number, team_id, clock, score_for, score_against,
   set_number, set_start, tackle, x, y, end_x, end_y, result, line_break, clip_start, clip_end`
@@ -233,6 +256,8 @@ The app shows "–" instead of zero.
 - A trend must be big enough to matter and so clear that luck would produce it in fewer than 1 in 1,000 comparisons.
   A change can start at any game with 6 on each side. Weaker differences are early signs. The 10% limit for metres,
   and the advice shown with each trend, are guesses for coaches to correct.
+- A try is put down to the last error, penalty, set restart or drop-out in the 90 seconds before it. Both the list and the 90 seconds are guesses.
+- A match counts as wet if NRL.com calls the weather rain or showers, or the ground slippery, wet, heavy or muddy.
 - A mismatch is a strong runner facing a poor tackler in the same position. The exact rule is at the
   top of `matchup.py` and is a guess until coaches have said what matters to them.
 - The ladder gives 2 points for a win or a bye and 1 for a draw, then uses points difference.
