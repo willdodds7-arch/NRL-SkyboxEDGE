@@ -62,6 +62,8 @@ def main():
         try:
             for year in args.years:
                 nrlcom.fetch_season(year, folder)
+                nrlcom.fetch_origin(year, folder)
+            nrlcom.fetch_ahead(max(args.years), folder)
             nrlcom.fetch_profiles(folder)
             nrlcom.fetch_weather(folder)
             nrlcom.write_season(args.years, folder, DATA / "season")

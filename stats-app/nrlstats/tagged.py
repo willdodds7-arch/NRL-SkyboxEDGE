@@ -41,7 +41,7 @@ CLUBS = {row[0]: row for row in [  # id, name, colour, and the name in lists of 
     ("NZL", "Warriors", "#3f8f6b", "New Zealand Warriors"), ("PAR", "Eels", "#0a5ec2", "Parramatta Eels"),
     ("PEN", "Panthers", "#4f4f57", "Penrith Panthers"), ("SGI", "Dragons", "#d5002b", "St. George Illawara Dragons"),
     ("SOU", "Rabbitohs", "#1f7a45", "South Sydney Rabbitohs"), ("SYD", "Roosters", "#a83246", "Sydney Roosters"),
-    ("WST", "Tigers", "#f57600", "Wests Tigers"),
+    ("WST", "Tigers", "#f57600", "Wests Tigers"), ("PER", "Bears", "#8c1d18", "Perth Bears"),
 ]}
 LINE_UP = ["Fullback", "Winger", "Centre", "Centre", "Winger", "Five-eighth", "Halfback", "Prop", "Hooker", "Prop",
            "Second row", "Second row", "Lock"]

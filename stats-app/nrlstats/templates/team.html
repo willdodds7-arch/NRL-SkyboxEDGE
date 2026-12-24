@@ -112,6 +112,46 @@
 {% endif %}
   </div>
   <div>
+{% if coming_up %}
+<section class="card">
+  <h2>Coming up</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th class="n">Round</th><th>Opponent</th><th>Day</th><th class="n">Days since last</th></tr></thead>
+    <tbody>{% for row in coming_up %}<tr><td class="n">{{ row.fixture.round }}</td><td>{{ 'v' if row.at_home else 'at' }} <a href="{{ url_for('matchup', us=club.team_id, them=row.opponent) }}">{{ chip(g.teams[row.opponent]) }}</a><br><small>{{ row.fixture.venue or 'Ground not named' }}</small></td><td>{% if row.day %}{{ row.day.strftime('%a') }} {{ row.day.day }} {{ row.day.strftime('%b %Y') }}{% else %}Not set{% endif %}</td><td class="n">{{ row.rest if row.rest is not none else '–' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% if injuries %}
+<section class="card">
+  <h2>Injured now</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th>Player</th><th>Injury</th><th>Expected back</th></tr></thead>
+    <tbody>{% for row in injuries %}<tr><td>{% if row.player_id %}{{ player_link(row.player_id, row.name, latest_season) }}{% else %}{{ row.name }}{% endif %}</td><td>{{ row.injury }}</td><td>{{ 'Not known' if row.expected_return == 'TBC' else row.expected_return }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% if moves[0] or moves[1] %}
+<section class="card">
+  <h2>Squad changes since {{ latest_season }}</h2>
+  <div class="scroll bare"><table>
+    {% for heading, rows, word in (('Joined', moves[0], 'From'), ('Left', moves[1], 'To')) %}{% if rows %}
+    <thead><tr><th>{{ heading }}</th><th>{{ word }}</th><th class="n">{{ latest_season }} games</th></tr></thead>
+    <tbody>{% for row in rows %}<tr><td>{{ player_link(row.player_id, row.name, latest_season if row.games else none) }}</td><td>{% if row.other %}{{ chip(g.teams[row.other]) }}{% elif word == 'To' %}No NRL squad{% else %}–{% endif %}</td><td class="n">{{ row.games or 0 }}</td></tr>{% endfor %}</tbody>
+    {% endif %}{% endfor %}
+  </table></div>
+  <p class="note">From the squads and injuries NRL.com listed on {{ fetched_on.day }} {{ fetched_on.strftime('%B %Y') }}. A list can lag behind a signing.</p>
+</section>
+{% endif %}
+{% if coaches %}
+<section class="card">
+  <h2>Coaches</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th>Coach</th><th class="n">Games</th><th class="n">Won</th><th class="n">Margin</th></tr></thead>
+    <tbody>{% for row in coaches %}<tr><td>{{ row.coach }}<br><small>{{ row.first.strftime('%b %Y') }}{% if row.first.strftime('%b %Y') != row.last.strftime('%b %Y') %} to {{ row.last.strftime('%b %Y') }}{% endif %}</small></td><td class="n">{{ row.games }}</td><td class="n">{{ '%.0f'|format(100 * row.won / row.games) }}%</td><td class="n">{{ '%+.1f'|format(row.points) }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="note">Every season in this data. Margin is the average points difference a match.</p>
+</section>
+{% endif %}
 {% if results and not g.has_stats %}
 {{ ranks_list(club, form) }}
 <p class="note">1 is best: most scored, or fewest conceded.</p>

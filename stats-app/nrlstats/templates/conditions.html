@@ -43,6 +43,16 @@
   <p class="note">Regular season only. At a shared or neutral ground, the crowd counts for the side listed as home.</p>
 </section>
 {% endif %}
+{% if after_origin %}
+<section class="card">
+  <h2>First club match after State of Origin</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th>Days after Origin</th><th class="n">Players</th><th class="n">Did not play</th><th class="n">Minutes</th><th class="n">Run metres</th><th class="n">Tackles</th><th class="n">Missed tackles</th><th class="n">Errors</th></tr></thead>
+    <tbody>{% for row in after_origin %}<tr><td>{{ row.label }}</td><td class="n">{{ row.players }}</td><td class="n">{{ row.sat_out }}</td>{% for key in ('minutes', 'run_metres', 'tackles', 'missed_tackles', 'errors') %}{% set now, usual = row.figures[key] %}<td class="n">{{ '%.1f'|format(now) }} <small>usually {{ '%.1f'|format(usual) }}</small></td>{% endfor %}</tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="note">Every season in this data. Usual is the same players' average in their other club matches that season. Players who did not play may have been rested or hurt.</p>
+</section>
+{% endif %}
 {% if not bands and not referees %}<p class="empty">This data does not record the weather, the crowd or the referee.</p>{% endif %}
   </div>
 </div>

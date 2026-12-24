@@ -122,8 +122,15 @@ FILES = {
         "match_id": _text, "team_id": _text, "half_time_score": _optional_integer, "possession": _decimal(0, 100),
         "sets": _optional_integer, "completed_sets": _optional_integer, "completion": _decimal(0, 100),
         "set_distance": _decimal(0, 100), "play_the_ball_seconds": _decimal(0, 60), "kick_defusal": _decimal(0, 100),
-        "interchanges": _optional_integer,
+        "interchanges": _optional_integer, "coach": _optional(_text),
     },
+    "fixtures": {
+        "season": _integer, "round": _integer, "home_team_id": _text, "away_team_id": _text, "date": _optional(_date),
+        "kick_off": _optional(_text), "venue": _optional(_text), "city": _optional(_text),
+    },
+    "injuries": {"team_id": _text, "name": _text, "player_id": _optional(_text), "injury": _text, "expected_return": _text},
+    "squads": {"team_id": _text, "name": _text, "player_id": _optional(_text)},
+    "rep_games": {"player_id": _text, "date": _date, "game": _text, "side": _text, "minutes": _integer},
     "match_events": {
         "match_id": _text, "number": _integer, "clock": _integer, "type": _text, "detail": _optional(_text), "team_id": _text,
         "player_id": _optional(_text), "other_player_id": _optional(_text),
@@ -154,13 +161,13 @@ FILES = {
     },
     "formations": {"play_id": _text, "attack": _formation, "defence": _formation},
 }
-OPTIONAL_FILES = {"team_match_stats", "match_events", "plays", "play_actions", "spells", "formations"}  # not every source has these
+OPTIONAL_FILES = {"team_match_stats", "match_events", "fixtures", "injuries", "squads", "rep_games", "plays", "play_actions", "spells", "formations"}  # not every source has these
 OPTIONAL_COLUMNS = {
     "jersey", *RAW_STATS, "score_for", "score_against", "set_start", "tackle", "x", "y", "end_x", "end_y",
     "result", "line_break", "clip_start", "clip_end", "kind", "other_player_id", "outcome", "seconds", "defenders",
     "contact", "reason", "reason_by", "closest", "closest_player_id",
     "weather", "venue", "city", "kick_off", "attendance", "conditions", "ground", "referee", "temperature", "humidity", "rain", "wind",
-    "height", "weight", "born", "play_the_ball_seconds", "end_clock", "ended_by", "contact_x", "contested", "restart", "line_back", "line_width", "line_speed", "attack_back",
+    "coach", "height", "weight", "born", "play_the_ball_seconds", "end_clock", "ended_by", "contact_x", "contested", "restart", "line_back", "line_width", "line_speed", "attack_back",
     "distance", "high_speed_metres", "sprints", "top_speed",
 }
 KEYS = {
@@ -168,6 +175,8 @@ KEYS = {
     "byes": ["season", "round", "team_id"],
     "player_match_stats": ["match_id", "player_id"],
     "team_match_stats": ["match_id", "team_id"], "match_events": ["match_id", "number"],
+    "fixtures": ["season", "round", "home_team_id"], "injuries": ["team_id", "name"], "squads": ["team_id", "name"],
+    "rep_games": ["player_id", "date"],
     "plays": ["play_id"], "play_actions": ["play_id", "number"],
     "spells": ["match_id", "player_id", "seconds_on"],
     "formations": ["play_id"],
@@ -270,6 +279,13 @@ def _check_references(data, errors, warnings):
                 if row.get(column) is not None and row[column] not in players:
                     errors.append(f"{row['_where']}: unknown {column} {row[column]!r}")
 
+    for name, keys in (("fixtures", ("home_team_id", "away_team_id")), ("injuries", ("team_id",)), ("squads", ("team_id",))):
+        for row in data[name]:
+            errors += [f"{row['_where']}: unknown {key} {row[key]!r}" for key in keys if row[key] not in teams]
+    for name in ("injuries", "squads", "rep_games"):
+        errors += [f"{row['_where']}: unknown player_id {row['player_id']!r}" for row in data[name]
+                   if row.get("player_id") is not None and row["player_id"] not in players]
+
     points = {}
     for row in data["player_match_stats"]:
         match = matches.get(row["match_id"])
@@ -356,6 +372,9 @@ def _merge_existing(db_path, source, data, errors):
         merged = {}
         for name, columns in FILES.items():
             rows = {}
+            if name in ("fixtures", "injuries", "squads") and data[name]:
+                merged[name] = data[name]  # as things stand now, so an older list says nothing
+                continue
             for old in db.execute(f"SELECT {', '.join(columns)} FROM {name}"):
                 if name in replaced and old["match_id"] in replaced[name]:
                     continue

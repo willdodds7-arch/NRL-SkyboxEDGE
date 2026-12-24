@@ -60,8 +60,8 @@ def test_a_club_yet_to_play_the_latest_round_has_no_bye(matches, tmp_path):
 
 
 def test_an_unknown_club_or_an_empty_season_stops_the_import(tmp_path):
-    stranger = {**ROUNDS[1][0], "strHomeTeam": "Perth Bears"}
-    with pytest.raises(ValueError, match="Perth Bears"):
+    stranger = {**ROUNDS[1][0], "strHomeTeam": "Hobart Devils"}
+    with pytest.raises(ValueError, match="Hobart Devils"):
         thesportsdb.write_season(2027, tmp_path, [(1, "regular", stranger)])
     with pytest.raises(ValueError, match="no finished matches"):
         thesportsdb.write_season(2027, tmp_path, [])

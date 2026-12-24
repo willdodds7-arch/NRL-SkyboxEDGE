@@ -127,7 +127,49 @@ CREATE TABLE team_match_stats (
     play_the_ball_seconds REAL,
     kick_defusal REAL, -- percent
     interchanges INTEGER,
+    coach TEXT,
     PRIMARY KEY (match_id, team_id)
+);
+
+-- Matches still to be played.
+CREATE TABLE fixtures (
+    season INTEGER NOT NULL,
+    round INTEGER NOT NULL,
+    home_team_id TEXT NOT NULL REFERENCES teams,
+    away_team_id TEXT NOT NULL REFERENCES teams,
+    date TEXT,
+    kick_off TEXT, -- in UTC
+    venue TEXT,
+    city TEXT,
+    PRIMARY KEY (season, round, home_team_id)
+);
+
+-- Who was hurt when the data was fetched, in the source's own words.
+CREATE TABLE injuries (
+    team_id TEXT NOT NULL REFERENCES teams,
+    name TEXT NOT NULL,
+    player_id TEXT REFERENCES players, -- blank for a player with no matches in this data
+    injury TEXT NOT NULL,
+    expected_return TEXT NOT NULL,
+    PRIMARY KEY (team_id, name)
+);
+
+-- Which club each player was with when the data was fetched.
+CREATE TABLE squads (
+    team_id TEXT NOT NULL REFERENCES teams,
+    name TEXT NOT NULL,
+    player_id TEXT REFERENCES players,
+    PRIMARY KEY (team_id, name)
+);
+
+-- State of Origin, which players fit in between club matches.
+CREATE TABLE rep_games (
+    player_id TEXT NOT NULL REFERENCES players,
+    date TEXT NOT NULL,
+    game TEXT NOT NULL,
+    side TEXT NOT NULL,
+    minutes INTEGER NOT NULL,
+    PRIMARY KEY (player_id, date)
 );
 
 -- What happened and when, without where on the field. The team is the one that did it, so

@@ -24,7 +24,9 @@ python manage.py run             # then open http://127.0.0.1:5000
 ```
 
 Name every season you want each time, such as `season 2024 2025 2026`. What was fetched is kept in `data/nrlcom`, so running it again
-after a round asks only for the new matches.
+after a round asks only for the new matches. It also brings the injury list, squads and draw up to date.
+
+NRL.com has the same depth of statistics back to 2016, so `season 2016 2017` and so on works too, at about five minutes a season.
 
 The command tells NRL.com that it is `nrl-stats-app/1.0`, because the site refuses Python's default name, and waits between requests.
 If NRL.com refuses it with an error 403, stop and ask the NRL. What is already in `data/nrlcom` stays there.
@@ -111,6 +113,7 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/importer.py` | Checks a folder of CSV files and loads it into the database |
 | `nrlstats/thesportsdb.py` | Fetches a season's real results and writes them in that format |
 | `nrlstats/nrlcom.py` | Fetches seasons from NRL.com, with the weather, and writes them in that format |
+| `nrlstats/news.py` | Injuries, squad changes, the draw, coaches and how players go after State of Origin |
 | `nrlstats/moments.py` | When tries come and what led to them, from the minute of each event |
 | `nrlstats/conditions.py` | How matches differ with the weather, the crowd and the referee |
 | `nrlstats/form.py` | A team's record at home, away, in close games and so on, from results alone |
@@ -187,10 +190,13 @@ git: `data/` and `.env` are already ignored.
 - `player_match_stats.csv`: `match_id, player_id, team_id, position, jersey`, then the
   statistics in `RAW_STATS` in `stats.py`
 
-Two optional files are for a source that has them:
+More optional files are for a source that has them:
 
 - `team_match_stats.csv`: `match_id, team_id`, then possession, completion and the other columns in `schema.sql`
 - `match_events.csv`: `match_id, number, clock, type, detail, team_id, player_id, other_player_id`, where `clock` is match seconds
+- `fixtures.csv`: `season, round, home_team_id, away_team_id, date, kick_off, venue, city`, for matches still to be played
+- `injuries.csv`: `team_id, name, player_id, injury, expected_return`, and `squads.csv`: `team_id, name, player_id`, as they stand today
+- `rep_games.csv`: `player_id, date, game, side, minutes`, for State of Origin
 
 Three more fill the play explorer:
 
@@ -258,6 +264,8 @@ The app shows "–" instead of zero.
   and the advice shown with each trend, are guesses for coaches to correct.
 - A try is put down to the last error, penalty, set restart or drop-out in the 90 seconds before it. Both the list and the 90 seconds are guesses.
 - A match counts as wet if NRL.com calls the weather rain or showers, or the ground slippery, wet, heavy or muddy.
+- A player missing from every squad NRL.com lists is shown as "not in squad". The list can lag behind a signing.
+- The first club match after State of Origin counts if it is within nine days, and a player who missed it may have been hurt and not rested.
 - A mismatch is a strong runner facing a poor tackler in the same position. The exact rule is at the
   top of `matchup.py` and is a guess until coaches have said what matters to them.
 - The ladder gives 2 points for a win or a bye and 1 for a draw, then uses points difference.
