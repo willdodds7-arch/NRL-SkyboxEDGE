@@ -490,6 +490,7 @@ def import_folder(folder, db_path, add=False):
             add_values(db)
             add_looks(db)
             add_tells(db)
+            db.execute("ANALYZE")  # tells SQLite how big each table is, which halves the time of the slower pages
         os.replace(temporary, db_path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)
