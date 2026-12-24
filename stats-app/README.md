@@ -264,6 +264,8 @@ The app shows "–" instead of zero.
   and the advice shown with each trend, are guesses for coaches to correct.
 - A try is put down to the last error, penalty, set restart or drop-out in the 90 seconds before it. Both the list and the 90 seconds are guesses.
 - A match counts as wet if NRL.com calls the weather rain or showers, or the ground slippery, wet, heavy or muddy.
+- Where NRL.com's match page and its draw disagree on a score, the draw is used. It was right in all five cases found.
+- Players' figures are left out of a match when their run metres are more than 10% away from the team's own total, because they stopped part of the way through.
 - A player missing from every squad NRL.com lists is shown as "not in squad". The list can lag behind a signing.
 - The first club match after State of Origin counts if it is within nine days, and a player who missed it may have been hurt and not rested.
 - A mismatch is a strong runner facing a poor tackler in the same position. The exact rule is at the
