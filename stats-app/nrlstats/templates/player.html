@@ -10,6 +10,7 @@
     <header class="top-line">
       <h1>{{ person.name }}</h1>
       {% if log %}<p class="under">{{ team_link(g.teams[log[-1].team_id], filters.season) }} <span>{{ position }}</span></p>{% endif %}
+      {% if profile_words %}<p class="under">{{ profile_words }}</p>{% endif %}
     </header>
 {% call filter_bar(filters, season_options, round_options, none, positions) %}
   {{ kept() }}

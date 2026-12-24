@@ -1,0 +1,184 @@
+"""Real matches from NRL.com, with made-up answers in its format so that no test needs the network."""
+
+import copy
+import json
+import sqlite3
+import urllib.error
+from contextlib import closing
+
+import pytest
+
+from nrlstats import create_site, moments, nrlcom, preview, queries
+from nrlstats.importer import import_folder
+from nrlstats.queries import Filters
+from nrlstats.stats import STATS
+
+NAMES = dict.fromkeys(nrlcom.PLAYER_STATS.values(), 0)
+PLACE = ["Fullback", "2nd Row", "Interchange", "Reserve"]
+
+
+def line(player_id, minutes=80, **figures):
+    return {**NAMES, "playerId": player_id, "minutesPlayed": minutes, "conversions": 0, "penaltyGoals": 0,
+            "playTheBallAverageSpeed": 3.5, "allRuns": 10, "allRunMetres": 100, "tacklesMade": 20, "missedTackles": 2, **figures}
+
+
+def side(team, first_id, score):
+    return {"teamId": team, "nickName": "x", "score": score, "scoring": {"halfTimeScore": 4}, "players": [
+        {"playerId": first_id + n, "firstName": f"Player{first_id + n}", "lastName": "Name", "position": place, "number": n + 1}
+        for n, place in enumerate(PLACE)]}
+
+
+def answer(number, home, away, title=None, start="2026-03-06T09:00:00Z"):
+    """The home side wins 10-4, with two tries and a conversion. The last try comes in golden point."""
+    events = [
+        ("GameTime", "KICK OFF", 0, 0, None), ("Error", "Error", 550, away, away * 10), ("Try", "Try", 600, home, home * 10),
+        ("Goal", "Conversion-Made", 660, home, home * 10), ("Penalty", "Penalty - Late Tackle", 1000, home, home * 10 + 1),
+        ("Try", "Try", 1300, away, away * 10), ("GoalMissed", "Conversion-Missed", 1360, away, away * 10),
+        ("Try", "Try", 4900, home, home * 10), ("Interchange", "Interchange #1", 2000, home, home * 10 + 2)]
+    return {
+        "matchState": "FullTime", "roundNumber": number, "roundTitle": title or f"Round {number}", "startTime": start,
+        "homeTeam": side(home, home * 10, 10), "awayTeam": side(away, away * 10, 4), "venue": "Suncorp Stadium", "venueCity": "Brisbane",
+        "attendance": 30123, "weather": "Showers", "groundConditions": "Slippery",
+        "officials": [{"firstName": "A", "lastName": "Judge", "position": "Touch Judge"},
+                      {"firstName": "The", "lastName": "Ref", "position": "Referee"}],
+        "timeline": [{"type": kind, "title": words, "gameSeconds": clock, "teamId": team, "playerId": who,
+                      **({"offPlayerId": home * 10} if kind == "Interchange" else {})} for kind, words, clock, team, who in events],
+        "stats": {"groups": [{"title": "All", "stats": [
+            {"title": "Possession %", "homeValue": {"value": 55.0}, "awayValue": {"value": 45.0}},
+            {"title": "Completion Rate", "homeValue": {"value": 80.0, "numerator": 32, "denominator": 40},
+             "awayValue": {"value": 70.0, "numerator": 28, "denominator": 40}},
+            {"title": "Average Play The Ball Speed", "homeValue": {"value": 3.4}, "awayValue": {"value": 3.6}},
+            {"title": "Used", "homeValue": {"value": 8.0}, "awayValue": {"value": 8.0}}]}],
+            "players": {
+                "homeTeam": [line(home * 10, tries=2, conversions=1), line(home * 10 + 1), line(home * 10 + 2, 30), line(home * 10 + 3, 0)],
+                "awayTeam": [line(away * 10, tries=1), line(away * 10 + 1), line(away * 10 + 2, 30, allRunMetres=-3),
+                             line(away * 10 + 3, 0)]}},
+    }
+
+
+SEASON = {  # round: matches
+    1: [answer(1, 500011, 500021), answer(1, 500014, 500001)],
+    2: [answer(2, 500021, 500011)],
+    3: [answer(3, 500011, 500014, "Finals Week 1")],
+}
+
+
+class Web:
+    """Stands in for NRL.com and Open-Meteo, and counts what is asked for."""
+
+    def __init__(self):
+        self.asked = []
+
+    def __call__(self, address):
+        self.asked.append(address)
+        if "/draw/data" in address:
+            number = int(address.split("round=")[1])
+            return json.dumps({"selectedRoundId": number if number in SEASON else 1, "fixtures": [
+                {"type": "Match", "matchState": "FullTime", "matchCentreUrl": f"/draw/round-{number}/match-{n}/"}
+                for n, _ in enumerate(SEASON.get(number, []))]})
+        if "open-meteo" in address:
+            return json.dumps({"hourly": {
+                "time": ["2026-03-06T09:00", "2026-03-06T10:00"], "temperature_2m": [21.0, 20.0], "relative_humidity_2m": [80, 82],
+                "precipitation": [0.4, 0.8], "wind_speed_10m": [10.0, 14.0]}})
+        if "/players/data" in address:
+            team = address.split("team=")[1]
+            return json.dumps({"profileGroups": [{"profiles": [
+                {"firstName": f"Player{team}0", "lastName": "Name", "url": f"/players/{team}/"}] if team in ("500011", "500021") else []}]})
+        if "/players/500021" in address:
+            raise urllib.error.HTTPError(address, 404, "Not found", {}, None)
+        if "/players/" in address:
+            return "<script>Height: 1 cm</script><p>Height:</p> <b>183 cm</b> Weight: 86 kg Date of Birth: 17 June 1996"
+        number, n = address.split("round-")[1].split("/")[0], address.split("match-")[1].split("/")[0]
+        return json.dumps(SEASON[int(number)][int(n)])
+
+
+@pytest.fixture(scope="module")
+def loaded(tmp_path_factory):
+    folder, web = tmp_path_factory.mktemp("nrlcom"), Web()
+    nrlcom.fetch_season(2026, folder / "kept", web, 0, lambda _words: None)
+    nrlcom.fetch_profiles(folder / "kept", web, 0, lambda _words: None)
+    nrlcom.fetch_weather(folder / "kept", web, 0)
+    assert nrlcom.write_season([2026], folder / "kept", folder / "csv") == 4
+    result = import_folder(folder / "csv", folder / "nrl.db")
+    return folder, web, result
+
+
+@pytest.fixture
+def db(loaded):
+    with closing(sqlite3.connect(loaded[0] / "nrl.db")) as db:
+        db.row_factory = sqlite3.Row
+        yield db
+
+
+def test_it_imports_and_the_points_add_up(loaded):
+    assert loaded[2]["warnings"] == []
+    assert loaded[2]["counts"]["player_match_stats"] == 4 * 2 * 3  # the reserve who never played is left out
+
+
+def test_only_new_matches_are_asked_for_again(loaded):
+    folder, _, _ = loaded
+    again = Web()
+    nrlcom.fetch_season(2026, folder / "kept", again, 0, lambda _words: None)
+    nrlcom.fetch_weather(folder / "kept", again, 0)
+    assert all("/draw/data" in address for address in again.asked)
+
+
+def test_what_a_match_row_holds(db):
+    row = db.execute("SELECT * FROM matches WHERE match_id = '2026-r01-bri-mel'").fetchone()
+    assert (row["home_score"], row["away_score"], row["attendance"], row["referee"]) == (10, 4, 30123, "The Ref")
+    assert (row["temperature"], row["wind"], row["date"]) == (21.0, 14.0, "2026-03-06")
+    assert db.execute("SELECT stage FROM matches WHERE round = 3").fetchone()[0] == "finals"
+
+
+def test_player_figures(db):
+    kicker = db.execute("SELECT * FROM player_match_stats WHERE player_id = '5000110' AND match_id = '2026-r01-bri-mel'").fetchone()
+    assert (kicker["tries"], kicker["goals"], kicker["play_the_ball_seconds"]) == (2, 1, 3.5)
+    assert {row[0] for row in db.execute("SELECT DISTINCT position FROM player_match_stats")} == {"Fullback", "Second row", "Interchange"}
+    rows, _ = queries.leaderboard(db, Filters(2026, 1, 3), STATS["ruck_speed"], "total")
+    assert rows[0]["value"] == 3.5
+
+
+def test_profiles_are_matched_by_name_and_a_missing_page_is_blank(db):
+    assert tuple(db.execute("SELECT height, weight, born FROM players WHERE player_id = '5000110'").fetchone()) == (183, 86, "1996-06-17")
+    assert tuple(db.execute("SELECT height, weight, born FROM players WHERE player_id = '5000210'").fetchone()) == (None, None, None)
+
+
+def test_what_led_to_each_try(db):
+    found = moments.Moments(db, Filters(2026, 1, 1))
+    causes = {row.label: row.tries for row in found.causes("MEL", conceded=True)}
+    assert causes == {"Error by the side that conceded": 1, moments.OTHERWISE: 1}
+    # The try at 1300 seconds came 300 seconds after the penalty, which is too long ago to be why.
+    assert [row.label for row in found.causes("MEL", conceded=False)] == [moments.OTHERWISE]
+
+
+def test_every_page_opens(loaded):
+    client = create_site(loaded[0] / "nrl.db", loaded[0] / "tagged").test_client()
+    home = client.get("/").text
+    assert 'href="/conditions' in home and 'href="/plays' not in home
+    match = client.get("/matches/2026-r01-bri-mel").text
+    assert "30,123" in match and "The Ref" in match and "Completion rate" in match
+    assert "183 cm" in client.get("/players/5000110").text
+    team = client.get("/teams/MEL").text
+    assert "When tries come" in team and "How they concede" in team
+    assert "The Ref" in client.get("/conditions").text
+    for address in ("/conditions?team=BRI", "/insights?team=BRI", "/matchup?us=BRI&them=MEL", "/leaderboards?stat=ruck_speed",
+                    "/leaderboards?by=conceded", "/players"):
+        assert client.get(address).status_code == 200, address
+
+
+def test_the_data_stays_out_of_a_preview_unless_it_is_private(loaded, tmp_path):
+    folder = tmp_path / "engine"
+    folder.mkdir()
+    for name in [*preview.ENGINE, "python_stdlib.zip"]:
+        (folder / name).write_text("")
+    with pytest.raises(ValueError, match="terms let the data be shared"):
+        preview.write_preview(loaded[0] / "nrl.db", folder, tmp_path / "out")
+
+
+def test_unfinished_matches_are_left_out(tmp_path):
+    doc = copy.deepcopy(SEASON[1][0])
+    doc["matchState"] = "Live"
+    (tmp_path / "2026").mkdir()
+    (tmp_path / "2026" / "r01-a.json").write_text(json.dumps(doc))
+    with pytest.raises(ValueError, match="No finished matches"):
+        nrlcom.write_season([2026], tmp_path, tmp_path / "csv")

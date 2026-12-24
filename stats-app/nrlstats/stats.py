@@ -26,6 +26,10 @@ RAW_STATS = [
     "line_break_assists", "tackle_breaks", "offloads", "runs", "run_metres",
     "post_contact_metres", "kick_metres", "forced_dropouts", "tackles",
     "missed_tackles", "errors", "penalties_conceded",
+    "passes", "receipts", "hit_ups", "dummy_half_runs",
+    "kick_return_metres", "kicks", "bombs", "grubbers",
+    "kicks_defused", "ineffective_tackles", "intercepts", "one_on_one_steals",
+    "ruck_infringements", "sin_bins", "on_reports",
 ]
 
 POINTS_SQL = (
@@ -45,6 +49,7 @@ class Stat:
     min_volume: float = 0  # for rates: denominator needed per game to be ranked
     volume_label: str = ""
     lower_is_better: bool = False
+    places: int = 1  # decimal places
 
     @property
     def is_rate(self):
@@ -76,6 +81,19 @@ _ALL = [
     _count("post_contact_metres", "Post-contact metres", "Running"),
     Stat("metres_per_run", "Metres per run", "Running", "s.run_metres",
          per="s.runs", min_volume=5, volume_label="runs"),
+    _count("hit_ups", "Hit-ups", "Running"),
+    _count("dummy_half_runs", "Dummy half runs", "Running"),
+    _count("kick_return_metres", "Kick return metres", "Running"),
+    # Weighted by runs, because the source gives each player's average but not how many it is of.
+    Stat("ruck_speed", "Play-the-ball seconds", "Running", "(s.play_the_ball_seconds * s.runs)",
+         per="(CASE WHEN s.play_the_ball_seconds IS NOT NULL THEN s.runs END)", min_volume=5, volume_label="runs",
+         lower_is_better=True, places=2),
+    _count("passes", "Passes", "Passing"),
+    _count("receipts", "Receipts", "Passing"),
+    _count("kicks", "Kicks", "Kicking"),
+    _count("bombs", "Bombs", "Kicking"),
+    _count("grubbers", "Grubbers", "Kicking"),
+    _count("kicks_defused", "Kicks defused", "Kicking"),
     _count("kick_metres", "Kick metres", "Kicking"),
     _count("forced_dropouts", "Forced drop-outs", "Kicking"),
     _count("tackles", "Tackles", "Defence"),
@@ -83,12 +101,27 @@ _ALL = [
     Stat("tackle_efficiency", "Tackle efficiency %", "Defence", "s.tackles",
          per="(s.tackles + s.missed_tackles)", scale=100, min_volume=5,
          volume_label="attempted tackles"),
+    _count("ineffective_tackles", "Ineffective tackles", "Defence", lower_is_better=True),
+    _count("one_on_one_steals", "One-on-one steals", "Defence"),
+    _count("intercepts", "Intercepts", "Defence"),
     _count("errors", "Errors", "Discipline", lower_is_better=True),
     _count("penalties_conceded", "Penalties conceded", "Discipline",
            lower_is_better=True),
+    _count("ruck_infringements", "Ruck infringements", "Discipline", lower_is_better=True),
+    _count("sin_bins", "Sin bins", "Discipline", lower_is_better=True),
+    _count("on_reports", "Times on report", "Discipline", lower_is_better=True),
 ]
 
 STATS = {stat.key: stat for stat in _ALL}
+
+# Figures for a whole team in a match, from team_match_stats.
+TEAM_STATS = {stat.key: stat for stat in [
+    Stat("completion", "Completion rate", "Team", "t.completion", per="1", scale=100),
+    Stat("possession", "Possession", "Team", "t.possession", per="1", scale=100),
+    Stat("set_distance", "Metres per set", "Team", "t.set_distance", per="1"),
+    Stat("play_the_ball_seconds", "Play-the-ball seconds", "Team", "t.play_the_ball_seconds", per="1", lower_is_better=True, places=2),
+    Stat("kick_defusal", "Kicks defused", "Team", "t.kick_defusal", per="1", scale=100),
+]}
 
 MODES = {"total": "Total", "game": "Per game", "80": "Per 80 minutes"}
 
@@ -122,5 +155,5 @@ def format_value(stat, value, mode="total"):
     if value is None:
         return "–"
     if stat.is_rate or mode != "total":
-        return f"{value:,.1f}{stat.suffix}"
+        return f"{value:,.{stat.places}f}{stat.suffix}"
     return f"{value:,.0f}"

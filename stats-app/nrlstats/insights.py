@@ -31,12 +31,13 @@ from statistics import mean, stdev
 
 from . import evidence, queries
 from .evidence import CHANCE, CHANGE_GAMES, LATER_GAMES, SHORT_RUNS, needed_t
-from .stats import STATS
+from .stats import STATS, TEAM_STATS
 
 MIN_GAMES = 4
 RESAMPLES = 1000
 # The spec's limit for metres is about single kicks. For a team's metres in a game this is a guess.
 PART_OF_METRES = 0.10
+PART_OF_SECONDS = 0.05  # play-the-balls differ little: teams' averages for a season sit within about a tenth of each other
 LABELS = ["Strong trend", "Trend", "Early sign"]
 SIGNS_SHOWN = 3
 UNUSUAL = 2.0
@@ -54,7 +55,7 @@ class Topic:
 
     @property
     def stat(self):
-        return STATS[self.key]
+        return STATS.get(self.key) or TEAM_STATS[self.key]
 
 
 TOPICS = [
@@ -64,6 +65,18 @@ TOPICS = [
     Topic("points", True, "points scored", False,
           "Their defence is leaking. Back your attack and keep the ball in play.",
           "They are hard to score against. Take the points on offer, including penalty goals."),
+    Topic("completion", False, "completion rate", True,
+          "They are not finishing sets. Be patient, and be ready to use the ball when it comes.",
+          "Expect to defend full sets. Win the end of each one with your kick return."),
+    Topic("play_the_ball_seconds", False, "play-the-ball time", False,
+          "Their rucks have slowed. Commit numbers to the tackle and get your line set.",
+          "They are playing the ball faster. Work on winning the tackle and peeling off cleanly."),
+    Topic("play_the_ball_seconds", True, "play-the-ball time", True,
+          "They are letting teams play fast. Run from dummy half and keep them going back.",
+          "They are slowing the ruck. Use footwork before contact and offload before it closes."),
+    Topic("set_distance", False, "metres per set", True,
+          "They are not getting out of their own end. Kick long and keep them there.",
+          "They are gaining ground each set, so contest the middle early in the count."),
     Topic("run_metres", False, "run metres", True,
           "Kick long and make them start sets deep, and see if they can still run it out.",
           "Get numbers into the first three tackles of each set to slow their start."),
@@ -145,7 +158,11 @@ def smallest_gap(topic, first, second):
         # Judged on the rarer side, or a miss rate going from 8% to 13% would not count.
         rarer = max(min(value, 100 - value) for value in (first, second))
         return 100 * min(evidence.MIN_POINTS, max(evidence.FEWEST_POINTS, evidence.PART_OF_RATE * rarer / 100))
-    part = PART_OF_METRES if topic.key.endswith("metres") else evidence.PART_OF_RATE
+    part = evidence.PART_OF_RATE
+    if topic.key.endswith("metres") or topic.key == "set_distance":
+        part = PART_OF_METRES
+    elif topic.key.endswith("seconds"):
+        part = PART_OF_SECONDS
     return part * max(first, second)
 
 

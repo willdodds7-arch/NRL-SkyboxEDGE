@@ -15,6 +15,17 @@
   <p class="under">{{ round_words(game) }}, season {{ game.season }}, played {{ game.date }}{% if game.venue %} at {{ game.venue }}{% endif %}</p>
   {% if map %}<p><a href="{{ url_for('plays', season=game.season, match=game.match_id, type='pass') }}">See every play from this match</a></p>{% endif %}
 </header>
+{% if game.attendance or game.referee or game.conditions or game.temperature is not none %}
+<section class="card">
+  <h2>Conditions</h2>
+  <ul class="different">
+    {% if game.attendance %}<li>Crowd of {{ '{:,}'.format(game.attendance) }}</li>{% endif %}
+    {% if game.conditions or game.ground %}<li>{{ [game.conditions, game.ground and game.ground|lower ~ ' ground']|select|join(', ') }}</li>{% endif %}
+    {% if game.temperature is not none %}<li>{{ '%.0f'|format(game.temperature) }} °C at kick-off, wind {{ '%.0f'|format(game.wind or 0) }} km/h, {{ '%.1f'|format(game.rain) if game.rain else 'no' }}{{ ' mm of' if game.rain }} rain</li>{% endif %}
+    {% if game.referee %}<li>Referee {{ game.referee }}</li>{% endif %}
+  </ul>
+</section>
+{% endif %}
 {% if lines_known %}
 <section class="card">
   <h2>Team comparison</h2>
@@ -24,6 +35,10 @@
     {% for key in comparison_keys %}
       <tr><td class="n strong">{{ show(key, comparison[0][key]) }}</td><td>{{ stats[key].label }}</td><td class="strong">{{ show(key, comparison[1][key]) }}</td></tr>
     {% endfor %}
+    {% if figures|length == 2 %}{% set ours, theirs = figures[home[0].team_id], figures[away[0].team_id] %}
+    {% for key, stat in team_stats.items() %}
+      <tr><td class="n strong">{{ show(key, ours[key]) }}</td><td>{{ stat.label }}</td><td class="strong">{{ show(key, theirs[key]) }}</td></tr>
+    {% endfor %}{% endif %}
     </tbody>
   </table>
 </section>
@@ -37,6 +52,16 @@
   <h2>Who was on top</h2>
   {{ flow_chart(flow, game) }}
   <p class="note">The further the line is from the middle, the more that team had gained in recent minutes, in points. <a href="{{ url_for('analysis_flow', season=game.season, match=game.match_id) }}">See the biggest swings and the plays behind them</a></p>
+</section>
+{% endif %}
+{% if events %}
+{% macro moment(row) %}
+<li><strong>{{ minute_mark(row.clock) }}</strong> {{ chip(g.teams[row.team_id]) }} {{ row.type }}{% if row.name %}, {{ player_link(row.player_id, row.name, game.season) if row.player_id else row.name }}{% endif %}{% if row.other %} on for {{ row.other }}{% endif %}{% if row.detail and row.type not in ('Interchange', 'Goal', 'Field goal', 'Missed goal', 'Missed field goal') %} ({{ row.detail|lower }}){% endif %}</li>
+{% endmacro %}
+<section class="card">
+  <h2>How it unfolded</h2>
+  <ul class="different moments">{% for row in events if row.type in marked %}{{ moment(row) }}{% endfor %}</ul>
+  <details><summary>All {{ events|length }} recorded moments</summary><ul class="different moments">{% for row in events %}{{ moment(row) }}{% endfor %}</ul></details>
 </section>
 {% endif %}
 {% for club, score, lines in sides if lines %}

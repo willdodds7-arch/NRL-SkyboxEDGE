@@ -52,6 +52,32 @@
   {{ records_table(form.records(club.team_id)) }}
   <p class="note">For and Against are points per game. The top 8 is the ladder for these rounds. Matches at a neutral ground count as home for the side listed first. Small groups swing on one result, so treat fewer than 6 games as a hint.</p>
 </section>
+{% if moments %}
+<section class="card">
+  <h2>When tries come</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th>Minutes</th><th class="n">Scored</th><th class="share-bar" aria-hidden="true"></th><th class="n">Conceded</th><th class="share-bar" aria-hidden="true"></th><th class="n">Average team</th></tr></thead>
+    <tbody>
+    {% for label, scored, conceded, average in moments.periods %}
+      <tr><td>{{ label }}</td>{% for value in (scored, conceded) %}<td class="n strong">{{ '%.2f'|format(value) }}</td><td class="share-bar" aria-hidden="true"><div class="meter{{ ' against' if loop.index == 2 }}"><span style="width:{{ '%.0f'|format(100 * value / moments.top) }}%"></span></div></td>{% endfor %}<td class="n">{{ '%.2f'|format(average) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="note">Tries a game in each ten minutes. One try more or less in a season moves these by about 0.04, so look for runs of high rows and not single ones.</p>
+</section>
+<div class="boards">
+  {% for heading, mark, rows in moments.causes %}
+  <section class="card">
+    <h2>{{ heading }}</h2>
+    <div class="scroll bare"><table>
+      <thead><tr><th>Just before the try</th><th class="n">Tries</th><th class="n">Share</th><th class="n">All teams</th></tr></thead>
+      <tbody>{% for row in rows %}<tr><td>{{ row.label }}</td><td class="n">{{ row.tries }}</td><td class="n"><span{% if row.stands_out %} class="place {{ mark }}"{% endif %}>{{ '%.0f'|format(row.share) }}%</span></td><td class="n">{{ '%.0f'|format(row.league) }}%</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  {% endfor %}
+</div>
+<p class="note">The last thing recorded in the {{ moments.look_back }} seconds before each try that gave the scorers the ball or more tackles. It is a likely cause and not a certain one.</p>
+{% endif %}
 {% if g.has_stats %}
   {% for heading, first, mark, cells in [
     ('Where ' ~ club.name ~ ' threaten', 'Position', 'good', by_position[0]),
@@ -99,10 +125,19 @@
     {% for stat, own, against, size in ranks %}
       <tr><td>{{ stat.label }}</td>{% for value, rank in (own, against) %}<td class="n">{{ show(stat.key, value, 'game') }}</td><td class="n">{% if rank %}<span class="place{% if rank <= size // 4 %} good{% elif rank > size - size // 4 %} poor{% endif %}">{{ rank }}</span>{% else %}–{% endif %}</td>{% endfor %}</tr>
     {% endfor %}
+    {% for stat, own, own_rank, against, against_rank, size in team_figures %}
+      <tr><td>{{ stat.label }}</td>{% for value, rank in ((own, own_rank), (against, against_rank)) %}<td class="n">{{ show(stat.key, value, 'game') }}</td><td class="n"><span class="place{% if rank <= size // 4 %} good{% elif rank > size - size // 4 %} poor{% endif %}">{{ rank }}</span></td>{% endfor %}</tr>
+    {% endfor %}
     </tbody>
   </table></div>
   <p class="note">1 is always best for {{ club.name }}: most metres made, fewest given up, fewest own errors, most errors by opponents. Blue marks the top quarter and red the bottom quarter of {{ ranks[0][3] }} teams.</p>
 </section>
+{% if moments and moments.penalties %}
+<section class="card">
+  <h2>What they are penalised for</h2>
+  <div class="scroll bare"><table><tbody>{% for row in moments.penalties[:8] %}<tr><td>{{ row.reason }}</td><td class="n strong">{{ row.times }}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endif %}
 {% endif %}
   </div>
 </div>

@@ -31,6 +31,7 @@ class Game:
     rest: int | None  # days since the last match
     after_bye: bool
     opponent: str
+    weather: str | None
 
 
 class Form:
@@ -46,7 +47,7 @@ class Form:
                 team = row[f"{side}_team_id"]
                 self.games.setdefault(team, []).append(Game(
                     side == "home", row[f"{side}_score"], row[f"{other}_score"], row[f"{side}_rest"],
-                    (team, row["round"] - 1) in byes, row[f"{other}_team_id"]))
+                    (team, row["round"] - 1) in byes, row[f"{other}_team_id"], row["weather"]))
 
     def records(self, team_id):
         """[Record], leaving out any kind of game the team has not had."""
@@ -60,6 +61,7 @@ class Form:
             (f"Within {CLOSE} points", [game for game in games if abs(game.scored - game.conceded) <= CLOSE]),
             ("After a bye", [game for game in games if game.after_bye]),
             (f"{SHORT_WEEK} days off or less", [game for game in games if game.rest is not None and game.rest <= SHORT_WEEK]),
+            ("Wet", [game for game in games if game.weather == "Wet"]),
             ("Last 5", games[-5:]),
         ]
         return [_record(label, kind) for label, kind in kinds if kind]

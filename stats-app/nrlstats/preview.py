@@ -33,15 +33,16 @@ DESCRIPTION = (
 )
 
 
-def write_preview(db_path, engine, folder, fixtures=None):
+def write_preview(db_path, engine, folder, fixtures=None, private=False):
     """`engine` is an unpacked copy of the npm package `pyodide`. `fixtures` is a file of results, to fill in
-    the form for tagging a match, so its terms must let it be shared. Returns the size in bytes."""
+    the form for tagging a match, so its terms must let it be shared. `private` allows data that
+    may not be shared, for a preview that only its owner can open. Returns the size in bytes."""
     engine, folder = Path(engine), Path(folder)
     missing = [name for name in [*ENGINE, "python_stdlib.zip"] if not (engine / name).is_file()]
     if missing:
         raise FileNotFoundError(f"{engine} is not the pyodide package: it has no {', '.join(missing)}")
     with closing(sqlite3.connect(db_path)) as db:
-        if not any(db.execute("SELECT is_sample, may_share FROM source").fetchone()):
+        if not private and not any(db.execute("SELECT is_sample, may_share FROM source").fetchone()):
             raise ValueError("A preview holds the whole database, so it is only made from sample data,"
                              " or from a source whose terms let the data be shared")
         data = pack(db)

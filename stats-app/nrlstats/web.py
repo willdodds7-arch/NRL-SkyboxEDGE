@@ -2,6 +2,7 @@
 
 import math
 import sqlite3
+from datetime import date
 from functools import wraps
 from itertools import groupby
 from pathlib import Path
@@ -9,10 +10,10 @@ from pathlib import Path
 from flask import Flask, abort, g, render_template, request, url_for
 from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
-from . import analysis_pages, antistrat_pages, form, insights, matchup, play_pages, playbook_pages, queries, search_pages, tag_pages
+from . import analysis_pages, antistrat_pages, conditions, form, insights, matchup, moments, play_pages, playbook_pages, queries, search_pages, tag_pages
 from .importer import ImportFailed
 from .queries import Filters
-from .stats import MODES, POSITIONS, STATS, format_value
+from .stats import MODES, POSITIONS, STATS, TEAM_STATS, format_value
 from .tagged import Store
 
 PAGE_SIZE = 50
@@ -67,6 +68,7 @@ def create_app(db_path, store=None):
         g.source = queries.source(g.db)
         g.seasons = queries.seasons(g.db)
         g.has_stats = queries.has_stats(g.db)
+        g.has_conditions = queries.has_conditions(g.db)
         g.teams = {row["team_id"]: row for row in queries.teams(g.db)}
         return None
 
@@ -82,7 +84,7 @@ def create_app(db_path, store=None):
                 "real_matches": app.config.get("REAL_MATCHES")}
 
     app.jinja_env.filters["ink"] = readable_ink
-    app.jinja_env.globals.update(show=show, page_link=page_link, team_rows=team_rows, round_words=round_words)
+    app.jinja_env.globals.update(show=show, page_link=page_link, team_rows=team_rows, round_words=round_words, team_stats=TEAM_STATS, minute_mark=minute_mark)
 
     app.add_url_rule("/", "home", home)
     app.add_url_rule("/leaderboards", "leaderboards", leaderboards)
@@ -91,6 +93,7 @@ def create_app(db_path, store=None):
     app.add_url_rule("/teams", "teams", teams)
     app.add_url_rule("/teams/<team_id>", "team", team)
     app.add_url_rule("/insights", "insights", insights_page)
+    app.add_url_rule("/conditions", "conditions", conditions_page)
     app.add_url_rule("/matchup", "matchup", matchup_page)
     app.add_url_rule("/matches/<match_id>", "match", match)
     play_pages.add_to(app, read_filters, filter_context, read_page)
@@ -162,8 +165,21 @@ def needs_stats(page):
     return checked
 
 
+def minute_mark(clock):
+    return f"{clock // 60}'"
+
+
+def body_words(person):
+    """Height, weight and age, as far as they are known."""
+    words = [f"{person['height']} cm" if person["height"] else "", f"{person['weight']} kg" if person["weight"] else ""]
+    if person["born"]:
+        born, today = date.fromisoformat(person["born"]), date.today()
+        words.append(f"aged {today.year - born.year - ((today.month, today.day) < (born.month, born.day))}")
+    return ", ".join(filter(None, words))
+
+
 def show(key, value, mode="total"):
-    return format_value(STATS[key], value, mode)
+    return format_value(STATS.get(key) or TEAM_STATS[key], value, mode)
 
 
 def readable_ink(colour):
@@ -207,7 +223,8 @@ def home():
 @needs_stats
 def leaderboards():
     filters = read_filters()
-    stat = STATS[read_choice("stat", STATS, "run_metres")]
+    recorded = queries.recorded(g.db)
+    stat = STATS[read_choice("stat", recorded, "run_metres")]
     by = read_choice("by", RANKINGS, "players")
     modes = {key: label for key, label in MODES.items() if by == "players" or key != "80"}
     mode = "total" if stat.is_rate else read_choice("mode", modes, "game")
@@ -222,7 +239,7 @@ def leaderboards():
         g.db, filters, stat, mode, by, min_games, PAGE_SIZE, (page - 1) * PAGE_SIZE)
     top = rows if page == 1 else queries.leaderboard(g.db, filters, stat, mode, by, min_games, 1)[0]
     return render_template(
-        "leaderboards.html", rows=rows, top=max((row["value"] or 0 for row in top), default=0), total=total, page=page, page_size=PAGE_SIZE,
+        "leaderboards.html", stats=recorded, rows=rows, top=max((row["value"] or 0 for row in top), default=0), total=total, page=page, page_size=PAGE_SIZE,
         stat=stat, mode=mode, mode_options=modes, by=by, rankings=RANKINGS, min_games=min_games,
         min_games_options=MIN_GAMES, **filter_context(filters))
 
@@ -242,7 +259,9 @@ def players():
 def player(player_id):
     person = queries.player(g.db, player_id) or abort(404)
     filters = read_filters(team=False)
-    chart_stat = STATS[read_choice("stat", CHARTABLE, "run_metres")]
+    recorded = queries.recorded(g.db)
+    chartable = [key for key in CHARTABLE if key in recorded]
+    chart_stat = STATS[read_choice("stat", chartable, "run_metres")]
     log = queries.player_log(g.db, filters, player_id)
     position = filters.position or queries.main_position(g.db, filters, player_id)
     needed = insights.MIN_GAMES
@@ -253,7 +272,7 @@ def player(player_id):
     return render_template(
         "player.html", person=person, map=play_pages.field_map(
             filters, [("", "", f"by {person['name']}", {"player": player_id})]), log=log, position=position, profile=profile,
-        group_size=group_size, needed=needed, chart_stat=chart_stat, chartable=CHARTABLE,
+        group_size=group_size, needed=needed, chart_stat=chart_stat, chartable=chartable, profile_words=body_words(person),
         tiles=PLAYER_TILES, totals=queries.summary(g.db, filters, PLAYER_TILES, player_id=player_id),
         history=queries.player_seasons(g.db, player_id),
         chart=columns_by_round(filters, log, chart_stat.key), **filter_context(filters))
@@ -292,6 +311,7 @@ def team(team_id):
     return render_template(
         "team.html", club=club, map=play_pages.field_map(filters, play_pages.team_sides(team_id)), results=results, margins=margins, top=top, place=place,
         record=table[place - 1] if place else None, squad=squad, tiles=TEAM_TILES, form=form.Form(g.db, filters.only_rounds()),
+        team_figures=queries.team_averages(g.db, filters, team_id), **moments_of(filters, team_id),
         ranks=queries.team_ranks(g.db, filters, team_id, SCOUTING),
         by_position=[
             queries.by_position(g.db, filters, team_id, BY_POSITION, conceded=conceded)
@@ -328,6 +348,27 @@ def insights_page():
         **filter_context(filters))
 
 
+def moments_of(filters, team_id):
+    """What a team page shows from the minute of each event, when the source has it."""
+    if not moments.has_events(g.db):
+        return {"moments": None}
+    found = moments.Moments(g.db, filters)
+    periods = found.by_period(team_id)
+    return {"moments": {
+        "periods": periods, "top": max([0.1, *(value for row in periods for value in row[1:])]),
+        "causes": [("How they score", "good", found.causes(team_id, False)), ("How they concede", "poor", found.causes(team_id, True))],
+        "penalties": moments.discipline(g.db, filters, team_id), "look_back": moments.LOOK_BACK}}
+
+
+def conditions_page():
+    filters = read_filters(position=False)
+    rows = conditions.games(g.db, filters, filters.team)
+    return render_template(
+        "conditions.html", bands=conditions.bands(rows), referees=conditions.by_name(rows, "referee"),
+        grounds=conditions.by_name(rows, "venue") if g.has_conditions else [], fewest=conditions.FEWEST,
+        crowds=[] if filters.team else conditions.crowds(rows), **filter_context(filters))
+
+
 def matchup_page():
     filters = read_filters(team=False, position=False)
     us = read_choice("us", g.teams, next(iter(g.teams)))
@@ -362,6 +403,7 @@ def match(match_id):
     ]
     keys = [("tries", "total"), ("run_metres", "total"), ("line_breaks", "total"),
             ("tackle_breaks", "total"), ("tackles", "total"), ("tackle_efficiency", "total"),
+            ("post_contact_metres", "total"), ("offloads", "total"), ("kick_metres", "total"),
             ("errors", "total"), ("penalties_conceded", "total")]
     this_round = Filters(game["season"], game["round"], game["round"])
     comparison = [
@@ -375,4 +417,5 @@ def match(match_id):
         (side, club["name"], f"by {club['name']}", {"team": club["team_id"], "match": match_id})
         for side, (club, _, _) in zip(("home", "away"), sides)])
     return render_template("match.html", game=game, map=field if field and play_pages.has_plays_from(match_id) else None, unusual=unusual, sides=sides, comparison=comparison,
+                           figures=queries.match_teams(g.db, match_id), events=moments.in_match(g.db, match_id), marked=moments.MARKED,
                            comparison_keys=[key for key, _ in keys])

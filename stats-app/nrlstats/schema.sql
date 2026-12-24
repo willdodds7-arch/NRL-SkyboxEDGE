@@ -17,7 +17,10 @@ CREATE TABLE teams (
 
 CREATE TABLE players (
     player_id TEXT PRIMARY KEY,
-    name TEXT NOT NULL
+    name TEXT NOT NULL,
+    height INTEGER, -- centimetres
+    weight INTEGER, -- kilograms
+    born TEXT
 );
 
 CREATE TABLE matches (
@@ -35,6 +38,17 @@ CREATE TABLE matches (
     away_rest INTEGER,
     weather TEXT CHECK (weather IN ('Dry', 'Wet')),
     venue TEXT,
+    city TEXT,
+    kick_off TEXT, -- in UTC
+    attendance INTEGER,
+    conditions TEXT, -- the source's own word for the weather
+    ground TEXT, -- and for the state of the ground
+    referee TEXT,
+    -- At kick-off, except rain, which is the total over the match.
+    temperature REAL, -- degrees Celsius
+    humidity INTEGER,
+    rain REAL, -- millimetres
+    wind REAL, -- kilometres an hour
     CHECK (home_team_id <> away_team_id)
 );
 CREATE INDEX matches_season_round ON matches (season, round);
@@ -74,6 +88,22 @@ CREATE TABLE player_match_stats (
     missed_tackles INTEGER,
     errors INTEGER,
     penalties_conceded INTEGER,
+    passes INTEGER,
+    receipts INTEGER,
+    hit_ups INTEGER,
+    dummy_half_runs INTEGER,
+    kick_return_metres INTEGER,
+    kicks INTEGER,
+    bombs INTEGER,
+    grubbers INTEGER,
+    kicks_defused INTEGER,
+    ineffective_tackles INTEGER,
+    intercepts INTEGER,
+    one_on_one_steals INTEGER,
+    ruck_infringements INTEGER,
+    sin_bins INTEGER,
+    on_reports INTEGER,
+    play_the_ball_seconds REAL, -- the average for this player's own play-the-balls
     -- From GPS or tracking, when the source has it.
     distance REAL, -- metres
     high_speed_metres REAL,
@@ -83,6 +113,36 @@ CREATE TABLE player_match_stats (
 );
 CREATE INDEX stats_player ON player_match_stats (player_id);
 CREATE INDEX stats_team ON player_match_stats (team_id);
+
+-- What a source gives for a whole team, and that its players' figures do not add up to.
+CREATE TABLE team_match_stats (
+    match_id TEXT NOT NULL REFERENCES matches,
+    team_id TEXT NOT NULL REFERENCES teams,
+    half_time_score INTEGER,
+    possession REAL, -- percent
+    sets INTEGER,
+    completed_sets INTEGER,
+    completion REAL, -- percent
+    set_distance REAL, -- metres
+    play_the_ball_seconds REAL,
+    kick_defusal REAL, -- percent
+    interchanges INTEGER,
+    PRIMARY KEY (match_id, team_id)
+);
+
+-- What happened and when, without where on the field. The team is the one that did it, so
+-- an error or a penalty is against that team.
+CREATE TABLE match_events (
+    match_id TEXT NOT NULL REFERENCES matches,
+    number INTEGER NOT NULL,
+    clock INTEGER NOT NULL, -- match seconds
+    type TEXT NOT NULL,
+    detail TEXT,
+    team_id TEXT NOT NULL REFERENCES teams,
+    player_id TEXT REFERENCES players,
+    other_player_id TEXT REFERENCES players, -- who went off, for an interchange
+    PRIMARY KEY (match_id, number)
+);
 
 -- One row per play: one tackle of a set, from play-the-ball to play-the-ball.
 -- x is metres from the try line of the team with the ball (0 to 100, in-goal is
