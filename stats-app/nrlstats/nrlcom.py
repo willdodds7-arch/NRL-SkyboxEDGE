@@ -27,6 +27,7 @@ from .tagged import CLUBS
 SITE = "https://www.nrl.com"
 TERMS = "https://www.nrl.com/terms-of-use"
 NAME = "NRL.com, with weather from Open-Meteo"
+WHO = {"User-Agent": "nrl-stats-app/1.0"}  # the app's own name: NRL.com refuses Python's default one
 PAUSE = 0.6  # seconds between requests, to go easy on the site
 MOST_ROUNDS = 32
 FULL_TIME = "FullTime"
@@ -81,7 +82,7 @@ def ask(address):
     """What an address answers, as text. Tries again when the site is busy."""
     for wait in (5, 20, 60, None):
         try:
-            with urllib.request.urlopen(address, timeout=30) as answer:
+            with urllib.request.urlopen(urllib.request.Request(address, headers=WHO), timeout=30) as answer:
                 return answer.read().decode("utf-8", "replace")
         except (urllib.error.URLError, TimeoutError) as problem:
             if wait is None or getattr(problem, "code", None) in (403, 404, 410):
@@ -116,13 +117,21 @@ def fetch_profiles(kept, get=ask, pause=PAUSE, say=print):
     if path.exists():
         found = json.loads(path.read_text(encoding="utf-8"))
     for team, short in TEAMS.items():
-        squad = json.loads(get(f"{SITE}/players/data?competition=111&team={team}"))
-        time.sleep(pause)
-        for person in [each for group in squad["profileGroups"] for each in group["profiles"]]:
+        for _ in range(5):  # the site sometimes sends the list without its players
+            groups = json.loads(get(f"{SITE}/players/data?competition=111&team={team}"))["profileGroups"]
+            time.sleep(pause)
+            squad = [person for group in groups for person in group.get("profiles", [])]
+            if squad:
+                break
+        else:
+            say(f"{CLUBS[short][1]}: NRL.com sent no players, so new ones have no height or weight yet")
+        for person in squad:
             if person["url"] not in found:
                 try:
                     page = get(f"{SITE}{urllib.parse.quote(person['url'])}")
-                except urllib.error.HTTPError:
+                except urllib.error.HTTPError as problem:
+                    if problem.code not in (404, 410):
+                        raise  # a refusal says nothing about the player
                     page = ""  # some players are listed but have no page
                 found[person["url"]] = {"team": team, "first": person["firstName"], "last": person["lastName"], **read_profile(page)}
                 time.sleep(pause)
