@@ -31,6 +31,8 @@ WHO = {"User-Agent": "nrl-stats-app/1.0"}  # the app's own name: NRL.com refuses
 PAUSE = 0.6  # seconds between requests, to go easy on the site
 MOST_ROUNDS = 32
 FULL_TIME = "FullTime"
+SIX_AGAIN = 2020  # the first season of set restarts for ruck infringements
+CLOSE_ENOUGH = 0.1  # how far the players' run metres may be from their team's, as a share of it
 
 TEAMS = {500011: "BRI", 500013: "CBR", 500010: "CBY", 500028: "CRO", 500723: "DOL", 500004: "GLD", 500002: "MAN",
          500021: "MEL", 500003: "NEW", 500012: "NQL", 500032: "NZL", 500031: "PAR", 500014: "PEN", 500022: "SGI",
@@ -98,6 +100,7 @@ def fetch_season(season, kept, get=ask, pause=PAUSE, say=print):
     """Puts the answer for every finished match of a season in the folder `kept`, one file each."""
     folder = Path(kept) / str(season)
     folder.mkdir(parents=True, exist_ok=True)
+    scores = _load(folder / "scores.json")
     for number in range(1, MOST_ROUNDS + 1):
         draw = json.loads(get(f"{SITE}/draw/data?competition=111&season={season}&round={number}"))
         time.sleep(pause)
@@ -107,9 +110,13 @@ def fetch_season(season, kept, get=ask, pause=PAUSE, say=print):
         finished = [each for each in matches if each.get("matchState") == FULL_TIME]
         for each in finished:
             path = folder / f"r{number:02}-{each['matchCentreUrl'].strip('/').split('/')[-1]}.json"
+            score = [each.get(side, {}).get("score") for side in ("homeTeam", "awayTeam")]
+            if None not in score:
+                scores[path.stem] = score
             if not path.exists():
                 path.write_text(get(f"{SITE}{each['matchCentreUrl']}data"), encoding="utf-8")
                 time.sleep(pause)
+        (folder / "scores.json").write_text(json.dumps(scores), encoding="utf-8")
         say(f"{season} round {number}: {len(finished)} of {len(matches)} matches")
         if not finished:
             break
@@ -228,7 +235,7 @@ def _hour(start, after=0):
 def _read_matches(kept, seasons=None):
     for path in sorted(Path(kept).glob("20[0-9][0-9]/r[0-9][0-9]-*.json")):
         if seasons is None or int(path.parent.name) in seasons:
-            yield {**json.loads(path.read_text(encoding="utf-8")), "_season": int(path.parent.name)}
+            yield {**json.loads(path.read_text(encoding="utf-8")), "_season": int(path.parent.name), "_name": path.stem}
 
 
 def write_season(seasons, kept, folder):
@@ -236,7 +243,7 @@ def write_season(seasons, kept, folder):
     tables = {name: [] for name in ("players", "matches", "byes", "player_match_stats", "team_match_stats", "match_events",
                                    "fixtures", "injuries", "squads", "rep_games")}
     weather = _load(Path(kept) / "weather.json")
-    names, played, finals, clubs = {}, {}, {}, {}
+    names, played, finals, clubs, draws = {}, {}, {}, {}, {}
     for doc in _read_matches(kept, seasons):
         if doc.get("matchState") != FULL_TIME or not doc.get("stats"):
             continue
@@ -248,6 +255,16 @@ def write_season(seasons, kept, folder):
         else:
             played.setdefault((season, number), set()).update((home, away))
         match_id = f"{season}-r{number:02}-{home}-{away}".lower()
+        if not doc["stats"].get("groups"):
+            # A few old matches say 0-0 and hold nothing but each player's points, which add up to the score.
+            for side in ("homeTeam", "awayTeam"):
+                doc[side]["score"] = sum(line["points"] for line in doc["stats"]["players"][side])
+        # The draw is right where a few match pages are a try or a goal short.
+        for side, score in zip(("homeTeam", "awayTeam"), draws.setdefault(season, _load(Path(kept) / str(season) / "scores.json")).get(doc["_name"], ())):
+            doc[side]["score"] = score
+        if not doc["stats"].get("groups"):
+            tables["matches"].append(_match_row(doc, match_id, home, away, is_final, weather.get(_place(doc) or "", {})))
+            continue
         tables["matches"].append(_match_row(doc, match_id, home, away, is_final, weather.get(_place(doc) or "", {})))
         attempts = {}
         for event in doc.get("timeline") or []:
@@ -333,7 +350,7 @@ def _add_side(tables, doc, side, team, match_id, attempts, names, clubs):
     row["coach"] = coach and f"{coach['firstName'].strip()} {coach['lastName'].strip()}"
     tables["team_match_stats"].append(row)
     on_field = set()
-    for line in doc["stats"]["players"][f"{side}Team"]:
+    for line in doc["stats"]["players"][f"{side}Team"] if _players_add_up(doc) else []:
         person = listed.get(line["playerId"])
         if not person or not line["minutesPlayed"]:
             continue  # named, but never took the field
@@ -345,6 +362,10 @@ def _add_side(tables, doc, side, team, match_id, attempts, names, clubs):
         stats = {ours: line[theirs] for ours, theirs in PLAYER_STATS.items() if line.get(theirs) is not None}
         # A few players lose metres overall, which the app's counts cannot hold.
         stats = {name: max(0, round(value)) for name, value in stats.items() if name in RAW_STATS}
+        if doc["_season"] < SIX_AGAIN:
+            stats.pop("ruck_infringements", None)  # 0 for everyone, because nobody counted them
+        # Before 2021 a field goal is only in the total.
+        stats["field_goals"] = max(stats.get("field_goals", 0), (line.get("fieldGoals") or 0) - stats.get("two_point_field_goals", 0))
         # Its own "goals" is 0 for some players who kicked them.
         stats["goals"] = line["conversions"] + line["penaltyGoals"]
         tables["player_match_stats"].append({
@@ -352,6 +373,15 @@ def _add_side(tables, doc, side, team, match_id, attempts, names, clubs):
             "jersey": person.get("number"), **stats, "goal_attempts": max(attempts.get(line["playerId"], 0), stats["goals"]),
             "play_the_ball_seconds": line.get("playTheBallAverageSpeed") or None})
     return on_field
+
+
+def _players_add_up(doc):
+    """Whether the players' figures cover the whole match. For a few old matches they stop part of the way through."""
+    totals = next((each for group in doc["stats"]["groups"] for each in group["stats"] if each["title"] == "All Run Metres"), None)
+    if totals is None:
+        return True
+    return all(abs(totals[f"{side}Value"]["value"] - sum(line.get("allRunMetres") or 0 for line in doc["stats"]["players"][f"{side}Team"]))
+               <= CLOSE_ENOUGH * totals[f"{side}Value"]["value"] for side in ("home", "away"))
 
 
 def _add_events(tables, doc, match_id, on_field):

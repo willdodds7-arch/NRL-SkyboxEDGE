@@ -290,3 +290,71 @@ def test_a_player_with_two_pages_keeps_a_size_when_they_agree():
     page = {"first": "Sam", "last": "Lane", "height": "180", "weight": "90", "born": None}
     pages = {"old": {**page, "team": 500011}, "new": {**page, "team": 500021}}
     assert nrlcom._profiles(pages, {"1": "Sam Lane"}, {"1": "WST"})["1"]["height"] == "180"
+
+
+def test_an_old_match_with_only_points_is_loaded_as_a_result(tmp_path):
+    doc = copy.deepcopy(SEASON[1][0])
+    del doc["stats"]["groups"]
+    for side_name, points in (("homeTeam", 16), ("awayTeam", 20)):
+        doc[side_name]["score"] = 0
+        for n, row in enumerate(doc["stats"]["players"][side_name]):
+            row["points"] = points if n == 0 else 0
+    (tmp_path / "2026").mkdir()
+    for name, each in (("r01-a", doc), ("r02-b", SEASON[2][0])):
+        (tmp_path / "2026" / f"{name}.json").write_text(json.dumps(each))
+    nrlcom.write_season([2026], tmp_path, tmp_path / "csv")
+    assert import_folder(tmp_path / "csv", tmp_path / "nrl.db")["warnings"] == []
+    with closing(sqlite3.connect(tmp_path / "nrl.db")) as db:
+        assert db.execute("SELECT home_score, away_score FROM matches WHERE round = 1").fetchone() == (16, 20)
+        assert db.execute("SELECT COUNT(*) FROM player_match_stats WHERE match_id LIKE '2026-r01%'").fetchone()[0] == 0
+    client = create_site(tmp_path / "nrl.db", tmp_path / "tagged").test_client()
+    assert client.get("/matches/2026-r01-bri-mel").status_code == 200
+
+
+def write_and_read(folder, doc, scores=None, season=2026):
+    (folder / str(season)).mkdir()
+    (folder / str(season) / "r01-a.json").write_text(json.dumps(doc))
+    if scores:
+        (folder / str(season) / "scores.json").write_text(json.dumps(scores))
+    nrlcom.write_season([season], folder, folder / "csv")
+    import_folder(folder / "csv", folder / "nrl.db")
+    return sqlite3.connect(folder / "nrl.db")
+
+
+def test_the_draw_has_the_last_word_on_the_score(tmp_path):
+    with closing(write_and_read(tmp_path, SEASON[1][0], {"r01-a": [14, 4]})) as db:
+        assert db.execute("SELECT home_score, away_score FROM matches").fetchone() == (14, 4)
+
+
+def test_the_draws_scores_are_kept(tmp_path):
+    web = Web()
+
+    def scored(address):
+        found = web(address)
+        if "/draw/data" not in address or "season=2026" not in address:
+            return found
+        draw = json.loads(found)
+        for each in draw["fixtures"]:
+            each.update(homeTeam={"score": 12}, awayTeam={"score": 6})
+        return json.dumps(draw)
+    nrlcom.fetch_season(2026, tmp_path, scored, 0, lambda _words: None)
+    assert json.loads((tmp_path / "2026" / "scores.json").read_text())["r02-match-0"] == [12, 6]
+
+
+@pytest.mark.parametrize("total, players", [(310, 6), (900, 0)])
+def test_players_whose_figures_stop_early_are_left_out(tmp_path, total, players):
+    doc = copy.deepcopy(SEASON[1][0])
+    for name in ("homeTeam", "awayTeam"):
+        doc["stats"]["players"][name][3]["allRunMetres"] = 0
+        doc["stats"]["players"][name][2]["allRunMetres"] = 100
+    doc["stats"]["groups"][0]["stats"].append({"title": "All Run Metres", "homeValue": {"value": total}, "awayValue": {"value": total}})
+    with closing(write_and_read(tmp_path, doc)) as db:
+        assert db.execute("SELECT COUNT(*) FROM player_match_stats").fetchone()[0] == players
+        assert db.execute("SELECT COUNT(*) FROM team_match_stats").fetchone()[0] == 2
+
+
+def test_an_old_season_has_its_field_goals_but_no_ruck_infringements(tmp_path):
+    doc = copy.deepcopy(SEASON[1][0])
+    doc["stats"]["players"]["homeTeam"][0]["fieldGoals"] = 1
+    with closing(write_and_read(tmp_path, doc, season=2019)) as db:
+        assert db.execute("SELECT SUM(field_goals), COUNT(ruck_infringements) FROM player_match_stats").fetchone() == (1, 0)
