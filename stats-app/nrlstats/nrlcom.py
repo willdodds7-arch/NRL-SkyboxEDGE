@@ -73,6 +73,11 @@ PLACES_ON_MAP = {
     "Bathurst": (-33.42, 149.58), "Mudgee": (-32.59, 149.59), "Perth": (-31.95, 115.86), "Darwin": (-12.40, 130.89),
     "Auckland": (-36.92, 174.81), "Wellington": (-41.27, 174.79), "Christchurch": (-43.53, 172.64), "Wagga Wagga": (-35.12, 147.37),
     "Tamworth": (-31.09, 150.93), "Bundaberg": (-24.87, 152.35), "Cairns": (-16.92, 145.77), "Optus Stadium": (-31.95, 115.89),
+    # Some 2016 matches name a ground and no city.
+    "1300SMILES Stadium": (-19.32, 146.77), "AAMI Park": (-37.82, 144.98), "Allianz Stadium": (-33.89, 151.22),
+    "Campbelltown Stadium": (-34.05, 150.83), "Cbus Super Stadium": (-28.07, 153.38), "GIO Stadium": (-35.25, 149.10),
+    "Lottoland": (-33.76, 151.25), "McDonald Jones Stadium": (-32.92, 151.73), "Mt Smart Stadium": (-36.92, 174.81),
+    "Netstrata Jubilee Stadium": (-33.97, 151.13), "Suncorp Stadium": (-27.46, 153.01), "WIN Stadium": (-34.43, 150.90),
     "Penrith": (-33.76, 150.69), "Dubbo": (-32.25, 148.60), "Coffs Harbour": (-30.30, 153.11), "Mackay": (-21.14, 149.19),
     "Rockhampton": (-23.37, 150.51), "Gladstone": (-23.85, 151.26), "Toowoomba": (-27.56, 151.95), "Sunshine Coast": (-26.74, 153.13),
     "Adelaide": (-34.92, 138.60), "Albury": (-36.08, 146.92), "Hamilton": (-37.78, 175.28), "Napier": (-39.49, 176.91),
@@ -385,6 +390,7 @@ def _players_add_up(doc):
 
 
 def _add_events(tables, doc, match_id, on_field):
+    before = len(tables["match_events"])
     for event in doc.get("timeline") or []:
         kind, team = EVENTS.get(event["type"]), TEAMS.get(event.get("teamId"))
         if not kind or not team:
@@ -402,7 +408,7 @@ def _add_events(tables, doc, match_id, on_field):
         def player(name):
             return str(event[name]) if event.get(name) in on_field else None  # noqa: B023
         tables["match_events"].append({
-            "match_id": match_id, "number": sum(1 for row in tables["match_events"][-400:] if row["match_id"] == match_id) + 1,
+            "match_id": match_id, "number": len(tables["match_events"]) - before + 1,
             "clock": event["gameSeconds"], "type": kind, "detail": detail or None, "team_id": team,
             "player_id": player("playerId"), "other_player_id": player("offPlayerId")})
 

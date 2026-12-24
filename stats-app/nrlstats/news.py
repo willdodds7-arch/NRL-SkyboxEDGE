@@ -49,20 +49,23 @@ def moves(db, team_id):
     """(players who joined, players who left), against who took the field in the latest season."""
     if not db.execute("SELECT 1 FROM squads LIMIT 1").fetchone():
         return [], []
+    # SQLite takes the other columns from the row that holds the MAX, which is each player's last match.
     played = """
-        WITH last AS (
-            SELECT s.player_id, s.team_id, m.season, m.season = (SELECT MAX(season) FROM matches) AS is_now,
-                   SUM(m.season = (SELECT MAX(season) FROM matches)) OVER (PARTITION BY s.player_id, s.team_id) AS games,
-                   ROW_NUMBER() OVER (PARTITION BY s.player_id ORDER BY m.date DESC) AS latest
-            FROM player_match_stats s JOIN matches m USING (match_id))
+        WITH newest AS (SELECT MAX(season) AS season FROM matches),
+        latest AS (SELECT s.player_id, s.team_id, m.season, MAX(m.date) FROM player_match_stats s JOIN matches m USING (match_id) GROUP BY s.player_id),
+        last AS (
+            SELECT l.player_id, l.team_id, l.season = (SELECT season FROM newest) AS is_now,
+                   (SELECT COUNT(*) FROM player_match_stats s JOIN matches m USING (match_id) WHERE s.player_id = l.player_id
+                    AND s.team_id = l.team_id AND m.season = (SELECT season FROM newest)) AS games
+            FROM latest l)
     """
     joined = db.execute(played + """
-        SELECT q.player_id, q.name, l.team_id AS other, l.games FROM squads q LEFT JOIN last l ON l.player_id = q.player_id AND l.latest = 1
+        SELECT q.player_id, q.name, l.team_id AS other, l.games FROM squads q LEFT JOIN last l ON l.player_id = q.player_id
         WHERE q.team_id = ? AND l.team_id IS NOT q.team_id AND q.player_id IS NOT NULL ORDER BY l.games DESC, q.name""", (team_id,)).fetchall()
     left = db.execute(played + """
         SELECT l.player_id, p.name, (SELECT q.team_id FROM squads q WHERE q.player_id = l.player_id) AS other, l.games
         FROM last l JOIN players p USING (player_id)
-        WHERE l.team_id = ? AND l.latest = 1 AND l.is_now AND NOT EXISTS (SELECT 1 FROM squads q WHERE q.player_id = l.player_id AND q.team_id = l.team_id)
+        WHERE l.team_id = ? AND l.is_now AND NOT EXISTS (SELECT 1 FROM squads q WHERE q.player_id = l.player_id AND q.team_id = l.team_id)
           AND EXISTS (SELECT 1 FROM squads q WHERE q.team_id = l.team_id)
         ORDER BY l.games DESC, p.name""", (team_id,)).fetchall()
     return joined, left
