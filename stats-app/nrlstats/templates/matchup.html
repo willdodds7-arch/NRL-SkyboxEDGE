@@ -13,7 +13,7 @@
     <strong class="score-mark" title="Mismatch score">{{ pair.score }}</strong>
     <div>
       <p>{{ chip(attackers) }} {{ player_link(pair.attacker.player_id, pair.attacker.name, filters.season) }} at {{ chip(defenders) }} {{ player_link(pair.defender.player_id, pair.defender.name, filters.season) }}</p>
-      <p class="why">{{ pair.attacker.position }}. The attacker makes {% for key, noun in [('line_breaks', 'line breaks'), ('tackle_breaks', 'tackle breaks'), ('run_metres', 'run metres')] if key in pair.attacker.stats %}{{ show(key, pair.attacker.stats[key][0], 'game') }} {{ noun }}{{ '' if loop.last else ' and ' if loop.revindex == 2 else ', ' }}{% endfor %} a game. The defender completes {{ show('tackle_efficiency', pair.defender.stats['tackle_efficiency'][0]) }} of tackles.</p>
+      <p class="why">{{ pair.attacker.position }}. The attacker makes {% for key, noun in [('line_breaks', 'line breaks'), ('tackle_breaks', 'tackle breaks'), ('run_metres', 'run metres')] if key in pair.attacker.stats %}{{ show(key, pair.attacker.stats[key][0], 'game') }} {{ noun }}{{ '' if loop.last else ' and ' if loop.revindex == 2 else ', ' }}{% endfor %} a game. The defender completes {{ show('tackle_efficiency', pair.defender.stats['tackle_efficiency'][0]) }} of tackles.{% for club, player in ((attackers, pair.attacker), (defenders, pair.defender)) if (club.team_id, player.player_id) in missing %} <strong>{{ player.name }}: {{ missing[(club.team_id, player.player_id)] }}.</strong>{% endfor %}</p>
     </div>
   </li>
   {% endfor %}
@@ -54,13 +54,13 @@
     {% for position, count in starters.items() %}{% for slot in range(count) %}
       <tr>{% if slot == 0 %}<th rowspan="{{ count }}" scope="rowgroup">{{ position }}</th>{% endif %}
       {% for side in (ours, theirs) %}{% set player = side[position][slot] if slot < side[position]|length else none %}
-        {% if player %}<td>{{ player_link(player.player_id, player.name, filters.season) }}{% if player.size %} <small>{{ player.size }}</small>{% endif %}</td><td class="n">{{ rating(player.attack) }}</td><td class="n">{{ rating(player.defence) }}</td>
+        {% if player %}<td>{{ player_link(player.player_id, player.name, filters.season) }}{% set why = missing.get(((us if side is sameas ours else them).team_id, player.player_id)) %}{% if player.size %}<br><small>{{ player.size }}</small>{% endif %}{% if why %}<br><small class="place poor">{{ why }}</small>{% endif %}</td><td class="n">{{ rating(player.attack) }}</td><td class="n">{{ rating(player.defence) }}</td>
         {% else %}<td>–</td><td class="n">–</td><td class="n">–</td>{% endif %}
       {% endfor %}</tr>
     {% endfor %}{% endfor %}
     </tbody>
   </table></div>
-  <p class="note">These are the players each team has used most in each position in these rounds, not a named side. Blue marks a rating of 75 or more and red 25 or less. A dash means fewer than {{ needed }} games in that position.</p>
+  <p class="note">These are the players each team has used most in each position in these rounds, not a named side. Blue marks a rating of 75 or more and red 25 or less. A dash means fewer than {{ needed }} games in that position.{% if missing %} A label beside a name means NRL.com listed the player as injured or at another club on {{ fetched_on.day }} {{ fetched_on.strftime('%B %Y') }}.{% endif %}</p>
 </section>
 <section class="card">
   <h2>Line breaks by position</h2>
@@ -89,6 +89,7 @@
   <div>
 <section class="card">
   <h2>When they have met</h2>
+  {% if next_meeting %}<p>Next: round {{ next_meeting.round }}, {{ next_meeting.season }}, at {{ next_meeting.venue or 'a ground not named yet' }}.</p>{% endif %}
   {% if meetings %}
   <ul class="results flat">
     {% for row in meetings %}

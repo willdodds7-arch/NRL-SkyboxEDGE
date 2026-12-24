@@ -8,7 +8,7 @@ from contextlib import closing
 
 import pytest
 
-from nrlstats import create_site, moments, nrlcom, preview, queries
+from nrlstats import create_site, moments, news, nrlcom, preview, queries
 from nrlstats.importer import import_folder
 from nrlstats.queries import Filters
 from nrlstats.stats import STATS
@@ -17,14 +17,19 @@ NAMES = dict.fromkeys(nrlcom.PLAYER_STATS.values(), 0)
 PLACE = ["Fullback", "2nd Row", "Interchange", "Reserve"]
 
 
+def called(player_id):
+    """A name for a number. Names are matched by their letters alone."""
+    return "Player" + str(player_id).translate(str.maketrans("0123456789", "abcdefghij"))
+
+
 def line(player_id, minutes=80, **figures):
     return {**NAMES, "playerId": player_id, "minutesPlayed": minutes, "conversions": 0, "penaltyGoals": 0,
             "playTheBallAverageSpeed": 3.5, "allRuns": 10, "allRunMetres": 100, "tacklesMade": 20, "missedTackles": 2, **figures}
 
 
 def side(team, first_id, score):
-    return {"teamId": team, "nickName": "x", "score": score, "scoring": {"halfTimeScore": 4}, "players": [
-        {"playerId": first_id + n, "firstName": f"Player{first_id + n}", "lastName": "Name", "position": place, "number": n + 1}
+    return {"teamId": team, "nickName": "x", "score": score, "scoring": {"halfTimeScore": 4}, "coaches": [{"firstName": "Coach ", "lastName": f"Of{team}"}], "players": [
+        {"playerId": first_id + n, "firstName": called(first_id + n), "lastName": "Name", "position": place, "number": n + 1}
         for n, place in enumerate(PLACE)]}
 
 
@@ -71,8 +76,16 @@ class Web:
 
     def __call__(self, address):
         self.asked.append(address)
+        if "competition=116" in address:
+            return json.dumps({"fixtures": [
+                {"type": "Match", "matchState": "FullTime", "matchCentreUrl": f"/draw/state-of-origin/2026/game-{number}/a/"} for number in (1, 2, 3)]})
         if "/draw/data" in address:
             number = int(address.split("round=")[1])
+            if "season=2027" in address:
+                teams = {"homeTeam": {"teamId": 500021}, "awayTeam": {"teamId": 500947}}
+                return json.dumps({"selectedRoundId": 1, "selectedSeasonId": 2027, "fixtures": [
+                    {"type": "Match", "matchState": "Upcoming", "venue": "AAMI Park", "venueCity": "Melbourne", **teams,
+                     "clock": {"kickOffTimeLong": "2027-03-05T09:00:00Z"}}]})
             return json.dumps({"selectedRoundId": number if number in SEASON else 1, "fixtures": [
                 {"type": "Match", "matchState": "FullTime", "matchCentreUrl": f"/draw/round-{number}/match-{n}/"}
                 for n, _ in enumerate(SEASON.get(number, []))]})
@@ -80,10 +93,18 @@ class Web:
             return json.dumps({"hourly": {
                 "time": ["2026-03-06T09:00", "2026-03-06T10:00"], "temperature_2m": [21.0, 20.0], "relative_humidity_2m": [80, 82],
                 "precipitation": [0.4, 0.8], "wind_speed_10m": [10.0, 14.0]}})
+        if "state-of-origin" in address:
+            number = int(address.split("game-")[1][0])
+            return json.dumps({**answer(number, 500011, 500021, f"Game {number}", f"2026-0{number + 2}-0{number + 3}T09:00:00Z")})
+        if "casualty-ward" in address:
+            return json.dumps({"casualties": [
+                {"firstName": "Playerfaaacba ", "lastName": "Name", "teamNickname": "Storm", "injury": "Knee", "expectedReturn": "Round 1"},
+                {"firstName": "New", "lastName": "Person", "teamNickname": "Bears", "injury": "Shoulder", "expectedReturn": "TBC"}]})
         if "/players/data" in address:
             team = address.split("team=")[1]
             return json.dumps({"profileGroups": [{"profiles": [
-                {"firstName": f"Player{team}0", "lastName": "Name", "url": f"/players/{team}/"}] if team in ("500011", "500021") else []}]})
+                {"firstName": called(f"{team}0"), "lastName": "Name", "url": f"/players/{team}/"}] if team in ("500011", "500021") else
+                [{"firstName": "Playerfaaabea", "lastName": "Name", "url": "/players/moved/"}] if team == "500947" else []}]})
         if "/players/500021" in address:
             raise urllib.error.HTTPError(address, 404, "Not found", {}, None)
         if "/players/" in address:
@@ -98,6 +119,8 @@ def loaded(tmp_path_factory):
     nrlcom.fetch_season(2026, folder / "kept", web, 0, lambda _words: None)
     nrlcom.fetch_profiles(folder / "kept", web, 0, lambda _words: None)
     nrlcom.fetch_weather(folder / "kept", web, 0)
+    nrlcom.fetch_origin(2026, folder / "kept", web, 0)
+    nrlcom.fetch_ahead(2026, folder / "kept", web, 0)
     assert nrlcom.write_season([2026], folder / "kept", folder / "csv") == 4
     result = import_folder(folder / "csv", folder / "nrl.db")
     return folder, web, result
@@ -224,3 +247,46 @@ def test_a_squad_list_without_its_players_is_asked_for_again(tmp_path):
     nrlcom.fetch_profiles(tmp_path, forgetful, 0, lambda _words: None)
     assert len(lists) == 3
     assert "/players/500011/" in json.loads((tmp_path / "profiles.json").read_text())
+
+
+def test_what_comes_next(db):
+    row, = news.coming_up(db, "PER")
+    assert (row.at_home, row.opponent, row.day.isoformat(), row.rest) == (False, "MEL", "2027-03-05", None)
+    assert news.coming_up(db, "BRI") == []
+    assert news.next_meeting(db, "PER", "MEL")["venue"] == "AAMI Park"
+
+
+def test_injuries_and_squad_changes(db):
+    assert [tuple(row) for row in news.injuries(db, "PER")] == [("PER", "New Person", None, "Shoulder", "TBC")]
+    joined, left = news.moves(db, "PER")
+    assert [(row["name"], row["other"], row["games"]) for row in joined] == [("Playerfaaabea Name", "PEN", 2)] and left == []
+    missing = news.missing(db)
+    assert missing["MEL", "5000210"] == "knee, back round 1"
+    assert missing["BRI", "5000111"] == "not in squad"  # only one Bronco is still listed
+    assert ("BRI", "5000110") not in missing
+    assert ("PEN", "5000140") not in missing  # NRL.com sent no Panthers at all, which says nothing about them
+
+
+def test_coaches_have_a_record(db):
+    run, = news.coaches(db, "BRI")
+    assert (run.coach, run.games, run.won, run.lost) == ("Coach Of500011", 3, 2, 1)
+
+
+def test_origin_players_are_found_by_id(db):
+    assert db.execute("SELECT COUNT(DISTINCT player_id), COUNT(*) FROM rep_games").fetchone()[:] == (6, 18)
+    news.after_origin(db)  # too few matches to have a usual
+
+
+def test_the_new_club_and_the_news_have_pages(loaded):
+    client = create_site(loaded[0] / "nrl.db", loaded[0] / "tagged").test_client()
+    bears = client.get("/teams/PER").text
+    assert "Coming up" in bears and "New Person" in bears and "Squad changes" in bears
+    assert "knee, back round 1" in client.get("/matchup?us=BRI&them=MEL").text
+    for address in ("/", "/teams", "/matchup?us=PER&them=MEL", "/insights?team=PER", "/conditions?team=PER", "/leaderboards?by=teams", "/players?team=PER"):
+        assert client.get(address).status_code == 200, address
+
+
+def test_a_player_with_two_pages_keeps_a_size_when_they_agree():
+    page = {"first": "Sam", "last": "Lane", "height": "180", "weight": "90", "born": None}
+    pages = {"old": {**page, "team": 500011}, "new": {**page, "team": 500021}}
+    assert nrlcom._profiles(pages, {"1": "Sam Lane"}, {"1": "WST"})["1"]["height"] == "180"

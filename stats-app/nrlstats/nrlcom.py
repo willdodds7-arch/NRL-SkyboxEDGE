@@ -34,7 +34,7 @@ FULL_TIME = "FullTime"
 
 TEAMS = {500011: "BRI", 500013: "CBR", 500010: "CBY", 500028: "CRO", 500723: "DOL", 500004: "GLD", 500002: "MAN",
          500021: "MEL", 500003: "NEW", 500012: "NQL", 500032: "NZL", 500031: "PAR", 500014: "PEN", 500022: "SGI",
-         500005: "SOU", 500001: "SYD", 500023: "WST"}
+         500005: "SOU", 500001: "SYD", 500023: "WST", 500947: "PER"}
 PLACES = {"2nd Row": "Second row", "Five-Eighth": "Five-eighth", "Replacement": "Interchange", "Reserve": "Interchange"}
 # Ours, and NRL.com's name for the same thing.
 PLAYER_STATS = {
@@ -71,6 +71,10 @@ PLACES_ON_MAP = {
     "Bathurst": (-33.42, 149.58), "Mudgee": (-32.59, 149.59), "Perth": (-31.95, 115.86), "Darwin": (-12.40, 130.89),
     "Auckland": (-36.92, 174.81), "Wellington": (-41.27, 174.79), "Christchurch": (-43.53, 172.64), "Wagga Wagga": (-35.12, 147.37),
     "Tamworth": (-31.09, 150.93), "Bundaberg": (-24.87, 152.35), "Cairns": (-16.92, 145.77), "Optus Stadium": (-31.95, 115.89),
+    "Penrith": (-33.76, 150.69), "Dubbo": (-32.25, 148.60), "Coffs Harbour": (-30.30, 153.11), "Mackay": (-21.14, 149.19),
+    "Rockhampton": (-23.37, 150.51), "Gladstone": (-23.85, 151.26), "Toowoomba": (-27.56, 151.95), "Sunshine Coast": (-26.74, 153.13),
+    "Adelaide": (-34.92, 138.60), "Albury": (-36.08, 146.92), "Hamilton": (-37.78, 175.28), "Napier": (-39.49, 176.91),
+    "New Plymouth": (-39.07, 174.06), "Dunedin": (-45.87, 170.50),
 }
 WET_WORDS = ("rain", "shower", "storm", "drizzle")
 WET_GROUND = ("slippery", "wet", "heavy", "muddy")
@@ -112,8 +116,9 @@ def fetch_season(season, kept, get=ask, pause=PAUSE, say=print):
 
 
 def fetch_profiles(kept, get=ask, pause=PAUSE, say=print):
-    """Heights, weights and birthdays from the player pages of today's squads, in profiles.json."""
-    path, found = Path(kept) / "profiles.json", {}
+    """Heights, weights and birthdays from the player pages of today's squads, in profiles.json,
+    and who is in each squad, in squads.json."""
+    path, found, squads = Path(kept) / "profiles.json", {}, _load(Path(kept) / "squads.json")
     if path.exists():
         found = json.loads(path.read_text(encoding="utf-8"))
     for team, short in TEAMS.items():
@@ -125,6 +130,8 @@ def fetch_profiles(kept, get=ask, pause=PAUSE, say=print):
                 break
         else:
             say(f"{CLUBS[short][1]}: NRL.com sent no players, so new ones have no height or weight yet")
+        if squad:
+            squads[short] = [f"{person['firstName'].strip()} {person['lastName'].strip()}" for person in squad]
         for person in squad:
             if person["url"] not in found:
                 try:
@@ -136,7 +143,42 @@ def fetch_profiles(kept, get=ask, pause=PAUSE, say=print):
                 found[person["url"]] = {"team": team, "first": person["firstName"], "last": person["lastName"], **read_profile(page)}
                 time.sleep(pause)
         path.write_text(json.dumps(found), encoding="utf-8")
+        (Path(kept) / "squads.json").write_text(json.dumps(squads), encoding="utf-8")
         say(f"{CLUBS[short][1]}: {len(found)} players so far")
+
+
+def fetch_ahead(season, kept, get=ask, pause=PAUSE):
+    """The rest of this season's draw and all of the next one's, and who is hurt, in ahead.json."""
+    fixtures = []
+    for year in (season, season + 1):
+        for number in range(1, MOST_ROUNDS + 1):
+            draw = json.loads(get(f"{SITE}/draw/data?competition=111&season={year}&round={number}"))
+            time.sleep(pause)
+            if draw.get("selectedRoundId") != number or draw.get("selectedSeasonId", year) != year:
+                break
+            fixtures += [{
+                "season": year, "round": number, "home": each["homeTeam"].get("teamId"), "away": each["awayTeam"].get("teamId"),
+                "startTime": (each.get("clock") or {}).get("kickOffTimeLong"), "venue": each.get("venue"), "venueCity": each.get("venueCity"),
+            } for each in draw["fixtures"] if each.get("type") == "Match" and each.get("matchState") != FULL_TIME]
+    hurt = [{"team": each["teamNickname"], "name": f"{each['firstName'].strip()} {each['lastName'].strip()}",
+             "injury": each["injury"], "back": each["expectedReturn"]}
+            for each in json.loads(get(f"{SITE}/casualty-ward/data?competition=111"))["casualties"]]
+    (Path(kept) / "ahead.json").write_text(json.dumps({"fixtures": fixtures, "injuries": hurt}), encoding="utf-8")
+
+
+def fetch_origin(season, kept, get=ask, pause=PAUSE):
+    """The three State of Origin matches of a season, one file each."""
+    folder = Path(kept) / "origin"
+    folder.mkdir(parents=True, exist_ok=True)
+    if len(list(folder.glob(f"{season}-*.json"))) == 3:
+        return
+    draw = json.loads(get(f"{SITE}/draw/data?competition=116&season={season}"))  # one answer holds all three
+    time.sleep(pause)
+    for each in draw["fixtures"]:
+        path = folder / f"{season}-{each.get('matchCentreUrl', '').strip('/').split('/')[-2:][0]}.json"
+        if each.get("type") == "Match" and each.get("matchState") == FULL_TIME and f"/{season}/" in each["matchCentreUrl"] and not path.exists():
+            path.write_text(get(f"{SITE}{each['matchCentreUrl']}data"), encoding="utf-8")
+            time.sleep(pause)
 
 
 def read_profile(page):
@@ -191,7 +233,8 @@ def _read_matches(kept, seasons=None):
 
 def write_season(seasons, kept, folder):
     """Writes the files that `import_folder` reads, for one or more seasons. Returns the number of matches."""
-    tables = {name: [] for name in ("players", "matches", "byes", "player_match_stats", "team_match_stats", "match_events")}
+    tables = {name: [] for name in ("players", "matches", "byes", "player_match_stats", "team_match_stats", "match_events",
+                                   "fixtures", "injuries", "squads", "rep_games")}
     weather = _load(Path(kept) / "weather.json")
     names, played, finals, clubs = {}, {}, {}, {}
     for doc in _read_matches(kept, seasons):
@@ -223,6 +266,7 @@ def write_season(seasons, kept, folder):
         if number != latest or season in finals:
             tables["byes"] += [{"season": season, "round": number, "team_id": team} for team in sorted(everyone - teams)]
     profiles = _profiles(_load(Path(kept) / "profiles.json"), names, clubs)
+    _add_news(tables, kept, seasons, names, clubs)
     tables["players"] = [{"player_id": key, "name": name, **profiles.get(key, {})} for key, name in names.items()]
 
     folder = Path(folder)
@@ -269,7 +313,8 @@ def _match_row(doc, match_id, home, away, is_final, weather):
 
 def local_day(doc):
     """The date at the ground. No kick-off is near midnight there, so the hours only have to be about right."""
-    ahead = {"Las Vegas": -7, "Perth": 8, "Auckland": 12, "Wellington": 12, "Christchurch": 12}.get(doc.get("venueCity"), 10)
+    ahead = {"Las Vegas": -7, "Perth": 8, "Auckland": 12, "Wellington": 12, "Christchurch": 12,
+             "Hamilton": 12, "Napier": 12, "New Plymouth": 12, "Dunedin": 12}.get(doc.get("venueCity"), 10)
     return (datetime.fromisoformat(doc["startTime"].replace("Z", "+00:00")) + timedelta(hours=ahead)).date().isoformat()
 
 
@@ -284,6 +329,8 @@ def _add_side(tables, doc, side, team, match_id, attempts, names, clubs):
     row.update(sets=complete.get("denominator"), completed_sets=complete.get("numerator"))
     if row["interchanges"] is not None:
         row["interchanges"] = round(row["interchanges"])
+    coach = next(iter(doc[f"{side}Team"].get("coaches") or []), None)
+    row["coach"] = coach and f"{coach['firstName'].strip()} {coach['lastName'].strip()}"
     tables["team_match_stats"].append(row)
     on_field = set()
     for line in doc["stats"]["players"][f"{side}Team"]:
@@ -330,22 +377,59 @@ def _add_events(tables, doc, match_id, on_field):
             "player_id": player("playerId"), "other_player_id": player("offPlayerId")})
 
 
+def _add_news(tables, kept, seasons, names, clubs):
+    ids = {}
+    for key, name in names.items():
+        ids.setdefault(_plain(name), []).append(key)
+
+    def player(name, team):
+        """The id for a name. Two players who share one are told apart by their club, or left blank."""
+        found = ids.get(_plain(name), [])
+        if len(found) > 1:
+            found = [key for key in found if clubs[key] == team]
+        return found[0] if len(found) == 1 else None
+    squads = _load(Path(kept) / "squads.json")
+    tables["squads"] = [{"team_id": team, "name": name, "player_id": player(name, team)}
+                        for team, squad in squads.items() for name in dict.fromkeys(squad)]
+    ahead = _load(Path(kept) / "ahead.json")
+    for each in ahead.get("fixtures", []):
+        if each["home"] in TEAMS and each["away"] in TEAMS:  # finals have no teams until late in the season
+            tables["fixtures"].append({
+                "season": each["season"], "round": each["round"], "home_team_id": TEAMS[each["home"]], "away_team_id": TEAMS[each["away"]],
+                "date": each["startTime"] and local_day(each), "kick_off": each["startTime"], "venue": each["venue"], "city": each["venueCity"]})
+    nicknames = {"Wests Tigers": "WST", **{row[1]: row[0] for row in CLUBS.values()}}
+    tables["injuries"] = [{"team_id": team, "name": each["name"], "player_id": player(each["name"], team), "injury": each["injury"],
+                           "expected_return": each["back"]} for each in ahead.get("injuries", []) if (team := nicknames.get(each["team"]))]
+    for path in sorted((Path(kept) / "origin").glob("*.json")):
+        if int(path.stem[:4]) not in seasons:
+            continue
+        doc = _load(path)
+        for side in ("homeTeam", "awayTeam"):
+            for line in ((doc.get("stats") or {}).get("players") or {}).get(side) or []:
+                if str(line["playerId"]) in names and line["minutesPlayed"]:
+                    tables["rep_games"].append({
+                        "player_id": str(line["playerId"]), "date": local_day(doc), "game": f"State of Origin {doc['roundTitle']}",
+                        "side": doc[side]["nickName"], "minutes": line["minutesPlayed"]})
+
+
+def _plain(name):
+    return re.sub(r"[^a-z]", "", name.lower())
+
+
 def _profiles(found, names, clubs):
     """{player id: height, weight and birthday}. The player pages carry no id, so names are matched,
     and two players who share a name are told apart by their club or left out."""
-    def plain(name):
-        return re.sub(r"[^a-z]", "", name.lower())
     by_name = {}
     for key, name in names.items():
-        by_name.setdefault(plain(name), []).append(key)
+        by_name.setdefault(_plain(name), []).append(key)
     matched = {}
     pages = {}
     for each in found.values():
-        pages.setdefault(plain(each["first"] + each["last"]), []).append(each)
+        pages.setdefault(_plain(each["first"] + each["last"]), []).append(each)
     for name, people in pages.items():
         for key in by_name.get(name, []):
-            fits = people
-            if len(people) > 1 or len(by_name[name]) > 1:
+            fits = list({(each["height"], each["weight"], each["born"]): each for each in people}.values())
+            if len(fits) > 1 or len(by_name[name]) > 1:
                 fits = [each for each in people if TEAMS.get(each["team"]) == clubs[key]]
             if len(fits) == 1:
                 person = fits[0]

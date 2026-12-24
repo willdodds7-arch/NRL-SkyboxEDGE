@@ -10,7 +10,7 @@ from pathlib import Path
 from flask import Flask, abort, g, render_template, request, url_for
 from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
-from . import analysis_pages, antistrat_pages, brief, conditions, form, insights, matchup, moments, play_pages, playbook_pages, queries, search_pages, tag_pages
+from . import analysis_pages, antistrat_pages, brief, conditions, form, insights, matchup, moments, news, play_pages, playbook_pages, queries, search_pages, tag_pages
 from .importer import ImportFailed
 from .queries import Filters
 from .stats import MODES, POSITIONS, STATS, TEAM_STATS, format_value
@@ -350,6 +350,8 @@ def team(team_id):
             for conceded in (False, True)],
         position_keys=BY_POSITION,
         totals=queries.summary(g.db, filters.only_rounds(), TEAM_TILES, team_id=team_id),
+        coming_up=news.coming_up(g.db, team_id), injuries=news.injuries(g.db, team_id), moves=news.moves(g.db, team_id),
+        coaches=news.coaches(g.db, team_id), latest_season=news.latest_season(g.db), fetched_on=news.fetched_on(g.db),
         **filter_context(filters))
 
 
@@ -400,7 +402,8 @@ def conditions_page():
     return render_template(
         "conditions.html", bands=conditions.bands(rows), referees=conditions.by_name(rows, "referee"),
         grounds=conditions.by_name(rows, "venue") if g.has_conditions else [], fewest=conditions.FEWEST,
-        crowds=[] if filters.team else conditions.crowds(rows), **filter_context(filters))
+        crowds=[] if filters.team else conditions.crowds(rows),
+        after_origin=[] if filters.team else news.after_origin(g.db), **filter_context(filters))
 
 
 def matchup_page():
@@ -422,7 +425,8 @@ def matchup_page():
     return render_template(
         "matchup.html", us=g.teams[us], them=g.teams[them], map=field, ours=ours, theirs=theirs, meetings=queries.meetings(g.db, us, them), form=form.Form(g.db, filters),
         attack=attack, threats=threats, starters=matchup.STARTERS, flag_at=matchup.FLAG_AT,
-        needed=needed, we_make=line_breaks(us, False), we_concede=line_breaks(us, True),
+        missing=news.missing(g.db) if filters.season == news.latest_season(g.db) else {}, next_meeting=news.next_meeting(g.db, us, them),
+        fetched_on=news.fetched_on(g.db), needed=needed, we_make=line_breaks(us, False), we_concede=line_breaks(us, True),
         they_make=line_breaks(them, False), they_concede=line_breaks(them, True),
         **filter_context(filters))
 
