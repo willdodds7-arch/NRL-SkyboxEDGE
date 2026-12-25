@@ -151,3 +151,12 @@ def test_tries_leave_out_players_who_have_gone(ahead):
     db.execute("DELETE FROM squads WHERE player_id = ?", [player[0]])
     own = {name: tries for _, name, tries, _ in brief.Brief(db, filters, ahead=True).tries(team, allowed=False)}
     assert own[group] == sum(scorers.values()) - count
+
+
+def test_where_a_team_lets_in_tries_is_always_shown(client, found):
+    us, them = list(found.season.games)[:2]
+    rows = found.tries_let_in(them)
+    assert [own for _, own, _ in rows] == sorted((own for _, own, _ in rows), reverse=True)
+    page = client.get(f"/?us={us}&them={them}").text
+    assert "Where they let in tries" in page and f"They let in {sum(own for _, own, _ in rows)} tries." in page
+    assert f'data-team="{us}"' in page and "data-copy-plan" in page

@@ -79,6 +79,50 @@ function lastGame() {
 document.addEventListener("drawn", lastGame);
 lastGame();
 
+// Your team is remembered, so the site opens on your next game. "Change" still leads to the list of teams.
+function yourTeam() {
+  try {
+    const team = document.querySelector("[data-team]")?.dataset.team;
+    if (team) localStorage.team = team;
+    if (!localStorage.team) return;
+    for (const link of document.querySelectorAll('.brand[href="/"], .top nav > a[href="/"]')) link.setAttribute("href", `/?us=${encodeURIComponent(localStorage.team)}`);
+  } catch { /* storage is blocked, so the team is asked for each time */ }
+}
+document.addEventListener("drawn", yourTeam);
+yourTeam();
+try {
+  const arrived = location.pathname === "/" && !location.search && !document.referrer.startsWith(location.origin);
+  if (arrived && localStorage.team && !document.querySelector('script[src="preview.js"]')) location.replace(`/?us=${encodeURIComponent(localStorage.team)}`);
+} catch { /* storage is blocked */ }
+
+// Puts a plan's headlines on the clipboard, short enough for a message.
+function planWords() {
+  const lines = [...document.querySelectorAll(".simple h1")].map((title) => title.textContent.trim());
+  for (const section of document.querySelectorAll(".simple section")) {
+    const tips = [...section.querySelectorAll(".do h3, .watch h3")].map((tip) => `- ${tip.textContent.trim()}`);
+    if (tips.length) lines.push("", section.querySelector("h2").textContent.trim(), ...tips);
+  }
+  return lines.join("\n");
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* not allowed here, so try the older way */ }
+  const box = document.createElement("textarea");
+  box.value = text;
+  box.style.cssText = "position: fixed; opacity: 0";
+  document.body.append(box);
+  box.select();
+  const done = document.execCommand("copy");
+  box.remove();
+  return done;
+}
+const showCopy = () => { for (const button of document.querySelectorAll("[data-copy-plan]")) button.hidden = false; };
+document.addEventListener("drawn", showCopy);
+showCopy();
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-copy-plan]");
+  if (button) button.textContent = await copy(planWords()) ? "Copied. Paste it into a message" : "This browser won't let us copy";
+});
+
 document.addEventListener("click", (event) => {
   for (const menu of document.querySelectorAll(".more-pages[open]")) if (!menu.contains(event.target) || event.target.closest("a")) menu.open = false;
 });

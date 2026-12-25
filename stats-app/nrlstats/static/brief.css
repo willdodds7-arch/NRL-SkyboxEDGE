@@ -56,6 +56,16 @@
 .fold summary, .all > summary { cursor: pointer; color: var(--link); font-weight: 600; }
 .fold p { max-width: 42rem; margin: .5rem 0; }
 
+.let-in { list-style: none; margin: 1rem 0 0; padding: 1rem 1.1rem; display: grid; grid-template-columns: max-content 1fr max-content max-content; gap: .55rem .8rem; align-items: center; max-width: 42rem; background: var(--surface); border-radius: var(--radius); box-shadow: var(--raised); }
+.let-in li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; }
+.let-in strong { text-align: right; }
+.let-in small { color: var(--soft); font-size: .9rem; }
+.track { position: relative; height: 14px; }
+.track i { position: absolute; inset: 0 auto 0 0; background: var(--bar); border-radius: 0 4px 4px 0; }
+.track b { position: absolute; inset: -3px auto; width: 3px; margin-left: -1px; background: var(--ink); outline: 2px solid var(--surface); }
+.earlier > summary { cursor: pointer; margin: 1rem 0; padding: .8rem 1rem; border-radius: 10px; background: var(--surface); box-shadow: var(--raised-small); color: var(--link); font-weight: 600; }
+.wide th { white-space: nowrap; }
+
 /* The short answer at the top of a page, with everything else folded under it. */
 .short-list { list-style: none; margin: 1.25rem 0 0; padding: 0; display: grid; gap: .6rem; }
 .short-list li { display: grid; grid-template-columns: 1.6rem 1fr; gap: .6rem; padding: .8rem 1rem; background: var(--surface); border-radius: var(--radius); box-shadow: var(--raised-small); font-size: 1.15rem; }
@@ -81,6 +91,10 @@ main:has(> .all[open]) { max-width: none; }
   .top nav { justify-content: space-between; }
   .top nav > a, .more-pages summary { padding: .55rem .5rem; }
   .theme { padding: .35rem .6rem; }
+  .ladder .extra { display: none; }
+  .stage .find { display: grid; grid-template-columns: 1fr max-content; align-items: end; gap: .6rem; }
+  .stage .find button { grid-column: auto; width: auto; }
+  .stage .find :is(label, input) { grid-column: auto; width: 100%; max-width: none; }
 }
 @media print {
   .top, .skip, .swap, .next, .fold, footer { display: none !important; }

@@ -60,7 +60,7 @@
     {% endfor %}{% endfor %}
     </tbody>
   </table></div>
-  <p class="note">These are the players each team has used most in each position in these rounds, not a named side. Blue marks a rating of 75 or more and red 25 or less. A dash means fewer than {{ needed }} games in that position.{% if missing %} A label beside a name means NRL.com listed the player as injured or at another club on {{ fetched_on.day }} {{ fetched_on.strftime('%B %Y') }}.{% endif %}</p>
+  <p class="note">{% if from_squads %}These are the players in each squad now who have played most in each position in these rounds, for any team, and are not out injured. It is not a named side.{% else %}These are the players each team has used most in each position in these rounds, not a named side.{% endif %} Blue marks a rating of 75 or more and red 25 or less. A dash means fewer than {{ needed }} games in that position.{% if missing %} A label beside a name means NRL.com listed the player as injured or at another club on {{ fetched_on.day }} {{ fetched_on.strftime('%B %Y') }}.{% endif %}</p>
 </section>
 <section class="card">
   <h2>Line breaks by position</h2>

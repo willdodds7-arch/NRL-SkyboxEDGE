@@ -28,6 +28,7 @@
   <div class="middle">
 {% if map %}{{ map_card(map) }}{% endif %}
   {% for name, games in rounds %}
+  {% if loop.index == 2 %}<details class="earlier"{% if not g.has_stats %} open{% endif %}><summary>Earlier rounds</summary>{% endif %}
   <details class="card round"{% if loop.first or not g.has_stats %} open{% endif %}>
     <summary><h2>{{ name }} result{{ "s" if games|length != 1 }}</h2></summary>
     <ul class="results flat">
@@ -39,6 +40,7 @@
       {% endfor %}
     </ul>
   </details>
+  {% if loop.last and rounds|length > 1 %}</details>{% endif %}
   {% endfor %}
 <div class="boards">
   {% for stat, mode, rows in boards %}

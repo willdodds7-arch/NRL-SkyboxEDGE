@@ -70,11 +70,11 @@
 {% endmacro %}
 
 {% macro ladder_table(rows, season, short=false) %}
-<div class="scroll"><table>
-  <thead><tr><th class="n">#</th><th>Team</th><th class="n">P</th><th class="n">W</th>{% if not short %}<th class="n">D</th><th class="n">L</th><th class="n">Bye</th><th class="n">For</th><th class="n">Against</th>{% endif %}<th class="n">Diff</th><th class="n">Pts</th></tr></thead>
+<div class="scroll{% if not short %} ladder{% endif %}"><table>
+  <thead><tr><th class="n">#</th><th>Team</th><th class="n">P</th><th class="n">W</th>{% if not short %}<th class="n extra">D</th><th class="n">L</th><th class="n extra">Bye</th><th class="n extra">For</th><th class="n extra">Against</th>{% endif %}<th class="n">Diff</th><th class="n">Pts</th></tr></thead>
   <tbody>
   {% for row in rows %}
-    <tr><td class="n rank">{{ loop.index }}</td><td>{{ team_link(row, season) }}</td><td class="n">{{ row.played }}</td><td class="n">{{ row.won }}</td>{% if not short %}<td class="n">{{ row.drawn }}</td><td class="n">{{ row.lost }}</td><td class="n">{{ row.byes }}</td><td class="n">{{ row.scored }}</td><td class="n">{{ row.conceded }}</td>{% endif %}<td class="n">{{ '%+d'|format(row.difference) }}</td><td class="n strong">{{ row.points }}</td></tr>
+    <tr><td class="n rank">{{ loop.index }}</td><td>{{ team_link(row, season) }}</td><td class="n">{{ row.played }}</td><td class="n">{{ row.won }}</td>{% if not short %}<td class="n extra">{{ row.drawn }}</td><td class="n">{{ row.lost }}</td><td class="n extra">{{ row.byes }}</td><td class="n extra">{{ row.scored }}</td><td class="n extra">{{ row.conceded }}</td>{% endif %}<td class="n">{{ '%+d'|format(row.difference) }}</td><td class="n strong">{{ row.points }}</td></tr>
   {% endfor %}
   </tbody>
 </table></div>

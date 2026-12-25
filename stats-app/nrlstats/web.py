@@ -236,7 +236,7 @@ def home():
         "brief.html", us=g.teams[us], them=g.teams[them], plan=plan, watch=watch, enough=enough, fewest=brief.FEWEST_GAMES,
         new=new, ahead=ahead, sidelined=news.sidelined(g.db, them) if ahead else [], fetched_on=news.fetched_on(g.db),
         joined=[row for row in joined if (row["games"] or 0) >= brief.REGULAR], left=[row for row in left if row["games"] >= brief.REGULAR],
-        coming=coming, coming_day=date.fromisoformat(coming["date"]) if coming and coming["date"] else None,
+        let_in=found.tries_let_in(them) if enough else [], coming=coming, coming_day=date.fromisoformat(coming["date"]) if coming and coming["date"] else None,
         lately=found.changes(them) if enough else [], leak=any(point.kind == "tries" for point in plan),
         place=next((brief.nth(n) for n, row in enumerate(table, start=1) if row["team_id"] == them), None), games=games,
         over=len(queries.finals_rounds(g.db, filters.season)) == FINALS_WEEKS,
@@ -417,11 +417,13 @@ def conditions_page():
 
 def matchup_page():
     filters = read_filters(team=False, position=False)
-    us = read_choice("us", g.teams, next(iter(g.teams)))
-    others = [team_id for team_id in g.teams if team_id != us]
+    order = sorted(g.teams, key=lambda team_id: not queries.has_played(g.db, team_id))  # a team with nothing to compare goes last
+    us = read_choice("us", order, order[0])
+    others = [team_id for team_id in order if team_id != us]
     them = read_choice("them", others, others[0])
     needed = insights.MIN_GAMES
-    ours, theirs, attack, threats = matchup.compare(g.db, filters, us, them, needed)
+    squads = {team_id: news.available(g.db, team_id) for team_id in (us, them)} if filters.season == news.latest_season(g.db) else {}
+    ours, theirs, attack, threats = matchup.compare(g.db, filters, us, them, needed, squads)
 
     def line_breaks(team_id, conceded):
         return queries.by_position(g.db, filters, team_id, ["line_breaks"], conceded=conceded)
@@ -432,7 +434,7 @@ def matchup_page():
         ("they-make", "They make", f"by {their_name}", {"team": them}),
         ("we-allow", "We allow", f"against {our_name}", {"vs": us})])
     return render_template(
-        "matchup.html", us=g.teams[us], them=g.teams[them], map=field, ours=ours, theirs=theirs, meetings=queries.meetings(g.db, us, them), form=form.Form(g.db, filters),
+        "matchup.html", from_squads=any(squads.values()), us=g.teams[us], them=g.teams[them], map=field, ours=ours, theirs=theirs, meetings=queries.meetings(g.db, us, them), form=form.Form(g.db, filters),
         attack=attack, threats=threats, starters=matchup.STARTERS, flag_at=matchup.FLAG_AT,
         missing=news.missing(g.db) if filters.season == news.latest_season(g.db) else {}, next_meeting=news.next_meeting(g.db, us, them),
         fetched_on=news.fetched_on(g.db), needed=needed, we_make=line_breaks(us, False), we_concede=line_breaks(us, True),
