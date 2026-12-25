@@ -85,6 +85,7 @@ class Web:
                 teams = {"homeTeam": {"teamId": 500021}, "awayTeam": {"teamId": 500947}}
                 return json.dumps({"selectedRoundId": 1, "selectedSeasonId": 2027, "fixtures": [
                     {"type": "Match", "matchState": "Upcoming", "venue": "AAMI Park", "venueCity": "Melbourne", **teams,
+                     "matchCentreUrl": "/draw/2027/round-1/named/",
                      "clock": {"kickOffTimeLong": "2027-03-05T09:00:00Z"}}]})
             return json.dumps({"selectedRoundId": number if number in SEASON else 1, "fixtures": [
                 {"type": "Match", "matchState": "FullTime", "matchCentreUrl": f"/draw/round-{number}/match-{n}/"}
@@ -109,6 +110,8 @@ class Web:
             raise urllib.error.HTTPError(address, 404, "Not found", {}, None)
         if "/players/" in address:
             return "<script>Height: 1 cm</script><p>Height:</p> <b>183 cm</b> Weight: 86 kg Date of Birth: 17 June 1996"
+        if "/named/" in address:  # one side is out, the other is not
+            return json.dumps({"homeTeam": side(500021, 5000210, None), "awayTeam": {"teamId": 500947, "players": None}})
         number, n = address.split("round-")[1].split("/")[0], address.split("match-")[1].split("/")[0]
         return json.dumps(SEASON[int(number)][int(n)])
 
@@ -136,6 +139,11 @@ def db(loaded):
 def test_it_imports_and_the_points_add_up(loaded):
     assert loaded[2]["warnings"] == []
     assert loaded[2]["counts"]["player_match_stats"] == 4 * 2 * 3  # the reserve who never played is left out
+
+
+def test_sides_named_for_the_next_round(db):
+    rows = [tuple(row) for row in db.execute("SELECT season, round, team_id, jersey, player_id FROM named_sides")]
+    assert rows == [(2027, 1, "MEL", 1, "5000210"), (2027, 1, "MEL", 2, "5000211"), (2027, 1, "MEL", 3, "5000212"), (2027, 1, "MEL", 4, None)]
 
 
 def test_only_new_matches_are_asked_for_again(loaded):

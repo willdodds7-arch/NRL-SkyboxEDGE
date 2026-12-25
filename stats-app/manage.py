@@ -9,7 +9,7 @@ from pathlib import Path
 from nrlstats import create_site
 from nrlstats.brief import check
 from nrlstats.importer import ImportFailed, import_folder
-from nrlstats import nrlcom
+from nrlstats import nrlcom, prediction
 from nrlstats.preview import write_preview
 from nrlstats.sample import write_sample
 from nrlstats.sample_plays import write_play_sample
@@ -49,6 +49,7 @@ def main():
     commands.add_parser("save-findings", help="work out the main play explorer pages now, so they open quickly."
                                                " Run it after each import")
     commands.add_parser("check-brief", help="count how often what the home page says was still true later in the season")
+    commands.add_parser("check-prediction", help="count how often the win prediction and the likely sides were right")
     tracking = commands.add_parser("add-tracks", help="copy a folder of CSV files, adding what its tracks folder shows")
     tracking.add_argument("folder", type=Path)
     tracking.add_argument("to", type=Path, help="the folder to write, which must not exist yet")
@@ -114,6 +115,10 @@ def main():
             for words, next_season in (("later in the season", False), ("in the next season", True)):
                 for kind, (held, said) in check(db, next_season).items():
                     print(f"{kind}: still true {words} {held} times out of {said}")
+    elif args.command == "check-prediction":
+        with closing(sqlite3.connect(DATABASE)) as db:
+            for line in prediction.report(db):
+                print(line)
     elif args.command == "save-findings":
         if not DATABASE.exists():
             sys.exit("There is no data yet. Import some first")
