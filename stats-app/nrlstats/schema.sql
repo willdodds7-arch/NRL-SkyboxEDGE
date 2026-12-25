@@ -162,6 +162,17 @@ CREATE TABLE squads (
     PRIMARY KEY (team_id, name)
 );
 
+-- The sides named for matches still to be played, which come out a few days before.
+CREATE TABLE named_sides (
+    season INTEGER NOT NULL,
+    round INTEGER NOT NULL,
+    team_id TEXT NOT NULL REFERENCES teams,
+    jersey INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    player_id TEXT REFERENCES players, -- blank for a player with no matches in this data
+    PRIMARY KEY (season, round, team_id, jersey)
+);
+
 -- State of Origin, which players fit in between club matches.
 CREATE TABLE rep_games (
     player_id TEXT NOT NULL REFERENCES players,
@@ -324,4 +335,23 @@ CREATE TABLE saved_findings (
     page TEXT PRIMARY KEY,
     compared INTEGER NOT NULL, -- how many comparisons were made
     found TEXT NOT NULL -- JSON
+);
+
+-- Worked out at import by prediction.py: points a match better than an average player or club, after the last match held.
+CREATE TABLE player_strengths (
+    player_id TEXT PRIMARY KEY REFERENCES players,
+    strength REAL NOT NULL
+);
+CREATE TABLE club_strengths (
+    team_id TEXT PRIMARY KEY REFERENCES teams,
+    strength REAL NOT NULL
+);
+-- How many winners were picked in seasons that the prediction was not built on, and by two simpler ways.
+CREATE TABLE prediction_record (
+    season INTEGER PRIMARY KEY,
+    matches INTEGER NOT NULL,
+    likely_right INTEGER NOT NULL, -- from the likely sides
+    named_right INTEGER NOT NULL, -- from the sides that played
+    ladder_right INTEGER NOT NULL, -- by picking the higher side on the ladder
+    home_right INTEGER NOT NULL -- by always picking the home side
 );

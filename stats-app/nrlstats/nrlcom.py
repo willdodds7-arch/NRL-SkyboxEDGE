@@ -160,7 +160,7 @@ def fetch_profiles(kept, get=ask, pause=PAUSE, say=print):
 
 
 def fetch_ahead(season, kept, get=ask, pause=PAUSE):
-    """The rest of this season's draw and all of the next one's, and who is hurt, in ahead.json."""
+    """The rest of this season's draw and all of the next one's, who is hurt, and the sides named for the next round, in ahead.json."""
     fixtures = []
     for year in (season, season + 1):
         for number in range(1, MOST_ROUNDS + 1):
@@ -171,11 +171,21 @@ def fetch_ahead(season, kept, get=ask, pause=PAUSE):
             fixtures += [{
                 "season": year, "round": number, "home": each["homeTeam"].get("teamId"), "away": each["awayTeam"].get("teamId"),
                 "startTime": (each.get("clock") or {}).get("kickOffTimeLong"), "venue": each.get("venue"), "venueCity": each.get("venueCity"),
+                "page": each.get("matchCentreUrl"),
             } for each in draw["fixtures"] if each.get("type") == "Match" and each.get("matchState") != FULL_TIME]
     hurt = [{"team": each["teamNickname"], "name": f"{each['firstName'].strip()} {each['lastName'].strip()}",
              "injury": each["injury"], "back": each["expectedReturn"]}
             for each in json.loads(get(f"{SITE}/casualty-ward/data?competition=111"))["casualties"]]
-    (Path(kept) / "ahead.json").write_text(json.dumps({"fixtures": fixtures, "injuries": hurt}), encoding="utf-8")
+    named = []
+    for each in fixtures:
+        if not each["page"] or (each["season"], each["round"]) != (fixtures[0]["season"], fixtures[0]["round"]):
+            continue
+        doc = json.loads(get(f"{SITE}{each['page']}data"))
+        time.sleep(pause)
+        named += [{"season": each["season"], "round": each["round"], "team": doc[side]["teamId"], "jersey": person["number"],
+                   "name": f"{person['firstName'].strip()} {person['lastName'].strip()}", "id": person["playerId"]}
+                  for side in ("homeTeam", "awayTeam") for person in doc.get(side, {}).get("players") or [] if person.get("number")]
+    (Path(kept) / "ahead.json").write_text(json.dumps({"fixtures": fixtures, "injuries": hurt, "named": named}), encoding="utf-8")
 
 
 def fetch_origin(season, kept, get=ask, pause=PAUSE):
@@ -246,7 +256,7 @@ def _read_matches(kept, seasons=None):
 def write_season(seasons, kept, folder):
     """Writes the files that `import_folder` reads, for one or more seasons. Returns the number of matches."""
     tables = {name: [] for name in ("players", "matches", "byes", "player_match_stats", "team_match_stats", "match_events",
-                                   "fixtures", "injuries", "squads", "rep_games")}
+                                   "fixtures", "injuries", "squads", "named_sides", "rep_games")}
     weather = _load(Path(kept) / "weather.json")
     names, played, finals, clubs, draws = {}, {}, {}, {}, {}
     for doc in _read_matches(kept, seasons):
@@ -436,6 +446,9 @@ def _add_news(tables, kept, seasons, names, clubs):
     nicknames = {"Wests Tigers": "WST", **{row[1]: row[0] for row in CLUBS.values()}}
     tables["injuries"] = [{"team_id": team, "name": each["name"], "player_id": player(each["name"], team), "injury": each["injury"],
                            "expected_return": each["back"]} for each in ahead.get("injuries", []) if (team := nicknames.get(each["team"]))]
+    tables["named_sides"] = list({(each["season"], each["round"], each["team"], each["jersey"]): {
+        "season": each["season"], "round": each["round"], "team_id": TEAMS[each["team"]], "jersey": each["jersey"], "name": each["name"],
+        "player_id": str(each["id"]) if str(each["id"]) in names else None} for each in ahead.get("named", []) if each["team"] in TEAMS}.values())
     for path in sorted((Path(kept) / "origin").glob("*.json")):
         if int(path.stem[:4]) not in seasons:
             continue

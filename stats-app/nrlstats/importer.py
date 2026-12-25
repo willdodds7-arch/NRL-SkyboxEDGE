@@ -21,6 +21,7 @@ from pathlib import Path
 from . import motion
 from .actions import ACTIONS, CONTACT, REASONS, RESULTS, SET_STARTS
 from .looks import add_looks, from_tracks
+from .prediction import add_strengths
 from .stats import POSITIONS, RAW_STATS
 from .tells import add_tells
 from .value import add_values
@@ -130,6 +131,7 @@ FILES = {
     },
     "injuries": {"team_id": _text, "name": _text, "player_id": _optional(_text), "injury": _text, "expected_return": _text},
     "squads": {"team_id": _text, "name": _text, "player_id": _optional(_text)},
+    "named_sides": {"season": _integer, "round": _integer, "team_id": _text, "jersey": _integer, "name": _text, "player_id": _optional(_text)},
     "rep_games": {"player_id": _text, "date": _date, "game": _text, "side": _text, "minutes": _integer},
     "match_events": {
         "match_id": _text, "number": _integer, "clock": _integer, "type": _text, "detail": _optional(_text), "team_id": _text,
@@ -161,7 +163,7 @@ FILES = {
     },
     "formations": {"play_id": _text, "attack": _formation, "defence": _formation},
 }
-OPTIONAL_FILES = {"team_match_stats", "match_events", "fixtures", "injuries", "squads", "rep_games", "plays", "play_actions", "spells", "formations"}  # not every source has these
+OPTIONAL_FILES = {"team_match_stats", "match_events", "fixtures", "injuries", "squads", "named_sides", "rep_games", "plays", "play_actions", "spells", "formations"}  # not every source has these
 OPTIONAL_COLUMNS = {
     "jersey", *RAW_STATS, "score_for", "score_against", "set_start", "tackle", "x", "y", "end_x", "end_y",
     "result", "line_break", "clip_start", "clip_end", "kind", "other_player_id", "outcome", "seconds", "defenders",
@@ -176,7 +178,7 @@ KEYS = {
     "player_match_stats": ["match_id", "player_id"],
     "team_match_stats": ["match_id", "team_id"], "match_events": ["match_id", "number"],
     "fixtures": ["season", "round", "home_team_id"], "injuries": ["team_id", "name"], "squads": ["team_id", "name"],
-    "rep_games": ["player_id", "date"],
+    "rep_games": ["player_id", "date"], "named_sides": ["season", "round", "team_id", "jersey"],
     "plays": ["play_id"], "play_actions": ["play_id", "number"],
     "spells": ["match_id", "player_id", "seconds_on"],
     "formations": ["play_id"],
@@ -279,10 +281,10 @@ def _check_references(data, errors, warnings):
                 if row.get(column) is not None and row[column] not in players:
                     errors.append(f"{row['_where']}: unknown {column} {row[column]!r}")
 
-    for name, keys in (("fixtures", ("home_team_id", "away_team_id")), ("injuries", ("team_id",)), ("squads", ("team_id",))):
+    for name, keys in (("fixtures", ("home_team_id", "away_team_id")), ("injuries", ("team_id",)), ("squads", ("team_id",)), ("named_sides", ("team_id",))):
         for row in data[name]:
             errors += [f"{row['_where']}: unknown {key} {row[key]!r}" for key in keys if row[key] not in teams]
-    for name in ("injuries", "squads", "rep_games"):
+    for name in ("injuries", "squads", "named_sides", "rep_games"):
         errors += [f"{row['_where']}: unknown player_id {row['player_id']!r}" for row in data[name]
                    if row.get("player_id") is not None and row["player_id"] not in players]
 
@@ -372,7 +374,7 @@ def _merge_existing(db_path, source, data, errors):
         merged = {}
         for name, columns in FILES.items():
             rows = {}
-            if name in ("fixtures", "injuries", "squads") and data[name]:
+            if name in ("fixtures", "injuries", "squads", "named_sides") and data[name]:
                 merged[name] = data[name]  # as things stand now, so an older list says nothing
                 continue
             for old in db.execute(f"SELECT {', '.join(columns)} FROM {name}"):
@@ -490,6 +492,7 @@ def import_folder(folder, db_path, add=False):
             add_values(db)
             add_looks(db)
             add_tells(db)
+            add_strengths(db)
             db.execute("ANALYZE")  # tells SQLite how big each table is, which halves the time of the slower pages
         os.replace(temporary, db_path)
     except BaseException:

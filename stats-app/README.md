@@ -85,6 +85,24 @@ Matches tagged in a preview are kept only where its host gives the page a databa
 
 Run the tests with `pip install -r requirements-dev.txt` and then `pytest`.
 
+## How far to trust the win prediction
+
+`python manage.py check-prediction` goes through every match since 2016 in order, guessing each from what came before it.
+The method was chosen on 2017 to 2024. In 2025 and 2026, which played no part in that, it picked:
+
+| Way of picking | Winners picked, of 425 |
+| --- | --- |
+| The app, from the likely sides | 62.4% |
+| The app, from the sides that played | 63.1% |
+| Whoever is higher on the ladder | 59.1% |
+| Always the home side | 55.3% |
+
+- The lead over the ladder is about 3 matches in 100, which could still be luck over two seasons.
+- The chances themselves hold up: where it said about 65%, that side won 63% of the time.
+- The likely side has about 9 of 13 starters right in round 1 and 11 after that. Old injury lists and squads were
+  never published. So for past first rounds it was told who played for the club at some point that year.
+- It says nothing about a club that has never played, such as the Bears before their first match.
+
 ## Why this stack
 
 Python with Flask, a SQLite database, and pages rendered on the server.
@@ -114,6 +132,8 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/thesportsdb.py` | Fetches a season's real results and writes them in that format |
 | `nrlstats/nrlcom.py` | Fetches seasons from NRL.com, with the weather, and writes them in that format |
 | `nrlstats/news.py` | Injuries, squad changes, the draw, coaches and how players go after State of Origin |
+| `nrlstats/lineups.py` | Each team's likely side, from its squad, its injuries and who has been starting where |
+| `nrlstats/prediction.py` | The chance of winning the next match, why, and how often such chances have been right |
 | `nrlstats/moments.py` | When tries come and what led to them, from the minute of each event |
 | `nrlstats/conditions.py` | How matches differ with the weather, the crowd and the referee |
 | `nrlstats/brief.py` | The home page: the few things to do and to watch in a match-up, in plain words, with how often such tips hold up |
