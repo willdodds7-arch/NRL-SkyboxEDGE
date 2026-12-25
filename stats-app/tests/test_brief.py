@@ -125,6 +125,8 @@ def test_players_who_left_or_are_hurt_are_not_in_the_tips(ahead):
     db.execute("DELETE FROM injuries")
     db.execute("UPDATE squads SET team_id = 'new' WHERE player_id = ?", [player])
     assert runner not in runners("ash")
+    db.execute("DELETE FROM squads WHERE team_id = 'new' AND player_id != ?", [player])
+    db.execute("UPDATE squads SET team_id = 'new' WHERE team_id = 'ash'")
     assert "has just joined from the" in runners("new")[runner]
 
 
@@ -140,7 +142,7 @@ def test_a_team_that_has_not_played_yet(ahead):
     for address in ("/?us=ash&them=new", "/?us=new&them=ash", "/teams/new"):
         assert client.get(address).status_code == 200
     page = client.get("/?us=ash&them=new").text
-    assert "nothing on how they play as a team" in page and "You play them in round 2" in page
+    assert "enough on how they play as a team" in page and "You play them in round 2" in page
 
 
 def test_tries_leave_out_players_who_have_gone(ahead):

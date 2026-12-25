@@ -78,6 +78,7 @@ async function saved(target) {
   const team = target.match(/^\/(?:\?us=|teams\/)([\w-]+)/);
   const player = target.match(/^\/players\/([\w-]+)/);
   if (player) return (await savedPages(`players-${player[1].slice(-2)}.json`))[target];
+  if (/^\/draw\b/.test(target)) return (await savedPages("draw.json"))[target];
   if (!team && !/^\/(\?|$|(teams|players|season|insights|matchup|leaderboards|conditions)\b)/.test(target)) return undefined;
   return (await savedPages(team ? `pages-${team[1]}.json` : "pages.json"))[target];
 }
@@ -292,7 +293,7 @@ document.addEventListener("submit", (event) => {
   }
   for (const [name, value] of [...chosen]) if (!value) chosen.delete(name);
   keepPlace = true;
-  go(`${address().split("?")[0]}?${chosen}`);
+  go(`${address().split("?")[0]}${chosen.size ? "?" : ""}${chosen}`);
 });
 
 addEventListener("hashchange", () => {

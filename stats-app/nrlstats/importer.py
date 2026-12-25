@@ -440,6 +440,16 @@ def _add_context(db):
     db.executemany("UPDATE play_actions SET recent_work = ?, spell_seconds = ? WHERE play_id = ? AND number = ?", updates)
 
 
+def _settle_squads(db):
+    """Leaves each player in one squad at most. NRL.com can list a player who is moving at both clubs, so the one
+    they last played for goes. If several are still left, nobody can say which is right and none is kept."""
+    db.execute("""
+        DELETE FROM squads WHERE player_id IN (SELECT player_id FROM squads GROUP BY player_id HAVING COUNT(*) > 1)
+        AND team_id = (SELECT s.team_id FROM player_match_stats s JOIN matches m USING (match_id)
+                       WHERE s.player_id = squads.player_id ORDER BY m.date DESC LIMIT 1)""")
+    db.execute("DELETE FROM squads WHERE player_id IN (SELECT player_id FROM squads GROUP BY player_id HAVING COUNT(*) > 1)")
+
+
 def import_folder(folder, db_path, add=False):
     """Validate `folder` and load it. Returns a summary.
 
@@ -492,6 +502,7 @@ def import_folder(folder, db_path, add=False):
             add_values(db)
             add_looks(db)
             add_tells(db)
+            _settle_squads(db)
             add_strengths(db)
             db.execute("ANALYZE")  # tells SQLite how big each table is, which halves the time of the slower pages
         os.replace(temporary, db_path)

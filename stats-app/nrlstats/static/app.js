@@ -5,6 +5,8 @@
 document.documentElement.classList.add("js");
 
 document.addEventListener("change", (event) => {
+  // In the draw, a round or a team: choosing one clears the other.
+  if (event.target.matches(".draw-by select")) for (const other of event.target.form.elements) if (other !== event.target && other.matches("select")) other.value = "";
   if (event.target.matches("form[data-autosubmit] select")) event.target.form.requestSubmit();
 });
 
@@ -85,6 +87,13 @@ function yourTeam() {
     const team = document.querySelector("[data-team]")?.dataset.team;
     if (team) localStorage.team = team;
     if (!localStorage.team) return;
+    // In the draw, your games are marked, and open as your plan even when you are the away side.
+    for (const game of document.querySelectorAll("a[data-home]")) {
+      const { home, away } = game.dataset;
+      if (![home, away].includes(localStorage.team)) continue;
+      game.classList.add("yours");
+      if (away === localStorage.team) game.setAttribute("href", `/?us=${encodeURIComponent(away)}&them=${encodeURIComponent(home)}`);
+    }
     for (const link of document.querySelectorAll('.brand[href="/"], .top nav > a[href="/"]')) link.setAttribute("href", `/?us=${encodeURIComponent(localStorage.team)}`);
   } catch { /* storage is blocked, so the team is asked for each time */ }
 }

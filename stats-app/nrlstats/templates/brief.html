@@ -6,11 +6,21 @@
 <div class="simple" data-team="{{ us.team_id }}" data-game="{{ us.name }} v {{ them.name }}" data-address="{{ url_for('home', us=us.team_id, them=them.team_id) }}">
   <header class="ask">
     <h1>How to beat the {{ them.name }}</h1>
-    {% if coming %}<p><strong>You play them in round {{ coming.round }}{% if coming_day %}, {{ coming_day.strftime('%A') }} {{ coming_day.day }} {{ coming_day.strftime('%B') }}{% endif %}{% if coming.venue %}, at {{ coming.venue }}{% endif %}.</strong></p>{% endif %}
-    {% for team in new %}<p>The {{ team.name }} are new and haven't played yet, so {{ "there's nothing on how they play as a team. These tips look at the players they've signed" if team.team_id == them.team_id else "the player tips use who you've signed" }}.</p>{% endfor %}
+    {% if coming %}<p><strong>You play them in round {{ coming.round }}{% if start_words(coming) %}, {{ start_words(coming) }}{% endif %}{% if coming.venue %}, at {{ coming.venue }}{% endif %}.</strong></p>{% endif %}
+    {% for team, played in new %}<p>The {{ team.name }} are new and {{ "have only played %d game%s"|format(played, "" if played == 1 else "s") if played else "haven't played yet" }}, so {{ "there isn't enough on how they play as a team. These tips look at the players they've signed" if team.team_id == them.team_id else "the player tips use who you've signed" }}.</p>{% endfor %}
     {% if games or met %}<p>{% if place and games %}They {{ "finished" if over else "are" }} {{ place }} in {{ filters.season }} and {{ "won" if over else "have won" }} {{ games|selectattr('result', 'equalto', 'Won')|list|length }} of {{ games|length }} games{% endif %}.{% if met %} You last played them in {{ met.date[:4] }}: <a href="{{ url_for('match', match_id=met.match_id) }}">{{ {'Won': 'won', 'Lost': 'lost', 'Drew': 'drew'}[met.result] }} {{ met.scored }}–{{ met.conceded }}</a>.{% endif %}</p>{% endif %}
     <p class="swap"><a href="{{ url_for('home', us=us.team_id) }}">Pick another opponent</a> <a href="{{ url_for('home', us=them.team_id, them=us.team_id) }}">See how they'd beat you</a></p>
   </header>
+  {% if lean %}{% set percent = (100 * lean.chance)|round|int %}
+  <section class="lean-card" style="--us:{{ us.colour }};--them:{{ them.colour }}">
+    <h2>{{ lean_words(lean.chance, us.name, them.name) }}</h2>
+    <div class="lean-bar" role="img" aria-label="{{ us.name }} {{ percent }}%, {{ them.name }} {{ 100 - percent }}%"><i style="width:{{ percent }}%"></i><i></i></div>
+    <p class="ends"><span>{{ us.name }} {{ percent }}%</span><span>{{ them.name }} {{ 100 - percent }}%</span></p>
+    {% if not is_next %}<p>This is if you played {{ "there " if coming }}with today's squads. It'll change before then.</p>{% endif %}
+    <ul>{% for reason in lean.reasons %}<li>{{ reason }}.</li>{% endfor %}</ul>
+    <p class="odds">{{ record_words(lean) }}</p>
+  </section>
+  {% endif %}
   {% if not enough %}
   <p class="empty">It's too early to say. Both teams need at least {{ fewest }} games in {{ filters.season }}.</p>
   {% else %}
@@ -34,6 +44,16 @@
       {% endfor %}
     </ul>
     <p class="plain">Tries they let in during {{ filters.season }}, by who scored them. The mark on each bar is an average team. We left out which side of the field, left or right, because that changed too much from one half of a season to the next to trust.</p>
+  </section>
+  {% endif %}
+  {% if line_ups[0] and line_ups[1] %}
+  <section>
+    <h2>{{ "The named sides" if named else "Likely sides" }}</h2>
+    <table class="sides">
+      <thead><tr><th scope="col">{{ us.name }}</th><th scope="col"><span class="hidden-words">Number</span></th><th scope="col">{{ them.name }}</th></tr></thead>
+      <tbody>{% for number in range(1, 18) if number in line_ups[0] or number in line_ups[1] %}<tr>{% for side in line_ups %}{% if loop.index == 2 %}<th scope="row">{{ number }}</th>{% endif %}<td>{% if number in side %}{{ side[number][1] }}{% if side[number][3] %}<small>{{ side[number][3] }}</small>{% endif %}{% else %}–{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table>
+    {% if not named %}<p class="plain">Our best guess until the teams are named. In past seasons a guess like this had about 9 of the 13 starters right in round 1, and 11 later in the season.</p>{% endif %}
   </section>
   {% endif %}
   {% if sidelined or left or joined %}

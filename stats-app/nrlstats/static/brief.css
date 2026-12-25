@@ -5,7 +5,7 @@
 .simple section { margin-top: 2.25rem; }
 .ask p { margin: 0 0 .5rem; max-width: 42rem; }
 .swap, .next { display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; align-items: center; }
-.simple a:not(.button, .next-game, .clubs a), .simple .link, .fold summary { display: inline-block; padding-block: .3rem; }
+.simple a:not(.button, .next-game, .game, .clubs a), .simple .link, .fold summary { display: inline-block; padding-block: .3rem; }
 .ask p a:not(.button), .calls a { padding-block: 0; }
 .link { border: 0; background: none; color: var(--link); font: inherit; text-decoration: underline; text-underline-offset: .15em; cursor: pointer; }
 
@@ -65,6 +65,34 @@
 .track b { position: absolute; inset: -3px auto; width: 3px; margin-left: -1px; background: var(--ink); outline: 2px solid var(--surface); }
 .earlier > summary { cursor: pointer; margin: 1rem 0; padding: .8rem 1rem; border-radius: 10px; background: var(--surface); box-shadow: var(--raised-small); color: var(--link); font-weight: 600; }
 .wide th { white-space: nowrap; }
+
+.games { list-style: none; margin: 0; padding: 0; display: grid; gap: .7rem; }
+.game { display: grid; gap: .1rem; padding: .8rem 1rem .8rem 1.4rem; position: relative; overflow: hidden; background: var(--surface); color: inherit; border-radius: var(--radius); box-shadow: var(--raised-small); text-decoration: none; }
+.game::before { content: ""; position: absolute; inset: 0 auto 0 0; width: 7px; background: linear-gradient(var(--us) 50%, var(--them) 50%); }
+.game strong { font: 600 1.35rem/1.2 var(--title); }
+.game:hover strong { text-decoration: underline; }
+.game span { color: var(--soft); font-size: .95rem; }
+.game .lean { color: var(--ink); }
+.game.yours { outline: 2px solid var(--bar); }
+.bye { padding: .3rem 1.4rem; color: var(--soft); }
+.draw-by { margin-top: 1.2rem; }
+.lean-card { padding: 1rem 1.2rem; background: var(--surface); border-radius: var(--radius); box-shadow: var(--raised); }
+.simple .lean-card { margin-top: 1.5rem; }
+.lean-card h2 { margin: 0 0 .7rem; }
+.lean-card ul { margin: .5rem 0; padding-left: 1.2rem; }
+.lean-card p { margin: .4rem 0 0; }
+.lean-card .odds { color: var(--soft); font-size: .9rem; }
+.lean-bar { display: flex; gap: 3px; height: 16px; }
+.lean-bar i { background: var(--us); border-radius: 4px 0 0 4px; }
+.lean-bar i + i { flex: 1; background: var(--them); border-radius: 0 4px 4px 0; }
+.ends { display: flex; justify-content: space-between; font-weight: 600; }
+.sides { width: 100%; max-width: 42rem; border-collapse: collapse; background: var(--surface); border-radius: var(--radius); box-shadow: var(--raised); }
+.sides :is(td, th) { width: 50%; padding: .45rem .8rem; border-top: 1px solid var(--hair); text-align: left; vertical-align: top; }
+.sides thead th { border: 0; }
+.sides :is(td, thead th):first-child { text-align: right; }
+.sides :is(tbody th, thead th:nth-child(2)) { width: 2.5rem; text-align: center; color: var(--soft); }
+.sides small { display: block; color: var(--soft); }
+.hidden-words { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
 /* The short answer at the top of a page, with everything else folded under it. */
 .short-list { list-style: none; margin: 1.25rem 0 0; padding: 0; display: grid; gap: .6rem; }

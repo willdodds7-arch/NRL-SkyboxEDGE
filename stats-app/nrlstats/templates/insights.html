@@ -43,7 +43,7 @@
 <div class="simple">
   <header class="ask">
     <h1>What's changed{% if filters.team %} with the {{ g.teams[filters.team].name }}{% endif %}</h1>
-    <p>{% if top_changes %}The biggest changes in how {{ 'they play' if filters.team else 'teams play' }}, up to round {{ filters.last_round }} of {{ filters.season }}.{% else %}Nothing has clearly changed.{% endif %}</p>
+    <p>{% if top_changes %}The biggest changes in how {{ 'they play' if filters.team else 'teams play' }}, up to round {{ filters.last_round }} of {{ filters.season }}.{% elif compared %}Nothing has clearly changed.{% else %}It's too early in {{ filters.season }} to tell. This takes {{ 2 * rules.CHANGE_GAMES }} games a team, so pick {{ filters.season - 1 }} below for now.{% endif %}</p>
   </header>
   <ul class="calls">{% for team_id, proven, point in top_changes %}{{ card(point, 'news', none if filters.team else g.teams[team_id]) }}{% endfor %}</ul>
 </div>
