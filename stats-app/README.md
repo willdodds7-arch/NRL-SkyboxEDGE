@@ -23,8 +23,22 @@ python manage.py season 2026     # fetches every real match. The first time take
 python manage.py run             # then open http://127.0.0.1:5000
 ```
 
-Name every season you want each time, such as `season 2024 2025 2026`. What was fetched is kept in `data/nrlcom`, so running it again
-after a round asks only for the new matches. It also brings the injury list, squads and draw up to date.
+Name every season you want each time, such as `season 2024 2025 2026`. What was fetched is kept in `data/nrlcom`, so it is only
+fetched once.
+
+### After each round
+
+```sh
+python manage.py week            # about two minutes
+```
+
+It adds the new results and statistics to every season held, brings injuries, squads, the draw and the named sides up to date, and
+lists what changed. From February it starts on the new season by itself. Tuesday evening is the best time: the round is over and the
+next sides are out.
+
+- Run it whenever you like, even part way through a round or twice. If it is stopped or something is wrong, the site keeps last week's data.
+- A match read within 4 days of kick-off is read again next time, because NRL.com corrects its statistics.
+- It refuses new data that has lost a match the site already shows.
 
 NRL.com has the same depth of statistics back to 2016, so `season 2016 2017` and so on works too, at about five minutes a season.
 
@@ -131,6 +145,7 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/importer.py` | Checks a folder of CSV files and loads it into the database |
 | `nrlstats/thesportsdb.py` | Fetches a season's real results and writes them in that format |
 | `nrlstats/nrlcom.py` | Fetches seasons from NRL.com, with the weather, and writes them in that format |
+| `nrlstats/weekly.py` | Brings the data up to date after a round, and says what changed |
 | `nrlstats/news.py` | Injuries, squad changes, the draw, coaches and how players go after State of Origin |
 | `nrlstats/lineups.py` | Each team's likely side, from its squad, its injuries and who has been starting where |
 | `nrlstats/prediction.py` | The chance of winning the next match, why, and how often such chances have been right |

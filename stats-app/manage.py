@@ -9,7 +9,7 @@ from pathlib import Path
 from nrlstats import create_site
 from nrlstats.brief import check
 from nrlstats.importer import ImportFailed, import_folder
-from nrlstats import nrlcom, prediction
+from nrlstats import nrlcom, prediction, weekly
 from nrlstats.preview import write_preview
 from nrlstats.sample import write_sample
 from nrlstats.sample_plays import write_play_sample
@@ -50,6 +50,7 @@ def main():
                                                " Run it after each import")
     commands.add_parser("check-brief", help="count how often what the home page says was still true later in the season")
     commands.add_parser("check-prediction", help="count how often the win prediction and the likely sides were right")
+    commands.add_parser("week", help="bring every season held up to date after a round: results, sides, injuries, squads and the draw")
     tracking = commands.add_parser("add-tracks", help="copy a folder of CSV files, adding what its tracks folder shows")
     tracking.add_argument("folder", type=Path)
     tracking.add_argument("to", type=Path, help="the folder to write, which must not exist yet")
@@ -61,7 +62,16 @@ def main():
     running.add_argument("--debug", action="store_true", help="reload when code changes")
     args = parser.parse_args()
 
-    if args.command == "season":
+    if args.command == "week":
+        print("NRL.com's terms allow personal, non-commercial use only. This takes about two minutes.")
+        try:
+            for line in weekly.update(DATA / "nrlcom", DATA / "season", DATABASE):
+                print(line)
+        except ImportFailed as problem:
+            sys.exit(f"The site still shows last week's data. Fix these and try again:\n{problem}")
+        except (OSError, ValueError, KeyError) as problem:
+            sys.exit(f"The site still shows last week's data. What was fetched is kept, so try again. {problem!r}")
+    elif args.command == "season":
         print("NRL.com's terms allow personal, non-commercial use only. The first time takes about 20 minutes.")
         folder = DATA / "nrlcom"
         try:

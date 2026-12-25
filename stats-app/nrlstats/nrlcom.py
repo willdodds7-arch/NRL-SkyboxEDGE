@@ -13,6 +13,7 @@ Answers are kept in a folder, so that running it again asks only for what is new
 import csv
 import html
 import json
+import os
 import re
 import time
 import urllib.error
@@ -86,6 +87,9 @@ PLACES_ON_MAP = {
 WET_WORDS = ("rain", "shower", "storm", "drizzle")
 WET_GROUND = ("slippery", "wet", "heavy", "muddy")
 HOURS = 2  # of weather from kick-off
+NOTE = "Check: "  # starts a line about something that is missing
+SETTLED = timedelta(days=4)  # after kick-off. Statistics are corrected for a few days, so a match read sooner is read again
+NAMED_WITHIN = timedelta(days=8)  # sides are named a few days before a match
 WEATHER = "https://archive-api.open-meteo.com/v1/archive"
 
 
@@ -101,11 +105,37 @@ def ask(address):
             time.sleep(wait)
 
 
-def fetch_season(season, kept, get=ask, pause=PAUSE, say=print):
-    """Puts the answer for every finished match of a season in the folder `kept`, one file each."""
+def _save(path, text):
+    """Writes a file whole or not at all, so that stopping part way never leaves half a file."""
+    part = path.with_name(path.name + ".part")
+    part.write_text(text, encoding="utf-8")
+    os.replace(part, path)
+
+
+def _page(kept, season, number, each):
+    return Path(kept) / str(season) / f"r{number:02}-{each['matchCentreUrl'].strip('/').split('/')[-1]}.json"
+
+
+def _when(text):
+    return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+
+def _is_whole(doc):
+    """Whether a match page has its result and both sides' statistics. They can come a while after full time."""
+    stats = doc.get("stats") or {}
+    players = stats.get("players") or {}
+    return doc.get("matchState") == FULL_TIME and bool(stats.get("groups")) and all(players.get(side) for side in ("homeTeam", "awayTeam"))
+
+
+def fetch_season(season, kept, get=ask, pause=PAUSE, say=print, now=None):
+    """Puts the answer for every finished match of a season in the folder `kept`, one file each.
+
+    A match is read again until its statistics have settled. When that was is in fetched.json; a match not listed there is settled.
+    """
+    now = now or datetime.now(timezone.utc)
     folder = Path(kept) / str(season)
     folder.mkdir(parents=True, exist_ok=True)
-    scores = _load(folder / "scores.json")
+    scores, fetched = _load(folder / "scores.json"), _load(folder / "fetched.json")
     for number in range(1, MOST_ROUNDS + 1):
         draw = json.loads(get(f"{SITE}/draw/data?competition=111&season={season}&round={number}"))
         time.sleep(pause)
@@ -114,14 +144,25 @@ def fetch_season(season, kept, get=ask, pause=PAUSE, say=print):
         matches = [each for each in draw["fixtures"] if each.get("type") == "Match"]
         finished = [each for each in matches if each.get("matchState") == FULL_TIME]
         for each in finished:
-            path = folder / f"r{number:02}-{each['matchCentreUrl'].strip('/').split('/')[-1]}.json"
+            path = _page(kept, season, number, each)
             score = [each.get(side, {}).get("score") for side in ("homeTeam", "awayTeam")]
             if None not in score:
                 scores[path.stem] = score
-            if not path.exists():
-                path.write_text(get(f"{SITE}{each['matchCentreUrl']}data"), encoding="utf-8")
+            if not path.exists() or path.stem in fetched:
+                text = get(f"{SITE}{each['matchCentreUrl']}data")
                 time.sleep(pause)
-        (folder / "scores.json").write_text(json.dumps(scores), encoding="utf-8")
+                doc = json.loads(text)
+                settled = now - _when(doc["startTime"]) >= SETTLED
+                if _is_whole(doc) or settled and not path.exists():
+                    _save(path, text)
+                elif not path.exists():
+                    say(f"{NOTE}{path.stem}: played, but its statistics are not out yet")
+                if settled:
+                    fetched.pop(path.stem, None)
+                elif path.exists():
+                    fetched[path.stem] = now.isoformat(timespec="seconds")
+                _save(folder / "fetched.json", json.dumps(fetched))
+        _save(folder / "scores.json", json.dumps(scores))
         say(f"{season} round {number}: {len(finished)} of {len(matches)} matches")
         if not finished:
             break
@@ -141,7 +182,7 @@ def fetch_profiles(kept, get=ask, pause=PAUSE, say=print):
             if squad:
                 break
         else:
-            say(f"{CLUBS[short][1]}: NRL.com sent no players, so new ones have no height or weight yet")
+            say(f"{NOTE}{CLUBS[short][1]}: NRL.com sent no players, so its squad is the one from last time")
         if squad:
             squads[short] = [f"{person['firstName'].strip()} {person['lastName'].strip()}" for person in squad]
         for person in squad:
@@ -154,13 +195,14 @@ def fetch_profiles(kept, get=ask, pause=PAUSE, say=print):
                     page = ""  # some players are listed but have no page
                 found[person["url"]] = {"team": team, "first": person["firstName"], "last": person["lastName"], **read_profile(page)}
                 time.sleep(pause)
-        path.write_text(json.dumps(found), encoding="utf-8")
-        (Path(kept) / "squads.json").write_text(json.dumps(squads), encoding="utf-8")
+        _save(path, json.dumps(found))
+        _save(Path(kept) / "squads.json", json.dumps(squads))
         say(f"{CLUBS[short][1]}: {len(found)} players so far")
 
 
-def fetch_ahead(season, kept, get=ask, pause=PAUSE):
-    """The rest of this season's draw and all of the next one's, who is hurt, and the sides named for the next round, in ahead.json."""
+def fetch_ahead(season, kept, get=ask, pause=PAUSE, now=None):
+    """The rest of this season's draw and all of the next one's, who is hurt, and the sides named for the coming days, in ahead.json."""
+    now = now or datetime.now(timezone.utc)
     fixtures = []
     for year in (season, season + 1):
         for number in range(1, MOST_ROUNDS + 1):
@@ -172,20 +214,21 @@ def fetch_ahead(season, kept, get=ask, pause=PAUSE):
                 "season": year, "round": number, "home": each["homeTeam"].get("teamId"), "away": each["awayTeam"].get("teamId"),
                 "startTime": (each.get("clock") or {}).get("kickOffTimeLong"), "venue": each.get("venue"), "venueCity": each.get("venueCity"),
                 "page": each.get("matchCentreUrl"),
-            } for each in draw["fixtures"] if each.get("type") == "Match" and each.get("matchState") != FULL_TIME]
+            } for each in draw["fixtures"] if each.get("type") == "Match" and not (
+                each.get("matchState") == FULL_TIME and _page(kept, year, number, each).exists())]
     hurt = [{"team": each["teamNickname"], "name": f"{each['firstName'].strip()} {each['lastName'].strip()}",
              "injury": each["injury"], "back": each["expectedReturn"]}
             for each in json.loads(get(f"{SITE}/casualty-ward/data?competition=111"))["casualties"]]
     named = []
     for each in fixtures:
-        if not each["page"] or (each["season"], each["round"]) != (fixtures[0]["season"], fixtures[0]["round"]):
+        if not each["page"] or not each["startTime"] or abs(_when(each["startTime"]) - now) > NAMED_WITHIN:
             continue
         doc = json.loads(get(f"{SITE}{each['page']}data"))
         time.sleep(pause)
         named += [{"season": each["season"], "round": each["round"], "team": doc[side]["teamId"], "jersey": person["number"],
                    "name": f"{person['firstName'].strip()} {person['lastName'].strip()}", "id": person["playerId"]}
                   for side in ("homeTeam", "awayTeam") for person in doc.get(side, {}).get("players") or [] if person.get("number")]
-    (Path(kept) / "ahead.json").write_text(json.dumps({"fixtures": fixtures, "injuries": hurt, "named": named}), encoding="utf-8")
+    _save(Path(kept) / "ahead.json", json.dumps({"fixtures": fixtures, "injuries": hurt, "named": named}))
 
 
 def fetch_origin(season, kept, get=ask, pause=PAUSE):
@@ -199,7 +242,7 @@ def fetch_origin(season, kept, get=ask, pause=PAUSE):
     for each in draw["fixtures"]:
         path = folder / f"{season}-{each.get('matchCentreUrl', '').strip('/').split('/')[-2:][0]}.json"
         if each.get("type") == "Match" and each.get("matchState") == FULL_TIME and f"/{season}/" in each["matchCentreUrl"] and not path.exists():
-            path.write_text(get(f"{SITE}{each['matchCentreUrl']}data"), encoding="utf-8")
+            _save(path, get(f"{SITE}{each['matchCentreUrl']}data"))
             time.sleep(pause)
 
 
@@ -214,19 +257,22 @@ def read_profile(page):
             "born": part(r"Date of Birth: (\d+ \w+ \d{4})")}
 
 
-def fetch_weather(kept, get=ask, pause=PAUSE):
+def fetch_weather(kept, get=ask, pause=PAUSE, now=None):
     """Hourly weather for every place and season in the folder, in weather.json as {place: {hour: values}}."""
+    today = (now or datetime.now(timezone.utc)).date()
     path, found = Path(kept) / "weather.json", {}
     if path.exists():
         found = json.loads(path.read_text(encoding="utf-8"))
     wanted = {}
     for doc in _read_matches(kept):
         place = _place(doc)
-        if place and _hour(doc["startTime"]) not in found.get(place, {}):
+        hours = found.get(place, {})
+        if place and not all(None not in hours.get(_hour(doc["startTime"], after), [None]) for after in range(HOURS)):
             wanted.setdefault((place, doc["startTime"][:4]), []).append(doc["startTime"][:10])
     for (place, _), days in wanted.items():
         north, east = place.split(",")
-        last = (datetime.fromisoformat(max(days)) + timedelta(days=1)).date()
+        # The source refuses a day that has not come yet.
+        last = min(datetime.fromisoformat(max(days)).date() + timedelta(days=1), today)
         query = urllib.parse.urlencode({
             "latitude": north, "longitude": east, "start_date": min(days), "end_date": last, "timezone": "GMT",
             "hourly": "temperature_2m,relative_humidity_2m,precipitation,wind_speed_10m"}, safe=",")
@@ -234,7 +280,7 @@ def fetch_weather(kept, get=ask, pause=PAUSE):
         found.setdefault(place, {}).update(zip(hourly["time"], zip(
             hourly["temperature_2m"], hourly["relative_humidity_2m"], hourly["precipitation"], hourly["wind_speed_10m"])))
         time.sleep(pause)
-    path.write_text(json.dumps(found), encoding="utf-8")
+    _save(path, json.dumps(found))
 
 
 def _place(doc):
