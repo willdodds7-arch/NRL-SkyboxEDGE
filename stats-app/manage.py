@@ -1,10 +1,13 @@
 """Commands: `season` loads a real season's results, `sample` and `sample-plays` load made-up data, `import FOLDER` loads your own, `run` starts the site."""
 
 import argparse
+import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 from nrlstats import create_site
+from nrlstats.brief import check
 from nrlstats.importer import ImportFailed, import_folder
 from nrlstats import nrlcom
 from nrlstats.preview import write_preview
@@ -45,6 +48,7 @@ def main():
                            help="keep the current data and add this folder to it, such as a new round")
     commands.add_parser("save-findings", help="work out the main play explorer pages now, so they open quickly."
                                                " Run it after each import")
+    commands.add_parser("check-brief", help="count how often what the home page says was still true later in the season")
     tracking = commands.add_parser("add-tracks", help="copy a folder of CSV files, adding what its tracks folder shows")
     tracking.add_argument("folder", type=Path)
     tracking.add_argument("to", type=Path, help="the folder to write, which must not exist yet")
@@ -104,6 +108,12 @@ def main():
     elif args.command == "import":
         load(args.folder, args.add)
         print("To make the play explorer open quickly, now run: python manage.py save-findings")
+    elif args.command == "check-brief":
+        with closing(sqlite3.connect(DATABASE)) as db:
+            db.row_factory = sqlite3.Row
+            for words, next_season in (("later in the season", False), ("in the next season", True)):
+                for kind, (held, said) in check(db, next_season).items():
+                    print(f"{kind}: still true {words} {held} times out of {said}")
     elif args.command == "save-findings":
         if not DATABASE.exists():
             sys.exit("There is no data yet. Import some first")

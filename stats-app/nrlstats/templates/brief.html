@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip with context %}
+{% from "_brief.html" import calls, card, how_sure with context %}
+{% block title %}{{ us.name }} v {{ them.name }}{% endblock %}
+{% block content %}
+<div class="simple" data-game="{{ us.name }} v {{ them.name }}" data-address="{{ url_for('home', us=us.team_id, them=them.team_id) }}">
+  <header class="ask">
+    <h1>How to beat the {{ them.name }}</h1>
+    {% if coming %}<p><strong>You play them in round {{ coming.round }}{% if coming_day %}, {{ coming_day.strftime('%A') }} {{ coming_day.day }} {{ coming_day.strftime('%B') }}{% endif %}{% if coming.venue %}, at {{ coming.venue }}{% endif %}.</strong></p>{% endif %}
+    {% for team in new %}<p>The {{ team.name }} are new and haven't played yet, so {{ "there's nothing on how they play as a team. These tips look at the players they've signed" if team.team_id == them.team_id else "the player tips use who you've signed" }}.</p>{% endfor %}
+    {% if games or met %}<p>{% if place and games %}They {{ "finished" if over else "are" }} {{ place }} in {{ filters.season }} and {{ "won" if over else "have won" }} {{ games|selectattr('result', 'equalto', 'Won')|list|length }} of {{ games|length }} games{% endif %}.{% if met %} You last played them in {{ met.date[:4] }}: <a href="{{ url_for('match', match_id=met.match_id) }}">{{ {'Won': 'won', 'Lost': 'lost', 'Drew': 'drew'}[met.result] }} {{ met.scored }}–{{ met.conceded }}</a>.{% endif %}</p>{% endif %}
+    <p class="swap"><a href="{{ url_for('home', us=us.team_id) }}">Pick another opponent</a> <a href="{{ url_for('home', us=them.team_id, them=us.team_id) }}">See how they'd beat you</a></p>
+  </header>
+  {% if not enough %}
+  <p class="empty">It's too early to say. Both teams need at least {{ fewest }} games in {{ filters.season }}.</p>
+  {% else %}
+  <section>
+    <h2>Do this</h2>
+    {% if plan %}{{ calls(plan, 'do') }}{% endif %}
+    {% if plan|length < 3 %}<p class="plain">{{ "Nothing else about them" if plan else "Nothing about them" }} stands out as a weakness{{ " yet" if not games }}.</p>{% endif %}
+    {% if not leak and games %}<p class="plain"><strong>Where do they let in tries?</strong> No one spot. They're spread about the same as for other teams, so don't chase one player or position.</p>{% endif %}
+  </section>
+  <section>
+    <h2>Watch out for this</h2>
+    {% if watch %}{{ calls(watch, 'watch') }}{% endif %}
+    {% if watch|length < 3 %}<p class="plain">{{ "Nothing else about them" if watch else "Nothing about them" }} stands out as a danger{{ " yet" if not games }}.</p>{% endif %}
+  </section>
+  {% if sidelined or left or joined %}
+  <section>
+    <h2>Who they've lost and signed</h2>
+    <ul class="team-news">
+      {% for words, rows in (("Injured, with no return in time", sidelined), ("Gone", left), ("New", joined)) if rows %}
+      <li><strong>{{ words }}</strong> {% for row in rows[:6] %}{{ row.name }}{% if words.startswith('Injured') %} ({{ row.injury|lower }}){% elif row.other %} ({{ "to" if words == "Gone" else "from" }} the {{ g.teams[row.other].name }}){% endif %}{{ ", " if not loop.last }}{% endfor %}{% if rows|length > 6 %} and {{ rows|length - 6 }} more{% endif %}</li>
+      {% endfor %}
+    </ul>
+    <p class="plain">From NRL.com on {{ fetched_on.day }} {{ fetched_on.strftime('%B %Y') }}. The tips above leave out anyone who's gone or injured.{% if joined or left %} Only players with 10 or more games in {{ filters.season }} are listed, and the newest signings may be missing.{% endif %}</p>
+  </section>
+  {% endif %}
+  {% if lately %}
+  <section>
+    <h2>{{ "What changed late in %d"|format(filters.season) if over else "What's changed with them lately" }}</h2>
+    {{ calls(lately, 'news') }}
+  </section>
+  {% endif %}
+  <section class="next">
+    <a class="button" href="{{ url_for('team', team_id=them.team_id, season=filters.season) }}">More about the {{ them.name }}</a>
+    <a href="{{ url_for('matchup', us=us.team_id, them=them.team_id, season=filters.season) }}">Compare every position</a>
+    <button type="button" class="link" data-print hidden>Print this page</button>
+  </section>
+  {{ how_sure(ahead) }}
+  {% endif %}
+</div>
+{% endblock %}

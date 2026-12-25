@@ -9,6 +9,7 @@ const decode = (name) => decodeURIComponent(name.replace(/-([0-9a-f]{2})/g, "%$1
 
 const STATIC = /^(\/real)?\/static\//; // these files sit beside this one
 
+document.documentElement.classList.add("in-preview"); // where printing is not allowed
 const main = document.getElementById("main");
 const status = document.createElement("p");
 status.className = "note";
@@ -174,6 +175,12 @@ function ask() {
 }
 
 function draw(html) {
+  // Fades from one page to the next where the browser can.
+  if (document.startViewTransition && !document.hidden) document.startViewTransition(() => put(html));
+  else put(html);
+}
+
+function put(html) {
   const page = new DOMParser().parseFromString(html, "text/html");
   document.title = page.title;
   settle();

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "_brief.html" import calls, card, arrow, how_sure with context %}
 {% from "_parts.html" import chip, team_link, player_link with context %}
 {% set home, away = sides[0], sides[1] %}
 {% set lines_known = home[2] or away[2] %}
@@ -7,6 +8,20 @@
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='analysis.css') }}">{% endblock %}
 {% block title %}{{ home[0].name }} v {{ away[0].name }}{% endblock %}
 {% block content %}
+{% if points %}
+{% set winner = sides|sort(attribute=1, reverse=true)|first %}
+<div class="simple">
+  <header class="ask">
+    <h1>How the {{ winner[0].name }} won</h1>
+    <p>{% for club, score, _ in sides %}{{ club.name }} {{ score }}{{ ', ' if loop.first }}{% endfor %}. {{ round_words(game) }}, {{ game.season }}.</p>
+  </header>
+  <ul class="short-list">
+    {% for team_id, words, usual, against in points %}<li>{{ arrow(team_id == winner[0].team_id) }}<span>The {{ g.teams[team_id].name }} {{ words }}<small>{{ 'Teams usually manage' if against else 'Their usual is' }} {{ usual }}{{ ' against the ' ~ (sides|rejectattr(0, 'equalto', g.teams[team_id])|first)[0].name if against }}</small></span></li>{% endfor %}
+  </ul>
+  <p class="note">The biggest differences from how each team usually plays.</p>
+</div>
+{% endif %}
+<details class="all"{% if request.args.keys()|reject('in', ['season'])|list %} open{% endif %}><summary>Everything from the match</summary>
 {% set side_by_side = not lines_known and not map %}
 <div class="stage{{ " two" if side_by_side }}">
   <div>
@@ -94,4 +109,5 @@
   <p class="note">These are the largest differences from each team's other games this season. Unusual means roughly 1 game in 20. The rest are within the team's normal range, so do not read much into them.</p>
   </div>
 </div>
+</details>
 {% endblock %}

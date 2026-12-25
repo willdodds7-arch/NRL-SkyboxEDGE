@@ -275,11 +275,11 @@ def test_the_quiz_hides_the_answer_until_you_pick(site):
 
 def test_match_statistics_alone_lead_to_an_explanation(client):
     assert "There are no plays in this data yet" in client.get("/antistrat").text
-    assert "Read your next opponent" not in client.get("/").text
+    assert "Read your next opponent" not in client.get("/season").text
 
 
 def test_the_section_is_on_the_home_and_match_up_pages(site):
-    assert "Read your next opponent" in site.get("/").text
+    assert "Read your next opponent" in site.get("/season").text
     assert "/antistrat?" in site.get("/matchup?us=dragons&them=raiders").text
 
 

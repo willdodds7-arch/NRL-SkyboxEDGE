@@ -28,6 +28,7 @@
 <header class="top-line">
   <h1>{{ us.name }} against {{ them.name }}</h1>
 </header>
+{% if g.has_stats %}<p><a class="button" href="{{ url_for('home', us=us.team_id, them=them.team_id) }}">How to beat the {{ them.name }}</a></p>{% endif %}
 {% call filter_bar(filters, season_options, round_options) %}
   {% for name, label, chosen in [('us', 'Our team', us), ('them', 'Opponent', them)] %}
   <label>{{ label }}

@@ -7,7 +7,7 @@
 <div class="stage">
   <div>
 <header class="top-line">
-  <h1>Season {{ filters.season }}{% if filters.first_round != round_options[0] or filters.last_round != round_options[-1] %}, rounds {{ filters.first_round }} to {{ filters.last_round }}{% endif %}</h1>
+  <h1>{{ filters.season }} results{% if filters.first_round != round_options[0] or filters.last_round != round_options[-1] %}, rounds {{ filters.first_round }} to {{ filters.last_round }}{% endif %}</h1>
 </header>
 {% call filter_bar(filters, season_options, round_options) %}{{ kept() }}{% endcall %}
 {% if has_looks() %}
@@ -28,8 +28,8 @@
   <div class="middle">
 {% if map %}{{ map_card(map) }}{% endif %}
   {% for name, games in rounds %}
-  <section class="card">
-    <h2>{{ name }} result{{ "s" if games|length != 1 }}</h2>
+  <details class="card round"{% if loop.first or not g.has_stats %} open{% endif %}>
+    <summary><h2>{{ name }} result{{ "s" if games|length != 1 }}</h2></summary>
     <ul class="results flat">
       {% for row in games %}
       {% set home, away = g.teams[row.home_team_id], g.teams[row.away_team_id] %}
@@ -38,7 +38,7 @@
       </a></li>
       {% endfor %}
     </ul>
-  </section>
+  </details>
   {% endfor %}
 <div class="boards">
   {% for stat, mode, rows in boards %}

@@ -71,7 +71,7 @@ def test_every_page_works_on_results_alone(site):
     _, client = site
     home = client.get("/").text
     assert "Real results." in home and "Sample data." not in home and "Grand final result<" in home
-    assert 'href="/players' not in home and 'href="/plays' not in home and "Tagged matches" in home
+    assert 'href="/players' not in home and 'href="/plays' not in home and "Tag matches from video" in home
     match = client.get("/matches/2026-r07-syd-new").text
     assert "Grand final, season 2026, played 2026-10-04 at A ground" in match and "Run metres" not in match
     assert "Finals week 1," in client.get("/matches/2026-r04-pen-new").text
