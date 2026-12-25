@@ -20,7 +20,7 @@ from functools import cached_property
 from math import sqrt
 from statistics import fmean as mean, stdev
 
-from . import insights, matchup, news, queries
+from . import insights, lineups, matchup, news, queries
 from .queries import Filters
 from .stats import STATS, format_value
 
@@ -151,12 +151,19 @@ def place_words(place, teams):
     return f"{end.capitalize() if number == 1 else f'{nth(number)} {end}'} of {teams}"
 
 
+def settled(db, seasons, team_id):
+    """The seasons, newest first, in which a team has played enough games to say something about it."""
+    return [season["season"] for season in seasons
+            if len(queries.matches(db, Filters(season["season"], season["first_round"], season["last_round"]), team_id)) >= FEWEST_GAMES]
+
+
 def latest(db, seasons, *team_ids):
-    """The newest season in which every one of the teams has played enough games."""
+    """The newest season in which every one of the teams has played enough games. So a plan stays on last season for
+    the first weeks of a new one. A team without enough games in any season, such as a new club, has no say."""
+    enough = [each for each in (settled(db, seasons, team_id) for team_id in team_ids) if each]
     for season in seasons:
-        filters = Filters(season["season"], season["first_round"], season["last_round"])
-        if all(len(queries.matches(db, filters, team_id)) >= FEWEST_GAMES for team_id in team_ids):
-            return filters
+        if enough and all(season["season"] in each for each in enough):
+            return Filters(season["season"], season["first_round"], season["last_round"])
     return Filters(seasons[0]["season"], seasons[0]["first_round"], seasons[0]["last_round"])
 
 
@@ -165,7 +172,7 @@ class Brief:
 
     def __init__(self, db, filters, ahead=False):
         self.db, self.filters, self.ahead = db, filters.only_rounds(), ahead
-        self._squads = {}
+        self._squads, self._line_ups = {}, {}
 
     @cached_property
     def season(self):
@@ -180,6 +187,12 @@ class Brief:
         if team_id not in self._squads:
             self._squads[team_id] = news.available(self.db, team_id) if self.ahead else None
         return self._squads[team_id]
+
+    def line_up(self, team_id):
+        """The team's likely or named side for its next match, or {} when that is not known or not asked for."""
+        if team_id not in self._line_ups:
+            self._line_ups[team_id] = lineups.expected(self.db, team_id) if self.ahead else {}
+        return self._line_ups[team_id]
 
     # --- strengths and weaknesses ---
 
@@ -298,7 +311,7 @@ class Brief:
     def duels(self, us, them):
         """(our mismatches, theirs), biggest first and each player once. Fullbacks are left out: they rarely mark each other."""
         *_, ours, theirs = matchup.compare(self.db, self.filters, us, them, insights.MIN_GAMES,
-                                               {team_id: self.squad(team_id) for team_id in (us, them)})
+                                               {team_id: self.line_up(team_id) for team_id in (us, them)})
         return [self._duel(pair, us, them, True) for pair in _each_once(ours)], [self._duel(pair, us, them, False) for pair in _each_once(theirs)]
 
     def _news(self, player, team_id):

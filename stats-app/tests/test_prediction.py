@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from nrlstats import lineups, prediction
+from nrlstats.importer import _settle_squads
 
 PLACES = {**lineups.STARTERS, **dict.fromkeys(lineups.BENCH, "Interchange")}
 TEAMS = {"AAA": "Ants", "BBB": "Bats", "CCC": "Cats", "NEW": "Newts"}
@@ -134,3 +135,16 @@ def test_no_match_is_guessed_with_what_came_after_it(db):
 def test_the_report_names_every_season(db):
     lines = "\n".join(prediction.report(db))
     assert "2024 " in lines and "After 2024" in lines and "of 13" in lines
+
+
+def test_a_player_listed_at_two_clubs_stays_at_the_one_that_fits_the_time_of_year(db):
+    def clubs():
+        return [row[0] for row in db.execute("SELECT team_id FROM squads WHERE player_id = 'AAA7'")]
+    listed = "INSERT INTO squads (team_id, name, player_id) VALUES (?, 'Player AAA7', 'AAA7')"
+    db.execute(listed, ("BBB",))
+    _settle_squads(db)
+    assert clubs() == ["BBB"]  # between seasons the old club goes
+    play(db, 2026, 1, "BBB", "CCC", (20, 10), {"BBB7": "AAA7"})
+    db.execute(listed, ("AAA",))
+    _settle_squads(db)
+    assert clubs() == ["BBB"]  # once he has played for the new one, that stays

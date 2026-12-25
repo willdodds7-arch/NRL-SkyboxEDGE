@@ -12,7 +12,8 @@
     <p>{% if place %}{{ filters.season }}: number {{ place }} on the ladder.{% endif %}{% if results %} Last game: {{ results[-1].result|lower }} {{ results[-1].scored }}–{{ results[-1].conceded }} against the {{ results[-1].opponent.name }}.{% endif %}</p>
     <p class="swap"><a href="{{ url_for('home', us=club.team_id) }}">Plan a game as the {{ club.name }}</a></p>
   </header>
-  {% if results %}
+  {% if results or short_season != filters.season %}
+    {% if short_season != filters.season %}<p class="plain">{{ "Only %d game%s"|format(results|length, "" if results|length == 1 else "s") if results else "No games" }} in {{ filters.season }} so far, so this is from {{ short_season }}.</p>{% endif %}
     {% for heading, tone, empty in (('What they do well', 'good', 'Nothing stands out as a strength.'), ('Where they can be beaten', 'poor', 'Nothing stands out as a weakness.')) %}
     <section>
       <h2>{{ heading }}</h2>

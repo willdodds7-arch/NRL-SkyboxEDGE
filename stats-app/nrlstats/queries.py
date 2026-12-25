@@ -195,15 +195,9 @@ def position_ratings(db, filters, position, keys, min_games):
     return ratings
 
 
-def position_use(db, filters, team_id, squad=None):
-    """Who a team has used in each position, most games first, then most recent.
-
-    With `squad`, a set of player ids, it is where those players have played, for any team.
-    """
-    where, values = _where(filters.only_rounds(), team_id=team_id if squad is None else None)
-    if squad is not None:
-        where += f" AND s.player_id IN ({', '.join('?' * len(squad))})"
-        values += sorted(squad)
+def position_use(db, filters, team_id):
+    """Who a team has used in each position, most games first, then most recent."""
+    where, values = _where(filters.only_rounds(), team_id=team_id)
     return db.execute(
         f"""
         SELECT s.player_id, p.name, p.height, p.weight, s.position, COUNT(*) AS games

@@ -13,8 +13,9 @@
   <a class="next-game" href="{{ url_for('home', us=us.team_id, them=them.team_id) }}" style="--us:{{ us.colour }};--them:{{ them.colour }}">
     <span>Your next game</span>
     <strong>{{ us.name }} v {{ them.name }}</strong>
-    <span>Round {{ next.fixture.round }}{% if next.day %}, {{ next.day.strftime('%A') }} {{ next.day.day }} {{ next.day.strftime('%B') }}{% endif %}{% if next.fixture.venue %}, {{ next.fixture.venue }}{% endif %}</span>
+    <span>Round {{ next.fixture.round }}{% if next.day %}, {{ start_words(next.fixture) }}{% endif %}{% if next.fixture.venue %}, {{ next.fixture.venue }}{% endif %}</span>
   </a>
+  <p><a href="{{ url_for('draw', team=us.team_id) }}">See your whole draw</a></p>
   <h2>Or pick another opponent</h2>
   {% endif %}
   <ul class="clubs">

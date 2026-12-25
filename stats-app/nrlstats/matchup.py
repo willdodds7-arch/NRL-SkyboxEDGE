@@ -31,7 +31,7 @@ class Rated:
     player_id: str
     name: str
     position: str
-    games: int
+    games: int | None  # in the position, when it was counted
     stats: dict  # {key: (per game, rating)}, empty with too few games to rate
     size: str = ""
 
@@ -52,32 +52,44 @@ class Mismatch:
     score: int
 
 
-def usual_side(db, filters, team_id, ratings, squad=None):
-    """The players a team has used most in each position, each player once.
-
-    With `squad`, the ids of who could play now, it is the same choice from those players, wherever they played.
-    """
+def usual_side(db, filters, team_id, ratings):
+    """The players a team has used most in each position, each player once."""
     side = {position: [] for position in STARTERS}
     taken = set()
-    for row in queries.position_use(db, filters, team_id, squad):
+    for row in queries.position_use(db, filters, team_id):
         chosen = side.get(row["position"])
         if chosen is None or row["player_id"] in taken or len(chosen) == STARTERS[row["position"]]:
             continue
         taken.add(row["player_id"])
         chosen.append(Rated(
             row["player_id"], row["name"], row["position"], row["games"],
-            ratings.get(row["position"], {}).get(row["player_id"], {}),
-            " ".join(f"{row[key]} {unit}" for key, unit in (("height", "cm"), ("weight", "kg")) if row[key])))
+            ratings.get(row["position"], {}).get(row["player_id"], {}), _size(row)))
     return side
 
 
-def compare(db, filters, us, them, min_games, squads=None):
-    """Both usual sides, and the mismatches in each direction, biggest first."""
+def _size(row):
+    return " ".join(f"{row[key]} {unit}" for key, unit in (("height", "cm"), ("weight", "kg")) if row[key])
+
+
+def next_side(db, filters, line_up, ratings):
+    """The starters of a side from lineups.py, rated on their matches in that position for any team."""
+    side = {position: [] for position in STARTERS}
+    for _, (player_id, name, position, _) in sorted(line_up.items()):
+        if position in side:
+            person = db.execute("SELECT height, weight FROM players WHERE player_id = ?", (player_id,)).fetchone()
+            side[position].append(Rated(player_id, name, position, None, ratings[position].get(player_id, {}), _size(person) if person else ""))
+    return side
+
+
+def compare(db, filters, us, them, min_games, line_ups=None):
+    """Both sides, the usual ones unless `line_ups` has {team: side from lineups.py}, and the mismatches in each direction, biggest first."""
     ratings = {
         position: queries.position_ratings(db, filters, position, [*ATTACK, DEFENCE], min_games)
         for position in STARTERS
     }
-    ours, theirs = (usual_side(db, filters, team_id, ratings, (squads or {}).get(team_id)) for team_id in (us, them))
+    ours, theirs = (
+        next_side(db, filters, line_up, ratings) if (line_up := (line_ups or {}).get(team_id)) else usual_side(db, filters, team_id, ratings)
+        for team_id in (us, them))
     return ours, theirs, mismatches(ours, theirs), mismatches(theirs, ours)
 
 

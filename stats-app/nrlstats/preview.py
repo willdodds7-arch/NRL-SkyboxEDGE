@@ -31,7 +31,7 @@ ENCODINGS = {"__init__", "aliases", "ascii", "utf_8", "utf_8_sig", "latin_1", "i
              "cp1252", "unicode_escape", "raw_unicode_escape", "utf_16", "utf_32"}
 # Pages that are saved as they are, so that they open before Python has loaded: the menu, and everything on
 # the way from picking a team to beating another. Others wait for Python.
-SAVED = r"/\?us=[\w-]+(&them=[\w-]+)?|/teams/[\w-]+|/(teams|players|season|insights|matchup|leaderboards|conditions|teams/[\w-]+|players/[\w-]+)\?season={}"
+SAVED = r"/draw(\?(round|team)=[\w-]+)?|/season|/matchup|/\?us=[\w-]+(&them=[\w-]+)?|/teams/[\w-]+|/(teams|players|season|insights|matchup|leaderboards|conditions|teams/[\w-]+|players/[\w-]+)\?season={}"
 DESCRIPTION = (
     "Rugby league match preparation. Pick your team and who you are playing to get three ways to beat them and "
     "what to watch out for, in plain words. Also team, player, match and results pages."
@@ -96,7 +96,7 @@ def _saved_pages(db_path):
     files = {}
     for address, page in pages.items():
         team, player = re.match(r"/(?:\?us=|teams/)([\w-]+)", address), re.match(r"/players/([\w-]+)", address)
-        name = f"pages-{team[1]}.json" if team else f"players-{player[1][-2:]}.json" if player else "pages.json"
+        name = f"pages-{team[1]}.json" if team else f"players-{player[1][-2:]}.json" if player else "draw.json" if address.startswith("/draw") else "pages.json"
         files.setdefault(name, {})[address] = page
     return files
 
