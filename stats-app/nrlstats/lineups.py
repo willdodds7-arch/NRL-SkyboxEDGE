@@ -116,7 +116,7 @@ def expected(db, team_id, also=()):
     pool = news.available(db, team_id)
     if pool is None:
         return {}
-    return _expected(db, team_id, pool | set(also), fixture is None or fixture["season"] == news.latest_season(db))
+    return _expected(db, team_id, pool | set(also), fixture is None or fixture["season"] == news.latest_season(db, team_id))
 
 
 def named_side(db, team_id, fixture):
@@ -140,7 +140,7 @@ def _expected(db, team_id, pool, same_season):
     if same_season:
         last = {row["player_id"]: row["position"] for row in db.execute("""
             SELECT player_id, position FROM player_match_stats WHERE team_id = ? AND match_id = (
-                SELECT match_id FROM matches WHERE ? IN (home_team_id, away_team_id) AND season = (SELECT MAX(season) FROM matches)
+                SELECT match_id FROM matches WHERE ? IN (home_team_id, away_team_id)
                 AND match_id IN (SELECT match_id FROM player_match_stats) ORDER BY date DESC, match_id DESC LIMIT 1)""", (team_id, team_id))}
     squad = {player: (*claims(played, last.get(player, "") if last else None), is_back(played)) for player, played in history.items()}
     hurt = {row["player_id"]: row["injury"] for row in news.injuries(db, team_id)}

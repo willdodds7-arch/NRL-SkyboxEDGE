@@ -5,6 +5,7 @@ import json
 import sqlite3
 import urllib.error
 from contextlib import closing
+from datetime import datetime, timezone
 
 import pytest
 
@@ -123,7 +124,7 @@ def loaded(tmp_path_factory):
     nrlcom.fetch_profiles(folder / "kept", web, 0, lambda _words: None)
     nrlcom.fetch_weather(folder / "kept", web, 0)
     nrlcom.fetch_origin(2026, folder / "kept", web, 0)
-    nrlcom.fetch_ahead(2026, folder / "kept", web, 0)
+    nrlcom.fetch_ahead(2026, folder / "kept", web, 0, datetime(2027, 3, 2, tzinfo=timezone.utc))
     assert nrlcom.write_season([2026], folder / "kept", folder / "csv") == 4
     result = import_folder(folder / "csv", folder / "nrl.db")
     return folder, web, result

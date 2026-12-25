@@ -441,13 +441,16 @@ def _add_context(db):
 
 
 def _settle_squads(db):
-    """Leaves each player in one squad at most. NRL.com can list a player who is moving at both clubs, so the one
-    they last played for goes. If several are still left, nobody can say which is right and none is kept."""
-    db.execute("""
-        DELETE FROM squads WHERE player_id IN (SELECT player_id FROM squads GROUP BY player_id HAVING COUNT(*) > 1)
-        AND team_id = (SELECT s.team_id FROM player_match_stats s JOIN matches m USING (match_id)
-                       WHERE s.player_id = squads.player_id ORDER BY m.date DESC LIMIT 1)""")
-    db.execute("DELETE FROM squads WHERE player_id IN (SELECT player_id FROM squads GROUP BY player_id HAVING COUNT(*) > 1)")
+    """Leaves each player in one squad at most. NRL.com can list a player who is moving at both clubs. Between seasons the
+    one he last played for goes. Once he has played this season, that club is the one that stays.
+    If several are still left, nobody can say which is right and none is kept."""
+    (season,), twice = db.execute("SELECT MIN(season) FROM fixtures").fetchone(), "SELECT player_id FROM squads GROUP BY player_id HAVING COUNT(*) > 1"
+    for player, in db.execute(twice).fetchall():
+        last = db.execute("SELECT s.team_id, m.season FROM player_match_stats s JOIN matches m USING (match_id)"
+                          " WHERE s.player_id = ? ORDER BY m.date DESC LIMIT 1", (player,)).fetchone()
+        if last:
+            db.execute(f"DELETE FROM squads WHERE player_id = ? AND team_id {'!=' if last[1] == season else '='} ?", (player, last[0]))
+    db.execute(f"DELETE FROM squads WHERE player_id IN ({twice})")
 
 
 def import_folder(folder, db_path, add=False):

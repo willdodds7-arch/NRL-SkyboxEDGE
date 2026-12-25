@@ -478,7 +478,7 @@ def matchup_page():
     them = read_choice("them", others, others[0])
     needed = insights.MIN_GAMES
     current = brief.latest(g.db, g.seasons, us, them)  # last season, until there are enough games in a new one
-    if "season" not in request.args:
+    if not {"season", "from", "to"} & set(request.args):  # rounds that were asked for are kept
         filters = current
     line_ups = {team_id: lineups.expected(g.db, team_id) for team_id in (us, them)} if filters.season >= current.season else {}
     ours, theirs, attack, threats = matchup.compare(g.db, filters, us, them, needed, line_ups)
