@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+import urllib.error
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
@@ -39,6 +40,8 @@ class Season(Web):
             season, number = int(address.split("season=")[1][:4]), int(address.split("round=")[1])
             shown = {("x"): self.old} if (season, number) == (2026, 1) else {
                 key: doc for (each, key), doc in self.new.items() if (season, each) == (2027, number)}
+            if season > 2027:
+                raise urllib.error.HTTPError(address, 404, "Not found", {}, None)  # as NRL.com does for a draw that is not out
             if not shown:
                 return json.dumps({"selectedRoundId": 99, "fixtures": []})
             return json.dumps({"selectedRoundId": number, "selectedSeasonId": season, "fixtures": [
@@ -52,7 +55,7 @@ class Season(Web):
                 return json.dumps({**doc, "matchState": "Upcoming", "stats": None})
             return json.dumps({**doc, "stats": None} if key in self.late else doc)
         if "competition=116" in address:
-            return json.dumps({"fixtures": []})
+            raise urllib.error.HTTPError(address, 404, "Not found", {}, None)
         if "open-meteo" in address:
             assert address.split("end_date=")[1][:10] <= self.now.date().isoformat(), "the source refuses days to come"
             return json.dumps({"hourly": {name: [] for name in (

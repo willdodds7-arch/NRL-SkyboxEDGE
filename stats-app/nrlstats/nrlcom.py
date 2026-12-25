@@ -112,6 +112,16 @@ def _save(path, text):
     os.replace(part, path)
 
 
+def _not_out_yet(get, address):
+    """A draw that may not have been published, or None. NRL.com answers 404 for a season it has no draw for."""
+    try:
+        return json.loads(get(address))
+    except urllib.error.HTTPError as problem:
+        if problem.code != 404:
+            raise
+        return None
+
+
 def _page(kept, season, number, each):
     return Path(kept) / str(season) / f"r{number:02}-{each['matchCentreUrl'].strip('/').split('/')[-1]}.json"
 
@@ -206,9 +216,10 @@ def fetch_ahead(season, kept, get=ask, pause=PAUSE, now=None):
     fixtures = []
     for year in (season, season + 1):
         for number in range(1, MOST_ROUNDS + 1):
-            draw = json.loads(get(f"{SITE}/draw/data?competition=111&season={year}&round={number}"))
+            address = f"{SITE}/draw/data?competition=111&season={year}&round={number}"
+            draw = json.loads(get(address)) if year == season else _not_out_yet(get, address)
             time.sleep(pause)
-            if draw.get("selectedRoundId") != number or draw.get("selectedSeasonId", year) != year:
+            if draw is None or draw.get("selectedRoundId") != number or draw.get("selectedSeasonId", year) != year:
                 break
             fixtures += [{
                 "season": year, "round": number, "home": each["homeTeam"].get("teamId"), "away": each["awayTeam"].get("teamId"),
@@ -237,9 +248,9 @@ def fetch_origin(season, kept, get=ask, pause=PAUSE):
     folder.mkdir(parents=True, exist_ok=True)
     if len(list(folder.glob(f"{season}-*.json"))) == 3:
         return
-    draw = json.loads(get(f"{SITE}/draw/data?competition=116&season={season}"))  # one answer holds all three
+    draw = _not_out_yet(get, f"{SITE}/draw/data?competition=116&season={season}")  # one answer holds all three
     time.sleep(pause)
-    for each in draw["fixtures"]:
+    for each in draw["fixtures"] if draw else []:
         path = folder / f"{season}-{each.get('matchCentreUrl', '').strip('/').split('/')[-2:][0]}.json"
         if each.get("type") == "Match" and each.get("matchState") == FULL_TIME and f"/{season}/" in each["matchCentreUrl"] and not path.exists():
             _save(path, get(f"{SITE}{each['matchCentreUrl']}data"))
