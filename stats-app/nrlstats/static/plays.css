@@ -1,76 +1,90 @@
-:root { --grass: #eef4ef; --ingoal: #e2ebe4; --mark-plain: #7d8a82; --other-line: #7d8a82; }
-@media (prefers-color-scheme: dark) { :root { --grass: #1a241d; --ingoal: #223027; --mark-plain: #8d9a92; --other-line: #8d9a92; } }
-.good { --marked: var(--bar); }
-.bad { --marked: var(--loss); }
+/* Marks on the field are white, or yellow when they are the ones to look at. */
+:root { --mark-plain: #fff; --marked: var(--look); --other-line: light-dark(#7f8aa1, #8b96ad); }
 
-.types { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1rem; }
-.types a { padding: .35rem .7rem; border: 1px solid var(--axis); border-radius: 6px; color: inherit; text-decoration: none; background: var(--surface); }
-.types a:hover { border-color: var(--link); }
-.types a[aria-current] { background: var(--link); border-color: var(--link); color: var(--surface); }
+.types, .switch { display: flex; flex-wrap: wrap; gap: .2rem; width: fit-content; padding: .25rem; border-radius: 12px; background: var(--well); box-shadow: var(--pressed); }
+.types { margin: 0 0 1rem; }
+.types a, .switch a { padding: .35rem .7rem; border-radius: 9px; color: var(--soft); font-weight: 500; text-decoration: none; }
+.types a:hover, .switch a:hover { color: var(--ink); }
+.types a[aria-current], .switch a[aria-current] { background: var(--button); color: #fff; font-weight: 600; }
 .types span { font-size: .8rem; font-variant-numeric: tabular-nums; opacity: .8; }
 .js .filters button { display: none; }
 .filters details { flex-basis: 100%; }
 .filters summary { cursor: pointer; color: var(--link); font-size: .9rem; width: max-content; }
 .filters details .filters { margin: .75rem 0 0; }
 .picked { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1.25rem; }
-.picked a { padding: .2rem .6rem; border: 1px solid var(--link); border-radius: 6px; font-size: .875rem; text-decoration: none; }
+.picked a { padding: .2rem .6rem; border: 1px solid var(--link); border-radius: 9px; font-size: .875rem; text-decoration: none; }
 .hidden { position: absolute; clip-path: inset(50%); }
 .heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .25rem 1rem; }
 .heading .filters { margin-bottom: .5rem; }
-.switch { display: flex; margin: 0 0 .5rem; }
-.switch a { padding: .25rem .8rem; border: 1px solid var(--axis); font-size: .875rem; text-decoration: none; color: inherit; }
-.switch a:first-child { border-radius: 6px 0 0 6px; }
-.switch a + a { border-left: 0; border-radius: 0 6px 6px 0; }
-.switch a[aria-current] { background: var(--link); border-color: var(--link); color: var(--surface); }
+.switch { margin: 0 0 .5rem; font-size: .875rem; }
 
-.field { display: block; width: 100%; height: auto; }
-.grass { fill: var(--grass); }
+.field { display: block; width: 100%; height: auto; border-radius: 9px; background: var(--rim); }
+.grass { fill: var(--turf); }
+.mown { fill: var(--turf-mown); }
 .ingoal { fill: var(--ingoal); }
-.lines line { stroke: var(--axis); stroke-width: .15; }
-.lines .strong { stroke-width: .35; }
-.field text { font-size: 2.6px; fill: var(--soft); text-anchor: middle; }
+.lines line, .lines rect { stroke: #fff; stroke-opacity: .7; stroke-width: .3; fill: none; }
+.lines .strong { stroke-opacity: 1; stroke-width: .5; }
+.lines .forty { stroke: #ff5a4d; stroke-opacity: 1; }
+.lines .broken { stroke-dasharray: 2 3; stroke-dashoffset: 1; stroke-opacity: .5; }
+.lines .post { fill: #fff; stroke: #1b2338; stroke-opacity: 1; stroke-width: .25; }
+.lines .crossbar { stroke-opacity: 1; stroke-width: .9; }
+.lines .corner { fill: #ff5a4d; stroke: none; }
+.field text { font-size: 2.6px; fill: #fff; text-anchor: middle; }
+.field .number { font: 700 4.2px var(--title); stroke: #c8322b; stroke-width: .35; paint-order: stroke; opacity: .72; }
+.field .club { font: 700 5.6px var(--title); letter-spacing: .6px; opacity: .3; }
 .field .way { font-size: 2.4px; text-anchor: start; }
 .field .way[text-anchor=end] { text-anchor: end; }
 .field a { cursor: pointer; }
 .hit { stroke: transparent; stroke-width: 2.4; fill: transparent; }
-.path { stroke-width: .3; opacity: .55; }
+.path { stroke-width: .3; opacity: .45; }
 .path.plain { stroke: var(--mark-plain); }
 .path.marked { stroke: var(--marked); stroke-width: .45; opacity: .95; }
 .from.plain, .dot.plain { fill: var(--mark-plain); }
 .from.marked, .dot.marked { fill: var(--marked); }
-.dot { stroke: var(--grass); stroke-width: .25; }
+.dot { stroke: var(--turf); stroke-width: .25; }
 .dot.plain { opacity: .7; }
 marker.plain path { fill: var(--mark-plain); }
 marker.marked path { fill: var(--marked); }
-.field a:hover .path, .field g:hover > .path { stroke: var(--ink); stroke-width: .7; opacity: 1; }
-.field a:hover .dot { fill: var(--ink); }
+.field a:hover .path, .field g:hover > .path { stroke: #fff; stroke-width: .9; opacity: 1; }
+.field a:hover .dot { fill: #fff; opacity: 1; }
 .zone rect { fill: var(--bar); }
-.zone text { font-size: 3.4px; fill: var(--ink); }
-.zone:hover rect, .zone:focus-visible rect { stroke: var(--ink); stroke-width: .5; }
+.zone text { font-size: 3.4px; font-weight: 600; }
+.zone:hover rect, .zone:focus-visible rect { stroke: #fff; stroke-width: .5; }
 .zone:focus-visible { outline: none; }
-@media (min-width: 48rem) { .field { max-width: 60rem; margin-inline: auto; } .field text, .field .way { font-size: 1.7px; } .zone text { font-size: 2.2px; } }
+@media (min-width: 48rem) { .field { max-width: 60rem; margin-inline: auto; } .field text:not(.number, .club), .field .way { font-size: 1.7px; } .field .zone text { font-size: 2.6px; } .field .band text { font-size: 2.8px; } }
+.band text { font-size: 3px; font-weight: 700; paint-order: stroke; stroke: var(--turf); stroke-width: .7; }
+.band rect { fill: #fff; }
+.field .band .usual { font-size: 2.2px; font-weight: 500; }
+@media (max-width: 40rem) { .band .usual { display: none; } } /* too small to read; the list below the field has it */
+.band.up rect, .band.choice-1 rect { fill: var(--bar); }
+.band.down rect { fill: var(--loss); }
+.band.choice-2 rect { fill: var(--second); }
+.band.choice-3 rect { fill: var(--third); }
+.band:hover rect, .band:focus-visible rect { stroke: #fff; stroke-width: .5; }
+.band:focus-visible { outline: none; }
 
 /* On the page for one play, each kind of step has its own line. */
 g > .path { opacity: 1; stroke-width: .5; }
 g > .path.pass, .stroke.pass { stroke-dasharray: 1.4 .9; }
-g > .path.run { stroke: var(--bar); stroke-width: .8; }
-g > .path.kick { stroke: var(--ink); }
+g > .path.run { stroke: var(--look); stroke-width: .8; }
+g > .path.kick { stroke: #fff; stroke-width: .8; }
 
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; margin: 0 0 .6rem; font-size: .875rem; color: var(--soft); }
 .key { width: .75rem; height: .75rem; border-radius: 50%; margin-left: .6rem; }
-.key.plain { background: var(--mark-plain); }
-.key.marked { background: var(--marked); }
+/* Marks from the field are shown on a piece of turf, as white does not show on a card. */
+.key.plain, .key.marked { width: 1rem; height: 1rem; border-radius: 4px; background: radial-gradient(circle, var(--mark-plain) 32%, transparent 38%) var(--turf); }
+.key.marked { background: radial-gradient(circle, var(--marked) 32%, transparent 38%) var(--turf); }
 .key.line-1, .key.line-2 { height: 3px; width: 1.1rem; border-radius: 2px; background: var(--bar); }
 .key.line-2 { background: var(--other-line); }
-.key.stroke { width: 1.4rem; height: 0; border-radius: 0; border-top: 3px solid var(--bar); }
-.key.stroke.pass { border-top: 2px dashed var(--mark-plain); }
-.key.stroke.kick { border-top: 2px solid var(--ink); }
+.key.stroke { width: 1.8rem; height: 1rem; border-radius: 4px; background: linear-gradient(#fff, #fff) center / 1.3rem 3px no-repeat var(--turf); }
+.key.stroke.run { background-image: linear-gradient(var(--look), var(--look)); }
+.key.stroke.pass { background-image: repeating-linear-gradient(to right, #fff 0 4px, transparent 4px 7px); background-size: 1.3rem 2px; }
 
 .found { grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr)); }
 .found h3 { font-weight: 600; }
 .found p { margin: .4rem 0 0; font-size: .925rem; }
-.sure { display: inline-block; padding: 0 .45rem; border-radius: 4px; font-size: .78rem; line-height: 1.6; border: 1px solid var(--link); color: var(--link); }
-.sure-strong-trend { background: var(--link); color: var(--surface); }
+.sure { display: inline-block; padding: 0 .6rem; border-radius: 99px; font-size: .8125rem; font-weight: 600; line-height: 1.6; border: 1px solid var(--link); color: var(--link); }
+.sure-strong-trend { background: var(--bar-tint); border-color: var(--bar-tint); color: var(--ink); }
 .sure-early-sign { border-style: dashed; border-color: var(--axis); color: var(--soft); }
 .rules summary { cursor: pointer; }
 
@@ -91,7 +105,30 @@ g > .path.kick { stroke: var(--ink); }
 .steps.plain { list-style: none; padding: 0; }
 .steps .here { font-weight: 650; }
 .narrow-table { max-width: 44rem; }
-.flag { padding: 0 .4rem; border: 1px solid var(--axis); border-radius: 4px; font-size: .78rem; }
+.flag { white-space: nowrap; padding: 0 .4rem; border: 1px solid var(--axis); border-radius: 4px; font-size: .78rem; }
 .split > section { margin-top: 1.5rem; }
 .early { margin: 1.5rem 0 0; }
 .early > summary { cursor: pointer; color: var(--link); }
+
+/* What is behind a finding. */
+.found { align-items: start; }
+.found h4 { margin: .9rem 0 .3rem; font-size: .925rem; }
+.also { margin: 0; padding-left: 1.1rem; font-size: .925rem; }
+.also li { padding: .15rem 0; }
+.behind { margin-top: .6rem; }
+.behind .field { margin-inline: 0; }
+.behind > summary { cursor: pointer; color: var(--link); font-size: .925rem; }
+.behind .field text { font-size: 4px; }
+.behind .field .way { font-size: 3px; }
+.zone.top rect { stroke: var(--look); stroke-width: .6; }
+.games { position: relative; display: flex; align-items: stretch; gap: 2px; height: 5rem; border-bottom: 1px solid var(--axis); }
+.games::after { content: ""; position: absolute; inset: auto 0 var(--line); border-top: 1.5px dashed var(--ink); pointer-events: none; }
+.games span { flex: 1; display: flex; align-items: flex-end; }
+.games i { width: 100%; background: var(--bar); border-radius: 3px 3px 0 0; }
+.games .earlier i { background: var(--other-line); }
+.games span:hover i { filter: brightness(.85); }
+.views > div { max-width: 36rem; }
+@media (min-width: 64rem) {
+  .found > li:has(.behind[open]) { grid-column: 1 / -1; }
+  .views { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2.5rem; }
+}

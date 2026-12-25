@@ -21,6 +21,7 @@ from pathlib import Path
 from . import motion
 from .actions import ACTIONS, CONTACT, REASONS, RESULTS, SET_STARTS
 from .looks import add_looks, from_tracks
+from .prediction import add_strengths
 from .stats import POSITIONS, RAW_STATS
 from .tells import add_tells
 from .value import add_values
@@ -100,18 +101,41 @@ ALONG, ACROSS = _decimal(-15, 115), _decimal(-5, 73)  # metres; a little past ev
 
 FILES = {
     "teams": {"team_id": _text, "name": _text, "abbreviation": _text, "colour": _colour},
-    "players": {"player_id": _text, "name": _text},
+    "players": {"player_id": _text, "name": _text, "height": _optional_integer, "weight": _optional_integer, "born": _optional(_date)},
     "matches": {
         "match_id": _text, "season": _integer, "round": _integer,
         "stage": _one_of(["regular", "finals"]), "date": _date,
         "home_team_id": _text, "away_team_id": _text,
-        "home_score": _integer, "away_score": _integer,
+        "home_score": _integer, "away_score": _integer, "weather": _optional(_one_of(["Dry", "Wet"])),
+        "venue": _optional(_text), "city": _optional(_text), "kick_off": _optional(_text), "attendance": _optional_integer,
+        "conditions": _optional(_text), "ground": _optional(_text), "referee": _optional(_text),
+        "temperature": _decimal(-30, 60), "humidity": _optional_integer, "rain": _decimal(0, 500), "wind": _decimal(0, 300),
     },
     "byes": {"season": _integer, "round": _integer, "team_id": _text},
     "player_match_stats": {
         "match_id": _text, "player_id": _text, "team_id": _text,
         "position": _one_of(POSITIONS), "jersey": _optional_integer,
-        **{stat: _optional_integer for stat in RAW_STATS},
+        **{stat: _optional_integer for stat in RAW_STATS}, "play_the_ball_seconds": _decimal(0, 60),
+        "distance": _decimal(0, 30_000), "high_speed_metres": _decimal(0, 10_000), "sprints": _optional_integer,
+        "top_speed": _decimal(0, 15),
+    },
+    "team_match_stats": {
+        "match_id": _text, "team_id": _text, "half_time_score": _optional_integer, "possession": _decimal(0, 100),
+        "sets": _optional_integer, "completed_sets": _optional_integer, "completion": _decimal(0, 100),
+        "set_distance": _decimal(0, 100), "play_the_ball_seconds": _decimal(0, 60), "kick_defusal": _decimal(0, 100),
+        "interchanges": _optional_integer, "coach": _optional(_text),
+    },
+    "fixtures": {
+        "season": _integer, "round": _integer, "home_team_id": _text, "away_team_id": _text, "date": _optional(_date),
+        "kick_off": _optional(_text), "venue": _optional(_text), "city": _optional(_text),
+    },
+    "injuries": {"team_id": _text, "name": _text, "player_id": _optional(_text), "injury": _text, "expected_return": _text},
+    "squads": {"team_id": _text, "name": _text, "player_id": _optional(_text)},
+    "named_sides": {"season": _integer, "round": _integer, "team_id": _text, "jersey": _integer, "name": _text, "player_id": _optional(_text)},
+    "rep_games": {"player_id": _text, "date": _date, "game": _text, "side": _text, "minutes": _integer},
+    "match_events": {
+        "match_id": _text, "number": _integer, "clock": _integer, "type": _text, "detail": _optional(_text), "team_id": _text,
+        "player_id": _optional(_text), "other_player_id": _optional(_text),
     },
     "plays": {
         "play_id": _text, "match_id": _text, "number": _integer, "team_id": _text, "clock": _integer,
@@ -119,7 +143,9 @@ FILES = {
         "set_number": _integer, "set_start": _optional(_one_of(SET_STARTS)), "tackle": _optional_integer,
         "x": ALONG, "y": ACROSS, "end_x": ALONG, "end_y": ACROSS,
         "result": _optional(_one_of(RESULTS)), "line_break": _optional(_one_of(["0", "1"])),
-        "clip_start": _decimal(0, 100_000), "clip_end": _decimal(0, 100_000),
+        "end_clock": _decimal(0, 10_000), "clip_start": _decimal(0, 100_000), "clip_end": _decimal(0, 100_000),
+        "line_back": _decimal(-20, 60), "line_width": _decimal(0, 80), "line_speed": _decimal(-10, 12),
+        "attack_back": _decimal(-20, 60),
     },
     "play_actions": {
         "play_id": _text, "number": _integer, "type": _one_of(list(ACTIONS)), "kind": _optional(_text),
@@ -129,22 +155,30 @@ FILES = {
         "contact": _optional(_one_of(CONTACT)), "reason": _optional(_one_of(REASONS)),
         "reason_by": _optional(_one_of(["tagger", "app"])),
         "closest": _decimal(0, 150), "closest_player_id": _optional(_text),
+        "contact_x": ALONG, "contested": _optional(_one_of(["0", "1"])), "restart": _optional(_one_of(["0", "1"])),
     },
     "spells": {
         "match_id": _text, "player_id": _text, "seconds_on": _integer, "seconds_off": _integer,
+        "ended_by": _optional(_text),
     },
     "formations": {"play_id": _text, "attack": _formation, "defence": _formation},
 }
-PLAY_FILES = {"plays", "play_actions", "spells", "formations"}  # a source without play-by-play leaves these out
+OPTIONAL_FILES = {"team_match_stats", "match_events", "fixtures", "injuries", "squads", "named_sides", "rep_games", "plays", "play_actions", "spells", "formations"}  # not every source has these
 OPTIONAL_COLUMNS = {
     "jersey", *RAW_STATS, "score_for", "score_against", "set_start", "tackle", "x", "y", "end_x", "end_y",
     "result", "line_break", "clip_start", "clip_end", "kind", "other_player_id", "outcome", "seconds", "defenders",
     "contact", "reason", "reason_by", "closest", "closest_player_id",
+    "weather", "venue", "city", "kick_off", "attendance", "conditions", "ground", "referee", "temperature", "humidity", "rain", "wind",
+    "coach", "height", "weight", "born", "play_the_ball_seconds", "end_clock", "ended_by", "contact_x", "contested", "restart", "line_back", "line_width", "line_speed", "attack_back",
+    "distance", "high_speed_metres", "sprints", "top_speed",
 }
 KEYS = {
     "teams": ["team_id"], "players": ["player_id"], "matches": ["match_id"],
     "byes": ["season", "round", "team_id"],
     "player_match_stats": ["match_id", "player_id"],
+    "team_match_stats": ["match_id", "team_id"], "match_events": ["match_id", "number"],
+    "fixtures": ["season", "round", "home_team_id"], "injuries": ["team_id", "name"], "squads": ["team_id", "name"],
+    "rep_games": ["player_id", "date"], "named_sides": ["season", "round", "team_id", "jersey"],
     "plays": ["play_id"], "play_actions": ["play_id", "number"],
     "spells": ["match_id", "player_id", "seconds_on"],
     "formations": ["play_id"],
@@ -207,7 +241,8 @@ def _read_source(folder, errors):
     if not isinstance(source.get("is_sample"), bool):
         errors.append("source.json: is_sample must be true or false")
         return None
-    if not source["is_sample"]:
+    # Matches someone tagged for this app themselves (see tagged.py) come from nobody else, so they have no terms.
+    if not source["is_sample"] and source.get("own_work") is not True:
         url = source.get("terms_url")
         if not isinstance(url, str) or not url.startswith("https://"):
             errors.append("source.json: real data needs terms_url, an https link to the source's terms")
@@ -234,6 +269,24 @@ def _check_references(data, errors, warnings):
     for row in data["byes"]:
         if row["team_id"] not in teams:
             errors.append(f"{row['_where']}: unknown team_id {row['team_id']!r}")
+
+    for name in ("team_match_stats", "match_events"):
+        for row in data[name]:
+            match = matches.get(row["match_id"])
+            if match is None:
+                errors.append(f"{row['_where']}: unknown match_id {row['match_id']!r}")
+            elif row["team_id"] not in (match["home_team_id"], match["away_team_id"]):
+                errors.append(f"{row['_where']}: team {row['team_id']!r} did not play in this match")
+            for column in ("player_id", "other_player_id"):
+                if row.get(column) is not None and row[column] not in players:
+                    errors.append(f"{row['_where']}: unknown {column} {row[column]!r}")
+
+    for name, keys in (("fixtures", ("home_team_id", "away_team_id")), ("injuries", ("team_id",)), ("squads", ("team_id",)), ("named_sides", ("team_id",))):
+        for row in data[name]:
+            errors += [f"{row['_where']}: unknown {key} {row[key]!r}" for key in keys if row[key] not in teams]
+    for name in ("injuries", "squads", "named_sides", "rep_games"):
+        errors += [f"{row['_where']}: unknown player_id {row['player_id']!r}" for row in data[name]
+                   if row.get("player_id") is not None and row["player_id"] not in players]
 
     points = {}
     for row in data["player_match_stats"]:
@@ -315,12 +368,15 @@ def _merge_existing(db_path, source, data, errors):
                 f"source.json: the database holds {current['name']!r}, so {source['name']!r} cannot be"
                 " added to it. Import without --add to replace it")
             return data
-        replaced = {name: {row["match_id"] for row in data[name]} for name in ("player_match_stats", "plays", "spells")}
+        replaced = {name: {row["match_id"] for row in data[name]} for name in ("player_match_stats", "team_match_stats", "match_events", "plays", "spells")}
         old_matches = dict(db.execute("SELECT play_id, match_id FROM plays"))
         new_plays = {row["play_id"] for row in data["plays"]}
         merged = {}
         for name, columns in FILES.items():
             rows = {}
+            if name in ("fixtures", "injuries", "squads", "named_sides") and data[name]:
+                merged[name] = data[name]  # as things stand now, so an older list says nothing
+                continue
             for old in db.execute(f"SELECT {', '.join(columns)} FROM {name}"):
                 if name in replaced and old["match_id"] in replaced[name]:
                     continue
@@ -335,16 +391,37 @@ def _merge_existing(db_path, source, data, errors):
 
 
 def _add_context(db):
-    """Work out what each action needs to explain it: the play-the-ball before it
-    and how hard and how long its player had been working."""
+    """Work out what each action needs to explain it: the play-the-ball before it, the
+    positions of its players, and how hard and how long its player had been working."""
+    for ours, player in (("position", "player_id"), ("other_position", "other_player_id")):
+        db.execute(
+            f"UPDATE play_actions SET {ours} = (SELECT s.position FROM player_match_stats s JOIN plays p"
+            f" ON p.match_id = s.match_id WHERE p.play_id = play_actions.play_id AND s.player_id = play_actions.{player})")
+    # A source that marks set restarts leaves the other penalties blank.
+    if db.execute("SELECT 1 FROM play_actions WHERE restart = 1 LIMIT 1").fetchone():
+        db.execute("UPDATE play_actions SET restart = 0 WHERE type = 'penalty' AND restart IS NULL")
     db.execute("""
         UPDATE plays SET ruck_before = (
             SELECT a.seconds FROM plays b JOIN play_actions a ON a.play_id = b.play_id
             WHERE b.match_id = plays.match_id AND b.number = plays.number - 1
               AND b.set_number = plays.set_number AND a.type = 'ruck'
             ORDER BY a.number DESC LIMIT 1)""")
+    last, tries = {}, []
+    for play_id, match_id, team, clock, result in db.execute(
+            "SELECT play_id, match_id, team_id, clock, result FROM plays ORDER BY match_id, number"):
+        if match_id in last:
+            by, when = last[match_id]
+            tries.append((by, clock - when, play_id))
+        if result == "Try":
+            last[match_id] = team, clock
+    db.executemany("UPDATE plays SET last_try_by = ?, since_try = ? WHERE play_id = ?", tries)
+    for side in ("home", "away"):
+        db.execute(
+            f"UPDATE matches SET {side}_rest = (SELECT julianday(matches.date) - MAX(julianday(o.date)) FROM matches o"
+            f" WHERE o.season = matches.season AND o.date < matches.date"
+            f" AND matches.{side}_team_id IN (o.home_team_id, o.away_team_id))")
     spells = {}
-    for match_id, player_id, on, off in db.execute("SELECT * FROM spells ORDER BY seconds_on"):
+    for match_id, player_id, on, off in db.execute("SELECT match_id, player_id, seconds_on, seconds_off FROM spells ORDER BY seconds_on"):
         spells.setdefault((match_id, player_id), []).append((on, off))
     done, updates = {}, []
     for play_id, number, kind, match_id, clock, player_id in db.execute(
@@ -363,6 +440,19 @@ def _add_context(db):
     db.executemany("UPDATE play_actions SET recent_work = ?, spell_seconds = ? WHERE play_id = ? AND number = ?", updates)
 
 
+def _settle_squads(db):
+    """Leaves each player in one squad at most. NRL.com can list a player who is moving at both clubs. Between seasons the
+    one he last played for goes. Once he has played this season, that club is the one that stays.
+    If several are still left, nobody can say which is right and none is kept."""
+    (season,), twice = db.execute("SELECT MIN(season) FROM fixtures").fetchone(), "SELECT player_id FROM squads GROUP BY player_id HAVING COUNT(*) > 1"
+    for player, in db.execute(twice).fetchall():
+        last = db.execute("SELECT s.team_id, m.season FROM player_match_stats s JOIN matches m USING (match_id)"
+                          " WHERE s.player_id = ? ORDER BY m.date DESC LIMIT 1", (player,)).fetchone()
+        if last:
+            db.execute(f"DELETE FROM squads WHERE player_id = ? AND team_id {'!=' if last[1] == season else '='} ?", (player, last[0]))
+    db.execute(f"DELETE FROM squads WHERE player_id IN ({twice})")
+
+
 def import_folder(folder, db_path, add=False):
     """Validate `folder` and load it. Returns a summary.
 
@@ -376,7 +466,7 @@ def import_folder(folder, db_path, add=False):
     source = _read_source(folder, errors)
     if add and not db_path.exists():
         errors.append("There is no data to add to yet. Import without --add first")
-    data = {name: _read_csv(folder, name, errors, warnings, optional=add or name in PLAY_FILES) for name in FILES}
+    data = {name: _read_csv(folder, name, errors, warnings, optional=add or name in OPTIONAL_FILES) for name in FILES}
     if not errors and not data["formations"] and (folder / "tracks").is_dir():
         try:
             data["formations"] = from_tracks(folder, data)
@@ -403,8 +493,8 @@ def import_folder(folder, db_path, add=False):
             db.execute("PRAGMA foreign_keys = ON")
             db.executescript(SCHEMA.read_text(encoding="utf-8"))
             db.execute(
-                "INSERT INTO source VALUES (1, ?, ?, ?, ?)",
-                (source["name"], source["is_sample"], source.get("terms_url"),
+                "INSERT INTO source VALUES (1, ?, ?, ?, ?, ?)",
+                (source["name"], source["is_sample"], source.get("terms_url"), source.get("may_share") is True,
                  datetime.now(timezone.utc).isoformat(timespec="seconds")),
             )
             for name, columns in FILES.items():
@@ -415,6 +505,9 @@ def import_folder(folder, db_path, add=False):
             add_values(db)
             add_looks(db)
             add_tells(db)
+            _settle_squads(db)
+            add_strengths(db)
+            db.execute("ANALYZE")  # tells SQLite how big each table is, which halves the time of the slower pages
         os.replace(temporary, db_path)
     except BaseException:
         Path(temporary).unlink(missing_ok=True)

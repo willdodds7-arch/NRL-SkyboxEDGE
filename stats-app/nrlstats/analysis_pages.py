@@ -4,12 +4,15 @@ import math
 
 from flask import g, render_template, request, url_for
 
-from . import decisions, flow, kicking, pressure, queries, value
+from . import decisions, flow, kicking, pressure, queries, value, wording
 from .explorer import has_plays
+from .play_pages import FORCED_MAPS, field_map, team_sides
 
 TABS = [("analysis_value", "Points value"), ("analysis_decisions", "Last tackle"), ("analysis_kicking", "Kick ratings"),
         ("analysis_pressure", "Pressure"), ("analysis_flow", "Match flow")]
 SHOWN = 12
+BIG = 0.5  # points: a play that changed this much is picked out on the field
+SHORT = {decisions.RUN: ["Run", "or pass"], decisions.ATTACK: ["Attacking", "kick"], decisions.TERRITORY: ["Kick for", "territory"]}
 
 
 def add_to(app, read_filters, filter_context):
@@ -63,7 +66,14 @@ def value_page(filters):
                      else sum(row["value"] for row in pair) / 2)
             cells.append({"worth": worth, "plays": plays, "weight": abs(worth) / most, "from": strip * value.STRIP})
         grid.append((tackle, cells))
+    tackle = request.args.get("tackle", type=int)
+    tackle = tackle if tackle in range(1, value.LAST_TACKLE + 1) else 1
+    bands = [{"from": cell["from"], "width": 2 * value.STRIP, "look": "up" if cell["worth"] > 0 else "down",
+              "weight": cell["weight"], "words": [points(cell["worth"])], "value": f"{points(cell['worth'], 2)} points",
+              "label": f"Tackle {tackle}, {cell['from']} to {cell['from'] + 10} m from their own line"}
+             for cell in grid[tackle - 1][1]]
     return "analysis_value.html", {
+        "tackle": tackle, "bands": bands,
         "grid": grid, "teams": value.by_team(g.db, filters), "players": value.by_player(g.db, filters, SHOWN),
         "best": value.plays(g.db, filters), "worst": value.plays(g.db, filters, "ASC"), "try_points": value.TRY_POINTS}
 
@@ -75,9 +85,30 @@ def decisions_page(filters):
     low, high = min([0, *known]), max([0, *known])
     span = (high - low) or 1
     return "analysis_decisions.html", {
+        "bands": [decision_band(number, zone) for number, zone in enumerate(guide.zones)],
         "zones": guide.zones, "choices": decisions.CHOICES, "zero": 100 * -low / span,
         "place": lambda worth: 100 * (worth - low) / span, "teams": guide.teams(first, last),
         "costly": guide.costly(filters.team, first, last, SHOWN), "total": len(guide.plays)}
+
+
+def decision_band(number, zone):
+    """One part of the field, with the choice that is clearly best there or the one to avoid."""
+    start, end, _ = decisions.ZONES[number]
+    look, words, verdict = "", ["Too", "few"], "Not enough to compare"
+    if zone["proven"]:
+        look = f"choice-{decisions.CHOICES.index(zone['best']) + 1}"
+        words, verdict = SHORT[zone["best"]], f"{zone['best']} is clearly best"
+    elif zone["worse"]:
+        avoid = next(iter(zone["worse"]))
+        words, verdict = ["Avoid:", *SHORT[avoid]], f"{avoid} is clearly worse"
+    elif len(zone["known"]) > 1:
+        words, verdict = ["Too close", "to call"], "Too close to call"
+    usual = []
+    if zone["n"]:
+        most = max(decisions.CHOICES, key=lambda choice: zone["cells"][choice].n)
+        usual = ["Usually:", *SHORT[most], wording.percent(zone["cells"][most].n / zone["n"])]
+    return {"from": start, "width": min(end, 100) - start, "look": look, "weight": 1 if look else 0, "words": words,
+            "usual": usual, "value": verdict, "label": f"{zone['label']} m, {zone['n']:,} last tackles"}
 
 
 def kicking_page(filters):
@@ -101,7 +132,9 @@ def pressure_page(filters):
     lines = [("All teams", pressure.through_the_match(g.db, everyone))]
     if filters.team:
         lines.insert(0, (g.teams[filters.team]["name"], pressure.through_the_match(g.db, filters)))
+    sides = team_sides(filters.team) if filters.team else [("", "", "by all teams", {})]
     return "analysis_pressure.html", {
+        "map": field_map(filters, sides, FORCED_MAPS),
         "levels": pressure.levels(g.db, filters), "teams": pressure.teams(g.db, filters), "chart": pressure_chart(lines),
         "defenders": pressure.defenders(g.db, filters, SHOWN), "unforced": pressure.unforced(g.db, filters, SHOWN)}
 
@@ -128,7 +161,7 @@ def flow_page(filters):
     game = next((row for row in matches if row["match_id"] == wanted), None) \
         or max(matches, key=lambda row: (row["round"], row["match_id"]))
     return "analysis_flow.html", {
-        "game": game, "flow": match_flow(game), "choices": [
+        "game": game, "flow": match_flow(game), "big": BIG, "choices": [
             (row["match_id"], f"R{row['round']} {g.teams[row['home_team_id']]['name']} v"
                               f" {g.teams[row['away_team_id']]['name']}") for row in matches]}
 

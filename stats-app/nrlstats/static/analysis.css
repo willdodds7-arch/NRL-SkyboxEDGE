@@ -1,8 +1,5 @@
-:root { --second: #f47230; --third: #00b894; }
-@media (prefers-color-scheme: dark) { :root { --second: #e76624; --third: #00a888; } }
-.lead { max-width: 46rem; margin: 0 0 1.25rem; }
+:root { --second: light-dark(#f47230, #e76624); --third: light-dark(#00b894, #00a888); }
 .split td { white-space: normal; }
-.bare { border: 0; border-radius: 0; background: none; }
 .picked-row { background: color-mix(in srgb, var(--link) 12%, transparent); }
 
 /* What each situation is worth: blue above zero, red below, stronger further from it. */
@@ -29,10 +26,10 @@
 .track i.minus { border-radius: 4px 0 0 4px; }
 .few { color: var(--soft); }
 .track.middle { background-position: 50% 0; }
-.middle i { left: 50%; }
-.middle i.minus { left: auto; right: 50%; }
-.middle .up { background: var(--bar); }
-.middle .down { background: var(--loss); }
+.track.middle i { left: 50%; }
+.track.middle i.minus { left: auto; right: 50%; }
+.track.middle .up { background: var(--bar); }
+.track.middle .down { background: var(--loss); }
 .ratings .wide { min-width: 11rem; width: 26%; text-align: center; }
 
 .flow { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .5rem .6rem; align-items: center; }

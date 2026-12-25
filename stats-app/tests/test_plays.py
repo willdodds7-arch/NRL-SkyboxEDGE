@@ -10,11 +10,16 @@ import pytest
 
 from nrlstats import create_app
 from nrlstats.actions import ACTIONS, dimensions_for
+from nrlstats.advice import advise
+from nrlstats.behind import look_behind
+from nrlstats.evidence import likely_starts
 from nrlstats.explorer import PlayFilters, breakdown, replace, summary
-from nrlstats.findings import Search, best_start, big_enough, compare_with_others, judge, judge_change, smallest_gap
+from nrlstats.findings import Finding, Search, best_start, big_enough, compare_with_others, judge, judge_change, smallest_gap
+from nrlstats.games import GameSearch
 from nrlstats.importer import ImportFailed, import_folder
 from nrlstats.play_pages import options_for, through_chart
 from nrlstats.sample_plays import write_play_sample
+from nrlstats.saved import save_all
 from nrlstats.wording import finding_sentence
 
 from test_importer import edit
@@ -174,10 +179,26 @@ def test_links_from_the_explorer_work(site):
 
 def test_a_finding_links_to_the_plays_it_counted(site):
     page = site.get("/plays?type=kick&team=raiders").text
-    card = re.search(r'<li class="card">.*?</li>', page, re.S)[0]
+    card = page.split('<li class="card">')[1]
     counted = int(re.search(r'([\d,]+) of [\d,]+ in', card)[1].replace(",", ""))
-    link = re.search(r'href="([^"]+)">See these plays', card)[1].replace("&amp;", "&")
+    link = re.search(r'<p class="note"><a href="([^"]+)">See these plays', card)[1].replace("&amp;", "&")
     assert shown(site.get(link).text) == counted
+
+
+def test_the_field_on_a_team_page_counts_its_plays(site):
+    for name, query in (("breaks", "type=run&marked=yes"), ("kicks", "type=kick"), ("missed", "type=tackle&marked=yes")):
+        for side, who in (("us", "team"), ("them", "vs")):
+            page = site.get(f"/teams/eels?map={name}&by={side}&from=3&to=9").text
+            counted = int(re.search(r'<p class="note">([\d,]+) in \d+ games?\.', page)[1].replace(",", ""))
+            assert counted == shown(site.get(f"/plays?{query}&{who}=eels&from=3&to=9").text) > 0
+    assert "from=3" in re.search(r'href="([^"]+)">Errors</a>', page)[1]  # switching keeps the rounds
+
+
+def test_the_field_on_a_player_page_draws_each_play(plays, site):
+    kicker = Counter(a["player_id"] for a in rows(plays, "play_actions") if a["type"] == "kick").most_common()[-1]
+    page = site.get(f"/players/{kicker[0]}?map=kicks")
+    assert page.text.count('<line class="path') == kicker[1]
+    assert site.get(f"/players/{kicker[0]}?map=x&by=y&endpoint=z&_external=1&player_id=q").status_code == 200
 
 
 def test_nonsense_is_ignored(site):
@@ -209,7 +230,7 @@ def games(rate, plays=20, count=12, wobble=0.0):
 
 def test_a_steady_big_gap_is_a_strong_trend():
     order = [f"m{n:02d}" for n in range(12)]
-    assert judge(games(0.6, wobble=0.05), games(0.4, wobble=-0.05), order=order)[0] == "Strong trend"
+    assert judge(games(0.6, wobble=0.02), games(0.4, wobble=-0.02), order=order)[0] == "Strong trend"
 
 
 def test_small_gaps_and_small_groups_say_nothing():
@@ -247,8 +268,8 @@ def test_one_fact_is_not_told_from_both_ends(db):
         for team in ("raiders", "tigers"):
             told = {}
             for finding in Search(db, PlayFilters(kind, 2026, 1, 12, team=team, at="start")).habits(team):
-                told.setdefault(finding.dimension, set()).add(finding.gap > 0)
-            assert all(len(ways) == 1 for ways in told.values())
+                told.setdefault((finding.dimension, finding.within), set()).add(finding.gap > 0)
+            assert all(len(ways) == 1 for (dimension, _), ways in told.items() if dimension)
 
 
 def test_a_handful_of_rare_events_is_not_a_trend():
@@ -267,13 +288,14 @@ def test_planted_habits_are_found_and_never_explained(db):
     def search(team):
         return Search(db, PlayFilters("ruck", 2026, 1, 12, team=team, at="start"))
 
-    def tires(team):
-        return any(f.dimension in ("work", "spell", "period") and f.label != "Early sign" and f.gap > 0
+    def tires(team, labels):
+        return any(f.dimension in ("work", "spell", "period") and f.label in labels and f.gap > 0
                    for f in search(team).splits())
     raiders = search("raiders")
     overall = next(f for f in raiders.habits("raiders") if f.dimension is None)
     assert overall.label == "Strong trend" and overall.gap > 0.3
-    assert tires("tigers") and tires(None)
+    assert tires(None, ["Strong trend", "Trend"])
+    assert tires("tigers", ["Strong trend", "Trend", "Early sign"])  # 12 rounds are too few to be sure
     for finding in raiders.habits("raiders") + raiders.splits() + raiders.changes("raiders"):
         assert "because" not in finding_sentence(finding, "ruck", "Raiders")
 
@@ -326,19 +348,29 @@ def season(rates, plays=40):
 def test_a_change_is_dated_from_the_game_it_began():
     wobble = [0.03, -0.03, 0, 0.03, -0.03, 0]
     before, after = [0.2 + w for w in wobble * 2], [0.5 + w for w in wobble]
-    label, _, recent, earlier = judge_change(season(before + after))
+    label, _, recent, earlier, _ = judge_change(season(before + after))
     assert (label, len(recent), len(earlier)) == ("Trend", 6, 12)
     # With four more games it was already there before them.
-    label, _, recent, earlier = judge_change(season(before + after + [0.5, 0.52, 0.48, 0.5]))
+    label, _, recent, earlier, _ = judge_change(season(before + after + [0.5, 0.52, 0.48, 0.5]))
     assert (label, len(recent), len(earlier)) == ("Strong trend", 10, 12)
     # A change can be older than the last few games.
-    label, _, recent, earlier = judge_change(season(before[:8] + after * 3))
+    label, _, recent, earlier, _ = judge_change(season(before[:8] + after * 3))
     assert (label, len(recent), len(earlier)) == ("Strong trend", 18, 8)
+
+
+def test_a_few_steady_games_do_not_pull_the_start_late():
+    # The true change is at game 9. The last 6 games happen to be very alike.
+    games = [0.21, 0.35, 0.18, 0.3, 0.27, 0.16, 0.33, 0.24, 0.52, 0.41, 0.6, 0.44, 0.58, 0.39,
+             0.56, 0.45, 0.6, 0.43, 0.56, 0.55, 0.56, 0.55, 0.56, 0.55]
+    counted = [(100 * rate, 100) for rate in games]
+    assert best_start(counted)[1] == 8
+    first, last = likely_starts(counted)
+    assert first <= 8 <= last
 
 
 def test_a_newer_change_is_only_an_early_sign():
     assert judge_change(season([0.1] * 14 + [0.9] * 3))[0] == "Early sign"
-    label, _, recent, _ = judge_change(season([0.1, 0.12, 0.08, 0.1] + [0.9] * 4))
+    label, _, recent, *_ = judge_change(season([0.1, 0.12, 0.08, 0.1] + [0.9] * 4))
     assert (label, len(recent)) == ("Early sign", 4)
     assert judge_change(season([0.1] * 3 + [0.9] * 4)) is None
 
@@ -348,16 +380,17 @@ def test_trying_every_start_does_not_make_luck_a_trend():
     for _ in range(300):
         found = judge_change(season([min(1, max(0, rng.gauss(0.3, 0.1))) for _ in range(24)]))
         trends += bool(found) and found[0] != "Early sign"
-    assert trends <= 9  # 3 expected at 1 in 100
+    assert trends <= 2  # 0.3 expected at 1 in 1,000
 
 
 def test_how_sets_start_counts_each_set_once(db):
-    search = Search(db, PlayFilters("restart", 2026, 1, 12, team="raiders", at="end"))
+    search = GameSearch(db, PlayFilters("run", 2026, 1, 12, team="raiders", at="start"))
     sets = db.execute("SELECT COUNT(*) FROM (SELECT DISTINCT match_id, set_number, set_start FROM plays"
                       " WHERE team_id = 'raiders' AND set_start IS NOT NULL)").fetchone()[0]
     search._sorted = lambda found: found
-    found = [f for f in search.set_starts("raiders") if f.kind == "habit"]
-    assert all(f.of_sets and f.first[1] == sets for f in found)
+    found = [f for f in search.report("raiders")["What stands out from other teams"]
+             if f.dimension == "start" and f.kind == "habit" and not f.within]
+    assert found and all(f.of_sets and f.first[1] == sets for f in found)
     for kind in ACTIONS:
         other = Search(db, PlayFilters(kind, 2026, 1, 12, team="raiders", at="start"))
         assert not any(f.dimension == "start" for f in other.habits("raiders") + other.changes("raiders"))
@@ -415,3 +448,282 @@ def test_findings_about_the_same_plays_are_shown_once(db):
             for found in (search.habits(team), search.splits(), search.changes(team)):
                 for place, finding in enumerate(found):
                     assert not search._already_told(finding, found[:place])
+
+
+def test_longer_kicks_are_not_the_same_as_more_long_kicks(folder, tmp_path):
+    """Moving where the Eels' bombs land changes the distance of bombs only."""
+    def longer(rows):
+        for row in rows:
+            if row["type"] == "kick" and row["kind"] == "Bomb" and row["team_id"] == "eels":
+                row["x"] = max(0, float(row["x"]) - 12)
+    edit(folder, "play_actions", longer)
+    import_folder(folder, tmp_path / "longer.db")
+    with sqlite3.connect(tmp_path / "longer.db") as changed:
+        changed.row_factory = sqlite3.Row
+        search = Search(changed, PlayFilters("kick", 2026, 1, 12, team="eels", at="end"))
+        search._sorted = lambda found: found
+        found = [f for f in search.habits("eels") if f.average and f.average.key == "far" and f.gap > 0]
+    assert [f.within for f in found] == [("kind", "Bomb")] and 5 <= found[0].gap <= 20
+    assert "m a kick for bombs, against" in finding_sentence(found[0], "kick", "Eels")
+
+
+def add_measures(folder, tmp_path, name, change):
+    """The sample again, with `change` made to one of its files."""
+    edit(folder, name, change)
+    import_folder(folder, tmp_path / "changed.db")
+    changed = sqlite3.connect(tmp_path / "changed.db")
+    changed.row_factory = sqlite3.Row
+    return changed
+
+
+def trends(found):
+    return [f for f in found if f.label != "Early sign"]
+
+
+def test_metres_after_contact_are_compared(folder, tmp_path):
+    def stronger(rows):
+        for row in rows:
+            if row["type"] == "run" and row["team_id"] == "eels":
+                row["contact_x"] = max(-15, float(row["contact_x"]) - 3)
+    db = add_measures(folder, tmp_path, "play_actions", stronger)
+    found = trends(Search(db, PlayFilters("run", 2026, 1, 12, team="eels")).habits("eels"))
+    after = next(f for f in found if f.average and f.average.key == "after")
+    assert after.within is None and 2 <= after.gap <= 4
+    assert "m after contact a run, against" in finding_sentence(after, "run", "Eels")
+
+
+def test_line_speed_after_60_minutes_is_compared(folder, tmp_path):
+    def slower(rows):
+        for row in rows:
+            if row["team_id"] != "eels" and "eels" in row["match_id"] and float(row["clock"]) >= 3600 and row["line_speed"]:
+                row["line_speed"] = float(row["line_speed"]) - 0.8
+    db = add_measures(folder, tmp_path, "plays", slower)
+    search = Search(db, PlayFilters("tackle", 2026, 1, 12, team="eels"))
+    habits, splits, *_ = search.together("eels")
+    late = [f for f in trends(habits + splits) if f.average and f.average.key == "line_speed"]
+    assert late[0].within == ("period", "60+ min") and late[0].gap < -0.5
+
+
+def test_one_players_change_is_noticed(folder, tmp_path):
+    def faster(rows):
+        for row in rows:
+            if row["player_id"] == "par09" and int(row["match_id"][6:8]) >= 7:
+                row["distance"] = float(row["distance"]) * 1.2
+    db = add_measures(folder, tmp_path, "player_match_stats", faster)
+    change = GameSearch(db, PlayFilters("run", 2026, 1, 12, team="eels")).report("eels")
+    change = next(f for f in change["Players who stand out"] if f.kind == "change")
+    assert (change.player, change.average.key) == ("par09", "distance")
+    assert finding_sentence(change, "run", "Eels", 7, "Abe").startswith("Abe (Eels): ")
+
+
+def test_a_choice_that_depends_on_the_score_is_noticed(folder, tmp_path, plays):
+    trailing = {row["play_id"] for row in rows(plays, "plays") if int(row["score_for"]) < int(row["score_against"])}
+
+    def bomb(rows):
+        for row in rows:
+            if row["type"] == "kick" and row["team_id"] == "raiders":
+                row["kind"] = "Bomb" if row["play_id"] in trailing else "Grubber"
+    db = add_measures(folder, tmp_path, "play_actions", bomb)
+    search = Search(db, PlayFilters("kick", 2026, 1, 12, team="raiders", at="end"))
+    found = next(f for f in search.splits() if f.is_share and f.within == ("score", "Trailing"))
+    assert (found.dimension, found.value) in (("kind", "Bomb"), ("kind", "Grubber")) and abs(found.gap) == 1
+    assert "of kicks when trailing were " in finding_sentence(found, "kick", "Raiders")
+
+
+def test_later_changes_from_the_bench_are_noticed(folder, tmp_path):
+    def later(rows):
+        for row in rows:
+            if row["player_id"].startswith("par") and int(row["seconds_on"]):
+                row["seconds_on"] = min(int(row["seconds_on"]) + 900, int(row["seconds_off"]))
+    db = add_measures(folder, tmp_path, "spells", later)
+    search = GameSearch(db, PlayFilters("run", 2026, 1, 12, team="eels", at="start"))
+    found = trends(search.report("eels")["What stands out from other teams"])
+    when = next(f for f in found if f.average and f.average.key == "when")
+    assert when.within[0] == "change" and 12 <= when.gap <= 18
+    assert re.match(r"Eels: [\d.]+ minutes on the clock for the \w+ change, against", finding_sentence(when, "run", "Eels"))
+    assert search.links(when) == (None, None)
+
+
+def test_the_bar_rises_with_the_number_of_comparisons(db):
+    search = Search(db, PlayFilters("run", 2026, 1, 12, team="eels"))
+    search.compared = 100
+    easy = search.bar
+    search.compared = 3000
+    assert search.bar < easy <= 0.001
+    lucky = replace(search.changes("eels")[0], label="Trend", chance=search.bar * 2)
+    assert search._sorted([lucky])[0].label == "Early sign"
+
+
+def test_sets_and_bench_page_works(site):
+    for query in ("", "?team=eels", "?vs=eels"):
+        page = site.get(f"/plays/sets-and-bench{query}")
+        assert page.status_code == 200 and "Sample data." in page.text
+        for link in sorted(link for link in Links(page.text).found if link.startswith("/plays"))[::9]:
+            assert site.get(link).status_code == 200, link
+
+
+def test_a_page_without_trends_says_to_choose_a_team(db):
+    """Early signs and changes are only looked for with a team chosen, so say so."""
+    page = create_app(db.execute("PRAGMA database_list").fetchone()["file"]).test_client()
+    empty = [text for kind in ACTIONS if "Nothing stands out" in (text := page.get(f"/plays?type={kind}").text)]
+    assert empty and all("Choose a team to" in text for text in empty)
+
+
+def test_only_the_built_in_part_is_left_out(db):
+    search = Search(db, PlayFilters("tackle", 2026, 1, 12, team="eels"))
+    search._sorted = lambda found: found
+    search._add = lambda found, kind, team, question, *groups: found.append(question)
+    compared = {f.value for f in search.splits() if f.dimension == "area"}
+    assert "Their last 20" in compared and "In-goal" not in compared
+
+
+def test_the_closest_early_signs_come_first(db, site):
+    search = Search(db, PlayFilters("run", 2026, 1, 12, team="eels"))
+    near = [f.closeness for f in search.habits("eels") if f.label == "Early sign"]
+    assert near == sorted(near, reverse=True) and all(0 <= n <= 1 for n in near)
+    page = site.get("/plays?type=run&team=eels").get_data(as_text=True)
+    assert page.index("Closest to being a trend, but not proven") < page.index('<details class="early">')
+
+
+def test_tracks_measure_the_defensive_line():
+    np = pytest.importorskip("numpy")
+    from nrlstats.tracks import measure
+    moments = np.zeros((30, 26, 2), dtype=np.int16)
+    moments[:, :13, 0] = 2500  # the attack stands 5 m behind the ball at 30
+    for moment in range(30):
+        moments[moment, 13:, 0] = 4000 - 20 * moment  # the defence is 10 m back and moves up 2 m a second
+    moments[:, 13:, 1] = np.linspace(1000, 5800, 13)
+    assert measure(moments, 10, 0, 30, True) == pytest.approx((10, 48, 2, 5), abs=0.01)
+    mirrored = moments[:, [*range(13, 26), *range(13)]].copy()
+    mirrored[:, :, 0] = 10000 - mirrored[:, :, 0]
+    assert measure(mirrored, 10, 0, 30, False) == pytest.approx((10, 48, 2, 5), abs=0.01)
+    assert measure(moments, 10, 2.5, 30, True) is None  # the tracks end first
+
+
+def test_a_bad_pass_is_told_only_as_an_error(db):
+    search = Search(db, PlayFilters("pass", 2026, 1, 12, team="raiders", at="start"))
+    search._sorted = lambda found: found
+    for finding in search.habits("raiders") + search.changes("raiders"):
+        assert (finding.dimension or finding.average) and finding.value not in ("Caught", "Dropped", "Forward")
+    # A filter that the errors page does not have brings them back.
+    assert Search(db, PlayFilters("pass", 2026, 1, 12, team="raiders", at="start", chosen=(("kind", "Long"),)))._has_overall
+
+
+# --- cards a coach can use ---------------------------------------------------
+
+def share_of(dimension, value, kind="change", up=True, starts=("m3", "m5"), **more):
+    rates = ((30, 100, 6), (10, 100, 6)) if up else ((10, 100, 6), (30, 100, 6))
+    return Finding(kind=kind, team="eels", dimension=dimension, value=value, is_share=True, label="Strong trend", chance=1e-6,
+                   first=rates[0], second=rates[1], likely=(.1, .3), starts=starts if kind == "change" else None,
+                   since=starts[0] if kind == "change" else None, groups=({"m9": rates[0][:2]}, {"m1": rates[1][:2]}), **more)
+
+
+def cards_for(db, findings):
+    search = Search(db, PlayFilters("pass", 2026, 1, 12, team="eels"))
+    search.order = [f"m{number}" for number in range(1, 13)]
+    search._already_told = lambda finding, kept: False
+    return search._sorted(findings)
+
+
+def test_one_change_is_one_card(db):
+    """A five-eighth who takes over from the halfback shows up in who passes and who receives."""
+    more = share_of("position", "Five-eighth")
+    fewer = share_of("position", "Halfback", up=False, within=("kind", "Long"))
+    receives = share_of("receiver", "Five-eighth", starts=("m4", "m6"))
+    later = share_of("receiver", "Five-eighth", starts=("m7", "m8"), within=("kind", "Long"))
+    other = share_of("side", "Left")
+    cards = cards_for(db, [more, fewer, receives, later, other])
+    assert sorted(len(card.also) for card in cards) == [0, 0, 2]
+    assert {"Five-eighth", "Halfback"} == {f.value for card in cards if card.also for f in (card, *card.also)}
+
+
+def test_the_exact_finding_leads_when_it_is_as_sure(db):
+    broad = share_of("side", "Left", kind="habit")
+    exact = replace(broad, within=("kind", "Long"), first=(45, 100, 6))
+    assert cards_for(db, [broad, exact])[0].within
+    assert not cards_for(db, [broad, replace(exact, chance=1e-4)])[0].within
+
+
+def test_a_habit_that_began_with_a_change_is_told_there(db):
+    search = Search(db, PlayFilters("pass", 2026, 1, 12, team="eels"))
+    habit, change = share_of("position", "Five-eighth", kind="habit"), share_of("position", "Five-eighth")
+    habits, changes = search._newly_so([habit], [change])
+    assert not habits and changes[0].also == (habit,)
+    always = replace(change, second=(25, 100, 6), first=(45, 100, 6))  # already above the others before it
+    assert search._newly_so([habit], [always]) == ([habit], [always])
+
+
+def test_plays_just_after_a_try_are_known(plays, db):
+    last = {}
+    for play in db.execute("SELECT * FROM plays ORDER BY match_id, number"):
+        by, clock = last.get(play["match_id"], (None, None))
+        assert (play["last_try_by"], play["since_try"]) == (by, None if by is None else play["clock"] - clock)
+        if play["result"] == "Try":
+            last[play["match_id"]] = play["team_id"], play["clock"]
+    counts = {row["value"]: row["n"] for row in breakdown(db, PlayFilters("run", 2026, 1, 12, at="start"), "recent")}
+    assert set(counts) == {"Just scored", "Just conceded", "Other times"}
+    search = Search(db, PlayFilters("run", 2026, 1, 12, team="eels", at="start"))
+    search._sorted = lambda found: found
+    assert not any(("recent", "Other times") in f.situations for f in search.splits() + search.habits("eels"))
+
+
+def test_a_trend_shows_where_when_and_what_to_do(db, site):
+    page = site.get("/plays?type=kick&team=raiders").text
+    for words in ("Game by game", "Where on the field", "Plays to watch", "To play them:", "If this is your team:"):
+        assert words in page
+    search = Search(db, PlayFilters("kick", 2026, 1, 12, team="raiders", at="end"))
+    for finding in [f for found in search.together("raiders") for f in found if f.label != "Early sign"]:
+        behind = look_behind(search, finding)
+        assert len(behind["games"]["bars"]) == finding.first[2] + (finding.second[2] if finding.kind == "change" else 0)
+        assert len({row["match_id"] for row in behind["plays"]}) == len(behind["plays"])
+        assert sum(cell["share"] for cell in behind["map"]["cells"]) == pytest.approx(1)
+
+
+@pytest.mark.parametrize("kind", ACTIONS)
+def test_every_kind_of_trend_has_ideas(db, kind):
+    search = Search(db, PlayFilters(kind, 2026, 1, 12, team="eels", at=ACTIONS[kind].place))
+    search._sorted = lambda found: found
+    for against in (False, True):
+        for finding in search.habits("eels") + search.splits():
+            for idea in advise(replace(finding, label="Trend", against=against), kind) or ():
+                assert idea.endswith(".") and "{" not in idea and "None" not in idea
+
+
+# --- saved findings ----------------------------------------------------------
+
+def test_saved_findings_give_the_same_pages(plays, tmp_path):
+    copy = shutil.copy(plays["db"], tmp_path / "nrl.db")
+    before = create_app(plays["db"]).test_client()
+    assert save_all(copy) == (1 + 2 * 4) * (len(ACTIONS) + 1)
+    after = create_app(copy).test_client()
+    for address in ("/plays?type=kick&team=raiders", "/plays?type=ruck&vs=eels", "/plays?type=pass&team=tigers", "/plays?type=run",
+                    "/plays/sets-and-bench", "/plays/sets-and-bench?team=raiders"):
+        assert after.get(address).text == before.get(address).text
+
+
+def test_other_filters_do_not_use_what_was_saved(plays, tmp_path):
+    copy = shutil.copy(plays["db"], tmp_path / "nrl.db")
+    save_all(copy)
+    with sqlite3.connect(copy) as db:
+        db.execute("UPDATE saved_findings SET compared = 987654")
+    client = create_app(copy).test_client()
+    assert "987654" in client.get("/plays?type=kick&team=raiders").text
+    for more in ("&side=Left", "&from=2", "&marked=yes", "&at=start"):
+        assert "987654" not in client.get(f"/plays?type=kick&team=raiders{more}").text
+
+
+def test_the_field_on_a_matchup_counts_each_view(site):
+    for side, who in (("we-make", "team=eels"), ("they-allow", "vs=raiders"), ("they-make", "team=raiders"), ("we-allow", "vs=eels")):
+        page = site.get(f"/matchup?us=eels&them=raiders&map=kicks&by={side}&from=3&to=9").text
+        counted = int(re.search(r'<p class="note">([\d,]+) in \d+ games?\.', page)[1].replace(",", ""))
+        assert counted == shown(site.get(f"/plays?type=kick&{who}&from=3&to=9").text) > 0
+    assert "them=raiders" in re.search(r'href="([^"]+)">Errors</a>', page)[1]  # switching keeps the teams
+
+
+def test_the_field_on_a_match_page_shows_only_that_match(plays, site):
+    match_id = rows(plays, "plays")[0]["match_id"]
+    page = site.get(f"/matches/{match_id}?map=kicks&by=away").text
+    both = [int(re.search(r'<p class="note">([\d,]+) in 1 game\.', site.get(f"/matches/{match_id}?map=kicks&by={side}").text)[1])
+            for side in ("home", "away")]
+    assert sum(both) == shown(site.get(f"/plays?type=kick&match={match_id}").text)
+    assert page.count('<line class="path') == both[1]

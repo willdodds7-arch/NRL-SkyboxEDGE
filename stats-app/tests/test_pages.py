@@ -1,9 +1,10 @@
 import re
 from html.parser import HTMLParser
+from pathlib import Path
 
 import pytest
 
-from nrlstats import create_app
+from nrlstats import create_app, web
 from nrlstats.stats import STATS
 
 
@@ -32,7 +33,7 @@ def test_every_kind_of_page_and_its_links_work(client):
         assert response.status_code == 200, address
         assert "Sample data." in response.text, address
         waiting.extend(sorted(Links(response.text).found))
-    assert set(kinds) == {"/", "/leaderboards", "/players", "/players/*", "/teams", "/teams/*", "/matches/*", "/matchup", "/insights", "/plays", "/analysis", "/antistrat", "/search", "/playbook"}
+    assert set(kinds) == {"/", "/season", "/leaderboards", "/players", "/players/*", "/teams", "/teams/*", "/matches/*", "/matchup", "/insights", "/plays", "/analysis", "/antistrat", "/search", "/playbook"}
 
 
 @pytest.mark.parametrize("stat", STATS)
@@ -49,7 +50,7 @@ def test_every_statistic_has_a_leaderboard(client, stat, by):
     "from=20&to=3", "page=99999999999999999999", "team=ash'--", "season=",
 ])
 def test_nonsense_filters_do_not_break_pages(client, query):
-    for address in ("/", "/leaderboards", "/players", "/players/p001", "/teams", "/teams/ash", "/matchup", "/insights"):
+    for address in ("/", "/?us=ash", "/?us=ash&them=nobody", "/season", "/leaderboards", "/players", "/players/p001", "/teams", "/teams/ash", "/matchup", "/insights"):
         assert client.get(f"{address}?{query}").status_code == 200
 
 
@@ -80,3 +81,10 @@ def test_without_data_the_site_says_what_to_do(tmp_path):
     response = create_app(tmp_path / "none.db").test_client().get("/")
     assert response.status_code == 503
     assert "manage.py sample" in response.text
+
+
+def test_every_colour_has_a_light_and_a_dark_version():
+    """The switch in the menu works through light-dark(), so a rule for the computer's setting would ignore it."""
+    static = Path(web.__file__).parent / "static"
+    for sheet in static.glob("*.css"):
+        assert "prefers-color-scheme" not in sheet.read_text(), sheet.name

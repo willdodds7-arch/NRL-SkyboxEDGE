@@ -2,13 +2,20 @@
 {% from "_parts.html" import chip, player_link, filter_bar, pager with context %}
 {% block title %}Players{% endblock %}
 {% block content %}
-<h1>Players</h1>
+<div class="stage two">
+  <div>
+<header class="top-line">
+  <h1>Players</h1>
+</header>
+<form class="filters find" method="get"><input type="hidden" name="season" value="{{ filters.season }}"><label>Find a player <input type="search" name="q" value="{{ search }}" maxlength="60" placeholder="Type a name"></label><button>Search</button></form>
 {% call filter_bar(filters, season_options, round_options, g.teams.values(), positions) %}
-  <label>Name <input type="search" name="q" value="{{ search }}" maxlength="60"></label>
+  {% if search %}<input type="hidden" name="q" value="{{ search }}">{% endif %}
 {% endcall %}
 <p class="note">{{ total }} player{{ '' if total == 1 else 's' }} took the field in these rounds.</p>
+  </div>
+  <div class="middle">
 {% if rows %}
-<div class="scroll"><table>
+<div class="scroll wide"><table>
   <thead><tr><th>Player</th><th>Team</th><th>Positions played</th><th class="n">Games</th><th class="n">Tries</th><th class="n">Points</th><th class="n">Run metres per game</th><th class="n">Tackles per game</th></tr></thead>
   <tbody>
   {% for row in rows %}
@@ -20,4 +27,6 @@
 <p class="empty">No players match. Check the spelling or clear a filter.</p>
 {% endif %}
 {{ pager(page, page_size, total) }}
+  </div>
+</div>
 {% endblock %}

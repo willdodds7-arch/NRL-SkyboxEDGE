@@ -1,7 +1,18 @@
 {% extends "base.html" %}
 {% block title %}No data yet{% endblock %}
 {% block content %}
+{% if problems %}
+<h1>The tagged matches could not be read</h1>
+<p>Nothing you tagged is lost. <a href="{{ url_for('tagging') }}">Go back to your matches</a> and correct these plays:</p>
+<pre>{{ problems|join('\n') }}</pre>
+{% elif tagged %}
+<h1>No plays tagged yet</h1>
+<p>This side of the app fills up as you tag real matches from video. <a href="{{ url_for('tagging') }}">Tag a match</a></p>
+{% else %}
 <h1>No data yet</h1>
-<p>Load the made-up sample data, then refresh this page:</p>
+<p>Load the real scores of a season, then refresh this page:</p>
+<pre>python manage.py results 2026</pre>
+<p>Or load made-up data, which fills every page:</p>
 <pre>python manage.py sample</pre>
+{% endif %}
 {% endblock %}

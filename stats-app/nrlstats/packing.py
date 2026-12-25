@@ -17,7 +17,7 @@ CODES = [chr(code) for code in range(0x20, 0x20000) if code not in SKIPPED]
 def pack(db):
     """Every table as {"values": {column: list}, "tables": {table: {column: codes}}}."""
     # In the order schema.sql makes them, so each table comes after those it refers to.
-    names = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY rowid")]
+    names = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid")]
     tables, counts = {}, {}
     for name in names:
         rows = db.execute(f"SELECT * FROM {name}")
@@ -43,3 +43,4 @@ def unpack(db, packed):
     for name, table in packed["tables"].items():
         columns = [map(values[column].__getitem__, codes) for column, codes in table.items()]
         db.executemany(f"INSERT INTO {name} ({', '.join(table)}) VALUES ({', '.join('?' * len(table))})", zip(*columns))
+    db.execute("ANALYZE")  # tells SQLite how big each table is, which halves the time of the slower pages

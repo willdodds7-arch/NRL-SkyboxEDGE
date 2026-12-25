@@ -4,10 +4,12 @@ import sqlite3
 import pytest
 
 from nrlstats import insights
-from nrlstats.insights import RECENT, TOPICS, Season, needed_t
+from nrlstats.evidence import needed_t
+from nrlstats.insights import TOPICS, Season
 from nrlstats.queries import Filters
 from nrlstats.sample import LATE_FORM
 
+BLANK = dict.fromkeys(topic.key for topic in TOPICS)
 RUN_METRES = next(topic for topic in TOPICS if topic.key == "run_metres" and not topic.against)
 
 
@@ -25,56 +27,89 @@ def made_up(own):
     result.games, result.by_match, result._allowances = {}, {}, {}
     for number, metres in enumerate(own):
         for team, opponent, value in (("a", f"o{number}", metres), (f"o{number}", "a", 1500)):
-            row = {"match_id": str(number), "round": number + 1, "team_id": team,
+            row = {**BLANK, "match_id": str(number), "round": number + 1, "team_id": team,
                    "opponent_id": opponent, "scored": 10, "conceded": 8, "run_metres": value}
             result.games.setdefault(team, []).append(row)
             result.by_match[row["match_id"], team] = row
     return result
 
 
-def recent(own):
-    return made_up(own).compare("a", RUN_METRES, lambda number, _game: number >= len(own) - RECENT)
+def change(own):
+    """The run metres change found in these games, if any."""
+    return next((c for c in made_up(own).changes("a") if c.topic is RUN_METRES), None)
 
 
-def test_a_clear_change_is_found_with_its_numbers():
-    change = recent([1500, 1520, 1480, 1510, 1490, 1500, 1800, 1810, 1790, 1805, 1795])
-    assert (change.before, change.after) == (1500, 1800)
-    assert change.is_trend and change.likely[0] < 300 < change.likely[1]
-    assert (change.before_games, change.after_games, change.percent, change.good) == (6, 5, 20, True)
+STEADY = [1500, 1520, 1480, 1510, 1490, 1505, 1495, 1515]
+HIGHER = [1800, 1810, 1790, 1805, 1795, 1815]
 
 
-def test_noise_small_changes_and_short_seasons_are_not_trends():
-    assert recent([1200, 1800, 1300, 1700, 1250, 1750, 1500, 1900, 1400, 1850, 1600]) is None
-    assert recent([1500, 1501, 1499, 1500, 1502, 1498, 1550, 1551, 1549, 1550, 1550]) is None
-    assert recent([1500, 1510, 1490, 1800, 1810, 1790, 1805, 1795]) is None
+def test_a_clear_change_is_found_with_its_start_and_numbers():
+    found = change(STEADY + HIGHER)
+    assert (found.before_games, found.after_games, found.percent, found.good) == (8, 6, 20, True)
+    assert found.label == "Trend" and found.likely[0] < 300 < found.likely[1]
+    assert [value for _, _, value, recent in found.values if recent] == HIGHER
 
 
-def test_luck_passes_about_one_time_in_a_hundred():
-    rng = random.Random(1)
-    passed = 0
-    for _ in range(4000):
-        values = [rng.gauss(0, 1) for _ in range(26)]
-        passed += abs(insights._t(values[:-RECENT], values[-RECENT:])) > needed_t(24)
-    assert 20 <= passed <= 60
+def test_a_change_that_goes_on_is_a_strong_trend():
+    assert change(STEADY + HIGHER + [1800, 1790, 1810, 1805]).label == "Strong trend"
+    assert change(STEADY + HIGHER + [1500, 1490, 1510, 1505]).label != "Strong trend"
 
 
-def test_changes_planted_in_the_sample_are_found(season):
-    found = {(team, change.topic.key) for team in season.games for change in season.recent_changes(team)
-             if not change.topic.against}
-    planted = {(team, "tackle_efficiency" if stat == "missed_tackles" else stat)
-               for team, stats in LATE_FORM.items() for stat in stats}
-    assert planted <= found
+def test_a_short_run_is_only_an_early_sign():
+    assert change(STEADY + HIGHER[:5]).label == "Early sign"
+    assert change(STEADY + HIGHER[:1]) is None
 
 
-def test_the_league_view_only_has_trends(season):
-    for team in season.games:
-        everything = season.recent_changes(team)
-        assert season.recent_changes(team, trends_only=True) == [c for c in everything if c.is_trend]
+def test_noise_and_small_changes_are_not_trends():
+    found = change([1200, 1800, 1300, 1700, 1250, 1750, 1500, 1900, 1400, 1850, 1600, 1300, 1700])
+    assert found is None or not found.is_trend
+    assert change(STEADY + [metres - 200 for metres in HIGHER]) is None  # clear, but under 10%
 
 
 def test_one_game_cannot_make_a_trend():
-    change = recent([1500, 1510, 1490, 1505, 1495, 1500, 1500, 1505, 1495, 1500, 3500])
-    assert change is None or not change.is_trend
+    found = change([*STEADY, 1500, 1505, 1495, 1500, 1500, 3500])
+    assert found is None or not found.is_trend
+
+
+def test_luck_rarely_makes_a_trend_even_with_every_start_tried():
+    rng = random.Random(1)
+    # Noise wide enough that size never rules a change out.
+    seasons = [[max(1, rng.gauss(1500, 900)) for _ in range(24)] for _ in range(2000)]
+    assert sum(bool(found and found.is_trend) for found in map(change, seasons)) <= 6  # 2 expected at 1 in 1,000
+
+
+def test_the_luck_limit_for_two_fixed_groups():
+    assert needed_t(24) == pytest.approx(3.745, abs=0.01)  # from printed tables
+    assert needed_t(8) == pytest.approx(5.041, abs=0.05)
+
+
+def test_changes_planted_in_the_sample_are_found(season):
+    found = {(team, change.topic.key) for team in season.games for change in season.changes(team)
+             if change.is_trend and not change.topic.against}
+    assert {("cbc", "tackle_efficiency"), ("gum", "run_metres"), ("lon", "post_contact_metres")} <= found
+
+
+def test_miss_rates_are_judged_on_the_rarer_side():
+    tackling = next(topic for topic in TOPICS if topic.key == "tackle_efficiency")
+    assert insights.smallest_gap(tackling, 91, 85) == pytest.approx(5)
+    assert insights.smallest_gap(tackling, 99, 98) == 2
+
+
+def test_a_winning_pattern_every_team_shares_is_left_out():
+    """Team "a" gains 400 more metres when it wins. That is only its own if others do not."""
+    def pattern(others_gain):
+        result = Season.__new__(Season)
+        result.games, result.by_match, result._allowances = {}, {}, {}
+        for team, gain in (("a", 400), ("b", others_gain), ("c", others_gain)):
+            for number in range(20):
+                won = number % 2
+                row = {**BLANK, "match_id": f"{team}{number}", "round": number + 1, "team_id": team, "opponent_id": f"x{number}",
+                       "scored": 20 * won, "conceded": 10, "run_metres": 1400 + gain * won + 10 * (number % 7)}
+                result.games.setdefault(team, []).append(row)
+                result.by_match[row["match_id"], team] = row
+        return [c.label for c in result.winning_pattern("a") if c.topic is RUN_METRES]
+    assert pattern(400) == []
+    assert pattern(0) == ["Trend"]
 
 
 def test_the_likely_range_surrounds_the_change():

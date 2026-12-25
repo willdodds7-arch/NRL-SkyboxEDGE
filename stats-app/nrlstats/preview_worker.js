@@ -90,7 +90,7 @@ for name, source in json.loads(app_json).items():
     path.write_text(source, encoding="utf-8")
 sys.path.insert(0, "/app")
 
-from nrlstats import create_app
+from nrlstats import create_site
 from nrlstats.packing import unpack
 
 db = sqlite3.connect("/app/nrl.db")
@@ -102,26 +102,61 @@ if movement := json.loads(motion_json):
     Path("/app/nrl-motion.db").write_bytes(base64.b64decode(movement))
 del app_json, data_json, motion_json
 
-site = create_app("/app/nrl.db")
-site.config["PLAYBOOK_FORGETS"] = True
+site = create_site("/app/nrl.db", "/app/real")
+real = site.extensions["tagged"]
+for app in (site, real):
+    app.config["PLAYBOOK_FORGETS"] = True
+real.config["NO_YOUTUBE"] = True  # the preview's viewer only shows files that come with it
+store = real.extensions["store"]
 client = site.test_client()
+kept = {}  # what the page already has of the tagged matches
 
-def visit(address, form=None):
+def tagged_changes():
+    """The matches that changed since this was last asked, for the page to keep. None means removed."""
+    latest = {doc["id"]: doc for doc in store.all()}
+    found = {name: doc for name, doc in latest.items() if kept.get(name) != doc}
+    found.update({name: None for name in kept if name not in latest})
+    kept.clear()
+    kept.update(latest)
+    return found
+
+def bring_back(docs, lasting):
+    """Puts back the tagged matches that the page has kept, and says whether it can keep more."""
+    real.config["TAGS_FORGET"] = not lasting
+    for doc in json.loads(docs):
+        try:
+            store.put(doc)
+        except (ValueError, KeyError, TypeError):
+            continue  # left where the page keeps it, and not shown
+    tagged_changes()
+
+def visit(address, form=None, kind="application/x-www-form-urlencoded"):
     if form is None:
         return json.dumps({"html": client.get(address, follow_redirects=True).text})
-    kind = "application/x-www-form-urlencoded"
     page = client.post(address, data=form, content_type=kind, follow_redirects=True)
-    return json.dumps({"html": page.text, "moved": page.request.full_path.rstrip("?")})
+    answer = {"tagged": tagged_changes()}
+    if kind == "application/json":
+        return json.dumps({**answer, "refused": None if page.status_code == 200 else (page.json or {}).get("problem", "it was refused")})
+    return json.dumps({**answer, "html": page.text, "moved": page.request.root_path + page.request.full_path.rstrip("?")})
 `);
-  return python.globals.get("visit");
+  return { visit: python.globals.get("visit"), bringBack: python.globals.get("bring_back") };
 }
 
-const visit = start();
-visit.then(() => postMessage({ ready: true }), (error) => postMessage({ failed: String(error) }));
+const app = start();
+app.then(() => postMessage({ ready: true }), (error) => postMessage({ failed: String(error) }));
 
-self.onmessage = async ({ data: { turn, address, form } }) => {
+let broughtBack;
+const brought = new Promise((done) => { broughtBack = done; });
+self.onmessage = async ({ data: { turn, address, form, kind, docs, lasting } }) => {
   try {
-    postMessage({ turn, ...JSON.parse((await visit)(address, form)) });
+    const { visit, bringBack } = await app;
+    if (docs) {
+      bringBack(docs, lasting);
+      broughtBack();
+      return;
+    }
+    if (address.startsWith("/real")) await brought;
+    postMessage({ turn, ...JSON.parse(kind ? visit(address, form, kind) : visit(address, form)) });
   } catch (error) {
     postMessage({ turn, failed: String(error) });
   }

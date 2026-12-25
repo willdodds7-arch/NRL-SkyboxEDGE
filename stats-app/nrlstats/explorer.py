@@ -65,7 +65,7 @@ class PlayFilters:
             clauses.append(f"{self.strip_sql} = ?")
             values.append(self.strip)
         if self.marked and not touches:
-            clauses.append(f"({self.action.marked}) = {1 if self.marked == 'yes' else 0}")
+            clauses.append(f"COALESCE(({self.action.marked}), 0) = {1 if self.marked == 'yes' else 0}")
         for key, value in self.chosen:
             if not (touches and key in ABOUT_THE_ERROR):
                 clauses.append(f"{self.dimension_sql(key)} = ?")
@@ -81,6 +81,15 @@ class PlayFilters:
             **dict(self.chosen), **changes,
         }
         return {key: value for key, value in base.items() if value not in (None, "")}
+
+
+    def changed(self, **changes):
+        """The filters behind link(**changes)."""
+        link = self.link(**changes)
+        action = ACTIONS[link.pop("type")]
+        named = {name: link.pop(name, None) for name in ("team", "vs", "match", "player", "other", "strip", "marked")}
+        return PlayFilters(action.key, link.pop("season"), link.pop("from"), link.pop("to"), at=link.pop("at", action.place),
+                           chosen=tuple(link.items()), **named)
 
 
 def has_plays(db):
@@ -148,9 +157,18 @@ def zones(db, filters):
         values).fetchall()
 
 
+def places(db, filters):
+    """{(side, area): how many}."""
+    side, area = filters.dimension_sql("side"), filters.dimension_sql("area")
+    where, values = filters.where()
+    return {(row[0], row[1]): row[2] for row in db.execute(
+        f"SELECT {side}, {area}, COUNT(*) {FROM} WHERE {where} AND {side} IS NOT NULL AND {area} IS NOT NULL GROUP BY 1, 2",
+        values)}
+
+
 PLAY_COLUMNS = (
     f"a.*, {OPPONENT} AS opponent_id, p.match_id, p.number AS play_number, p.clock AS play_clock, p.tackle, p.set_start,"
-    " p.result, p.ruck_before, p.team_id AS ball_team_id, m.round, m.season,"
+    " p.result, p.clip_start, p.clip_end, p.ruck_before, p.team_id AS ball_team_id, m.round, m.season,"
     " one.name AS player, two.name AS other")
 PEOPLE = (" LEFT JOIN players one ON one.player_id = a.player_id"
           " LEFT JOIN players two ON two.player_id = a.other_player_id")
@@ -160,9 +178,21 @@ def play_list(db, filters, limit, offset=0):
     """Newest first."""
     where, values = filters.where()
     return db.execute(
-        f"SELECT {PLAY_COLUMNS}, ({filters.action.marked}) AS marked {FROM}{PEOPLE} WHERE {where}"
+        f"SELECT {PLAY_COLUMNS}, COALESCE(({filters.action.marked}), 0) AS marked {FROM}{PEOPLE} WHERE {where}"
         " ORDER BY m.season DESC, m.round DESC, m.match_id, p.number, a.number LIMIT ? OFFSET ?",
         [*values, limit, offset]).fetchall()
+
+
+def one_from_each_game(db, filters, order, by_order, limit):
+    """The play that comes first by `order` in each game. The games are the latest ones, or
+    with `by_order` those whose play comes first."""
+    where, values = filters.where()
+    measure = order.rsplit(" ", 1)[0]
+    ranked = f"ORDER BY {order}, p.number, a.number"
+    return db.execute(
+        f"SELECT * FROM (SELECT {PLAY_COLUMNS}, ROW_NUMBER() OVER (PARTITION BY p.match_id {ranked}) AS place,"
+        f" ROW_NUMBER() OVER ({ranked}) AS overall {FROM}{PEOPLE} WHERE {where} AND {measure} IS NOT NULL) AS found"
+        f" WHERE place = 1 ORDER BY {'overall' if by_order else 'round DESC, match_id'} LIMIT ?", [*values, limit]).fetchall()
 
 
 def play(db, play_id):

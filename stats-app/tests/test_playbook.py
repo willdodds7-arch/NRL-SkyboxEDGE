@@ -75,3 +75,10 @@ def test_other_sites_cannot_change_it(site):
     for origin in ("https://elsewhere.example", "null"):
         assert site.post(f"{saved.location}/remove", headers={"Origin": origin}).status_code == 403
     assert site.post(f"{saved.location}/remove", headers={"Origin": "http://localhost"}).status_code == 303
+
+
+def test_the_playbook_draws_each_saved_play(site):
+    address = save(site)[1].location
+    page = site.get("/playbook").text
+    card = page.split(f'href="{address}"')[1].split("</a>")[0]
+    assert 'class="path' in card and "Raiders v " in card and "2026" in card

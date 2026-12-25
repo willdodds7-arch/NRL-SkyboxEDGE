@@ -1,4 +1,5 @@
 import csv
+import html
 import re
 import shutil
 import sqlite3
@@ -274,11 +275,11 @@ def test_the_quiz_hides_the_answer_until_you_pick(site):
 
 def test_match_statistics_alone_lead_to_an_explanation(client):
     assert "There are no plays in this data yet" in client.get("/antistrat").text
-    assert "Read your next opponent" not in client.get("/").text
+    assert "Read your next opponent" not in client.get("/season").text
 
 
 def test_the_section_is_on_the_home_and_match_up_pages(site):
-    assert "Read your next opponent" in site.get("/").text
+    assert "Read your next opponent" in site.get("/season").text
     assert "/antistrat?" in site.get("/matchup?us=dragons&them=raiders").text
 
 
@@ -328,3 +329,22 @@ def test_how_often_in_words():
 def test_every_cue_has_someone_to_call_it():
     assert all(antistrat_pages.caller(cue) for cue in looks.CUES)
     assert looks.plain("half more right 2") == "half more right" and looks.plain("carried prop8") == "carried prop8"
+
+
+def test_the_first_tell_is_on_the_field_and_marked_in_the_list(site):
+    page = site.get("/antistrat?us=dragons&them=raiders").text
+    assert 'aria-label="Where both teams stood' in page and 'class="watch"' in page
+    assert page.count('class="pick" href=') >= page.count('aria-current="true"') == 1
+    none = site.get("/antistrat?us=dragons&them=tigers&from=1&to=2").text
+    assert "No clear tells for Tigers" in none and 'class="went"' not in none
+
+
+def test_every_play_with_a_cue_can_be_stepped_through(site):
+    page = site.get("/antistrat?us=dragons&them=raiders").text
+    address = html.unescape(re.search(r'class="pick" href="([^"]+)"', page)[1])
+    first = site.get(address).text
+    here, total = map(int, re.search(r"Play (\d+) of (\d+)\.", first).groups())
+    onward = html.unescape(re.search(r'<a href="([^"]+)" data-key="ArrowRight"', first)[1])
+    second = site.get(onward).text
+    assert f"Play {here + 1} of {total}." in second
+    assert "The read was right" in first and 'data-key="ArrowLeft"' in second

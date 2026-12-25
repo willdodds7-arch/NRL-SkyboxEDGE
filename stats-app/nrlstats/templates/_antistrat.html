@@ -1,7 +1,8 @@
 {% from "_parts.html" import chip, player_link with context %}
+{% from "_field.html" import pitch %}
 {% macro tabs(filters, us, them) %}
 <nav class="types" aria-label="Anti-strat">
-  {% for endpoint, label in (('antistrat', 'Tells'), ('sheet', 'Game sheet'), ('quiz', 'Read the play')) %}<a href="{{ antistrat_link(endpoint, filters, us.team_id, them.team_id) }}"{% if request.endpoint == endpoint %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
+  {% for endpoint, label in (('antistrat', 'Tells'), ('sheet', 'Game sheet'), ('quiz', 'Read the play'), ('practice', 'Practice')) %}<a href="{{ antistrat_link(endpoint, filters, us.team_id, them.team_id) }}"{% if request.endpoint == endpoint or (endpoint, request.endpoint) == ('antistrat', 'tell') %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}
 </nav>
 {% endmacro %}
 
@@ -13,55 +14,78 @@
 {% endfor %}
 {% endmacro %}
 
-{# How often the choice follows, with the cue and without it. #}
-{% macro rates(tell, choice) %}
+{# How often the choice follows, with the cue and without it. Dials for reading them, bars for what we give away. #}
+{% macro rates(tell, choice, ours=false) %}
 <div class="reads">
-  <p>How often {{ 'an' if choice[0] in 'aeiou' else 'a' }} {{ choice }} follows</p>
-  {% for words, rate, n, look in (('With this cue', tell.rate, tell.seen[1], 'cue'), ('Same situations, no cue', tell.usual_rate, tell.usual[1], 'plain')) %}
-  <div><span>{{ words }}</span><div class="meter {{ look }}"><span style="width:{{ '%.0f'|format(100 * rate) }}%"></span></div><strong>{{ rate|percent }}</strong><small>of {{ n }}</small></div>
-  {% endfor %}
+  <h2>How often {{ 'an' if choice[0] in 'aeiou' else 'a' }} {{ choice }} follows</h2>
+  {% set pair = (('With this cue', tell.rate, tell.seen[1], 'cue'), ('Same situations, no cue', tell.usual_rate, tell.usual[1], 'plain')) %}
+  {% if ours %}
+  {% for words, rate, n, look in pair %}<div class="line"><span>{{ words }}</span><strong>{{ rate|percent }}</strong><small>of {{ n }}</small><div class="meter {{ 'ours' if look == 'cue' else look }}"><span style="width:{{ '%.0f'|format(100 * rate) }}%"></span></div></div>{% endfor %}
+  {% else %}
+  <div class="dials">{% for words, rate, n, look in pair %}<div>
+    <svg class="dial {{ look }}" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="dial-{{ look }}" x2="1" y2="1"><stop/><stop offset="1"/></linearGradient></defs><circle cx="50" cy="50" r="38"/><circle cx="50" cy="50" r="38" pathLength="100" stroke="url(#dial-{{ look }})" stroke-dasharray="{{ '%.1f'|format(100 * rate) }} 100" transform="rotate(-90 50 50)"/></svg>
+    <strong>{{ rate|percent }}</strong><span>{{ words }}</span><small>of {{ '{:,}'.format(n) }}</small></div>{% endfor %}</div>
+  {% endif %}
 </div>
 {% endmacro %}
 
 {% macro usual_table(usual, zones, calls, rules) %}
-  <div class="scroll"><table class="usual">
+  <div class="scroll usual-plays"><table class="usual">
     <thead><tr><th>Tackle</th>{% for zone in zones %}<th>{{ zone }} m</th>{% endfor %}</tr></thead>
     <tbody>{% for tackle in range(1, 7) %}<tr><th scope="row">{{ tackle }}</th>{% for zone in range(4) %}{% set cell = usual.get((tackle, zone)) %}<td>{% if cell and cell[2] >= rules.MIN_PLAYS %}<strong>{{ calls[cell[0]]|capitalize }}</strong> {{ cell[1]|percent }}<small>{% if cell[3] is not none %}others {{ cell[3]|percent }}{% endif %}</small>{% else %}–{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
   </table></div>
 {% endmacro %}
 
-{% macro tell_card(card, ours) %}
-{% set tell = card.tell %}
-<li class="card tell">
-  <div>
-    <h3>{{ card.sentence }}.</h3>
-    <p><span class="sure{% if tell.label == 'Proven tell' %} sure-strong-trend{% elif tell.label in ('Possible tell', 'Stopped tell') %} sure-early-sign{% endif %}">{{ tell.label }}</span>{% if tell.stopped %} <span class="flag">Stopped about round {{ tell.stopped }}</span>{% endif %}{% if tell.started %} <span class="flag">New since about round {{ tell.started }}</span>{% endif %}</p>
-    {% if tell.stopped %}<p>From round {{ tell.stopped }} the cue has been rare or has told little, so do not count on it. It may come back.</p>{% endif %}
-    {% if card.likely %}<p><strong>Still most likely:</strong> {{ card.likely[0] }} ({{ card.likely[1]|percent }}).{% if card.response and not ours %} Be ready for the {{ card.choice }}, but do not commit to it.{% endif %}</p>{% endif %}
-    {% if card.response %}<p><strong>{{ 'What to change' if ours else 'What to try' }}:</strong> {{ card.response }}</p>{% endif %}
-    {% if card.response and not ours %}<p><strong>Who calls it:</strong> {{ card.caller }}</p>{% endif %}
-    {% if card.often %}<p><strong>How often:</strong> {{ card.often }}.{% if card.extra >= 0.5 %} {{ 'An' if card.choice[0] in 'aeiou' else 'A' }} {{ card.choice }} follows about {{ card.extra|round|int }} more {{ 'time' if card.extra|round|int == 1 else 'times' }} a game than their usual rate would give.{% endif %}</p>{% endif %}
-    {% if card.response and card.wrong and not card.likely and not ours %}<p><strong>If the read is wrong:</strong> most often it is a {{ choice_words(card.wrong[0]) }} ({{ card.wrong[1] }} times{% if card.wrong[2] is not none %}, worth {{ card.wrong[2]|points(2) }} points each to them{% endif %}).</p>{% endif %}
-    {% if tell.later and tell.label == 'Proven tell' %}<p class="why">In later rounds, betting on it was right {{ tell.later[0] }} of {{ tell.later[1] }} times. Their usual rate would give {{ '%.0f'|format(tell.later[2]) }}.{% if tell.later[3] > tell.later[0] %} Guessing their usual play each time was right {{ tell.later[3] }} times.{% endif %}</p>{% endif %}
-    {% if card.also %}<p class="why">Usually seen {% for cue in card.also %}{{ cue }}{{ '' if loop.last else ', and ' }}{% endfor %} too.</p>{% endif %}
-    {% if card.person %}<p class="why">The {{ card.person.role }} was {{ player_link(card.person.player_id, card.person.name, filters.season) }} in {{ card.person.times }} of {{ card.person.all }}.{% if card.person.missing %} <strong>They did not play there in the last game, so check who is named.</strong>{% endif %}</p>{% endif %}
-    <a class="more" href="{{ card.link }}">See what it looks like, and the plays</a>
-  </div>
-  {{ rates(tell, card.choice) }}
-</li>
+{% macro label(tell) %}<span class="sure{% if tell.label == 'Proven tell' %} sure-strong-trend{% elif tell.label in ('Possible tell', 'Stopped tell') %} sure-early-sign{% endif %}">{{ tell.label }}</span>{% endmacro %}
+
+{# One line in the list of tells, to choose it. #}
+{% macro picks(cards, chosen=none, ours=false) %}
+<ol class="picks">{% for card in cards %}<li><a class="pick" href="{{ card.link }}"{% if card.link == chosen %} aria-current="true"{% endif %}><strong>{{ card.cue }}</strong><span class="share"><b>{{ card.tell.rate|percent }}</b><span class="meter{% if ours %} ours{% endif %}"><span style="width:{{ '%.0f'|format(100 * card.tell.rate) }}%"></span></span><span>{{ card.choice }}</span></span>{{ label(card.tell) }}</a></li>{% endfor %}</ol>
 {% endmacro %}
 
-{# The field just before the ball leaves dummy half. #}
+{# Every tell of one team: to act on, then stopped, then possible. #}
+{% macro tell_list(side, chosen=none, ours=false) %}
+{% if side.cards %}{{ picks(side.cards, chosen, ours) }}{% endif %}
+{% if side.stopped %}<h3 class="gap">Tells that have stopped</h3>{{ picks(side.stopped, chosen, ours) }}{% endif %}
+{% if side.possible %}<details class="early"{% if chosen in side.possible|map(attribute='link') %} open{% endif %}><summary>{{ side.possible|length }} possible {{ 'tell' if side.possible|length == 1 else 'tells' }}, not strong enough to act on</summary>{{ picks(side.possible, chosen, ours) }}</details>{% endif %}
+{% endmacro %}
+
+{# What to do about one tell, and how sure it is. A caller adds to the end, and the card then says which tell it is. #}
+{% macro tell_card(card, ours) %}
+{% set tell = card.tell %}
+<section class="card tell{% if not ours %} answer{% endif %}">
+  {% if caller %}<h3>{{ card.sentence }}.</h3>{% endif %}
+  {{ rates(tell, card.choice, ours) }}
+  {% if card.response %}<p class="do{% if ours %} ours{% endif %}"><strong>{{ 'What to change' if ours else 'What to try' }}</strong> {{ card.response }}</p>{% endif %}
+  {% if card.response and not ours %}<p><strong>Who calls it</strong> {{ card.caller }}</p>{% endif %}
+  {% if tell.stopped %}<p>From round {{ tell.stopped }} the cue has been rare or has told little, so do not count on it. It may come back.</p>{% endif %}
+  {% if card.likely %}<p><strong>Still most likely</strong> {{ card.likely[0]|capitalize }} ({{ card.likely[1]|percent }}).{% if card.response and not ours %} Be ready for the {{ card.choice }}, but do not commit to it.{% endif %}</p>{% endif %}
+  {% if card.often %}<p><strong>How often</strong> {{ card.often|capitalize }}.{% if card.extra >= 0.5 %} {{ 'An' if card.choice[0] in 'aeiou' else 'A' }} {{ card.choice }} follows about {{ card.extra|round|int }} more {{ 'time' if card.extra|round|int == 1 else 'times' }} a game than their usual rate would give.{% endif %}</p>{% endif %}
+  {% if card.response and card.wrong and not card.likely and not ours %}<p><strong>If the read is wrong</strong> Most often it is a {{ choice_words(card.wrong[0]) }} ({{ card.wrong[1] }} times{% if card.wrong[2] is not none %}, worth {{ card.wrong[2]|points(2) }} points each to them{% endif %}).</p>{% endif %}
+  <p>{{ label(tell) }}{% if tell.stopped %} <span class="flag">Stopped about round {{ tell.stopped }}</span>{% endif %}{% if tell.started %} <span class="flag">New since about round {{ tell.started }}</span>{% endif %}</p>
+  {% if tell.later and tell.label == 'Proven tell' %}<p class="why">In later rounds, betting on it was right {{ tell.later[0] }} of {{ tell.later[1] }} times. Their usual rate would give {{ '%.0f'|format(tell.later[2]) }}.{% if tell.later[3] > tell.later[0] %} Guessing their usual play each time was right {{ tell.later[3] }} times.{% endif %}</p>{% endif %}
+  {% if tell.others %}<p class="why">For the other teams the same cue takes it from {{ tell.others[1]|percent }} to {{ tell.others[0]|percent }}.</p>{% else %}<p class="why">Other teams show this cue too rarely to compare.</p>{% endif %}
+  {% if card.also %}<p class="why">Usually seen {% for cue in card.also %}{{ cue }}{{ '' if loop.last else ', and ' }}{% endfor %} too.</p>{% endif %}
+  {% if card.person %}<p class="why">The {{ card.person.role }} was {{ player_link(card.person.player_id, card.person.name, filters.season) }} in {{ card.person.times }} of {{ card.person.all }}.{% if card.person.missing %} <strong>They did not play there in the last game, so check who is named.</strong>{% endif %}</p>{% endif %}
+  {{ caller() if caller }}
+</section>
+{% endmacro %}
+
+{# Both teams and the ball. Each is a group moved by its transform, so a script can move one without drawing it again. #}
+{% macro people(scene) %}
+{% for man in scene.defence %}<g class="them" data-them="{{ man.jersey }}" transform="translate({{ man.x }} {{ man.y }})">{% if man.jersey in scene.marked_them %}<circle class="watch" r="3.4"/>{% endif %}<rect x="-1.7" y="-1.7" width="3.4" height="3.4" rx=".6"/><text y=".85">{{ man.jersey }}</text></g>{% endfor %}
+{% for man in scene.attack %}<g class="us" data-us="{{ man.jersey }}" transform="translate({{ man.x }} {{ man.y }})">{% if man.jersey in scene.marked %}<circle class="watch" r="3.4"/>{% endif %}<circle r="1.95"/><text y=".85">{{ man.jersey }}</text></g>{% endfor %}
+<g data-ball transform="translate({{ scene.x }} {{ scene.y }})"><ellipse class="ball" rx="1.1" ry=".75"/></g>
+{% endmacro %}
+
+{# The field just before the ball leaves dummy half. A phone shows the 60 m around the ruck, so that the numbers can be read. #}
 {% macro picture(scene, reveal=true) %}
-<svg class="field scene" viewBox="{{ scene.left }} -5 60 78" role="img" aria-label="Where both teams stood just before the ball left dummy half">
+<div class="window" style="--from:{{ '%.2f'|format(scene.left + 11) }}"><svg class="field scene" viewBox="-11 -5 122 78" role="img" aria-label="Where both teams stood just before the ball left dummy half">
   <defs><marker id="way" viewBox="0 0 4 4" refX="3.4" refY="2" markerWidth="4" markerHeight="4" orient="auto"><path d="M0 0 4 2 0 4z"/></marker></defs>
-  <rect class="ingoal" x="-10" y="0" width="120" height="68"/><rect class="grass" x="0" y="0" width="100" height="68"/>
-  <g class="lines">{% for x in range(0, 101, 10) %}<line x1="{{ x }}" x2="{{ x }}" y1="0" y2="68"{% if x in (0, 50, 100) %} class="strong"{% endif %}/>{% if scene.left + 3 < x < scene.left + 57 %}<text x="{{ x }}" y="71.5">{{ x if x <= 50 else 100 - x }}</text>{% endif %}{% endfor %}</g>
+  {{ pitch(left=scene.team.name, right=scene.opponent.name) }}
   <text class="way" x="{{ scene.left + 59 }}" y="-1.6" text-anchor="end">{{ scene.team.name }} attack this way →</text>
   {% if reveal and scene.after %}<line class="went" x1="{{ scene.x }}" y1="{{ scene.y }}" x2="{{ scene.after.end_x }}" y2="{{ scene.after.end_y }}" marker-end="url(#way)"/>{% endif %}
-  {% for man in scene.defence %}<g class="them">{% if man.jersey in scene.marked_them %}<circle class="watch" cx="{{ man.x }}" cy="{{ man.y }}" r="2.9"/>{% endif %}<rect x="{{ man.x - 1.4 }}" y="{{ man.y - 1.4 }}" width="2.8" height="2.8"/><text x="{{ man.x }}" y="{{ man.y + 0.65 }}">{{ man.jersey }}</text></g>{% endfor %}
-  {% for man in scene.attack %}<g class="us">{% if man.jersey in scene.marked %}<circle class="watch" cx="{{ man.x }}" cy="{{ man.y }}" r="2.9"/>{% endif %}<circle cx="{{ man.x }}" cy="{{ man.y }}" r="1.7"/><text x="{{ man.x }}" y="{{ man.y + 0.65 }}">{{ man.jersey }}</text></g>{% endfor %}
-  <circle class="ball" cx="{{ scene.x }}" cy="{{ scene.y }}" r=".8"/>
-</svg>
+  {{ people(scene) }}
+</svg></div>
 <p class="legend"><span class="side"><span class="key attack"></span>{{ scene.team.name }}, with the ball</span> <span class="side"><span class="key defence"></span>{{ scene.opponent.name }}</span> <span class="side"><span class="key ball"></span>Ball</span>{% if scene.marked or scene.marked_them %} <span class="side"><span class="key watch"></span>{{ 'Players' if scene.marked|length + scene.marked_them|length > 1 else 'Player' }} to watch</span>{% endif %}</p>
 {% endmacro %}

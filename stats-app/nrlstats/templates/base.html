@@ -5,29 +5,58 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}{% endblock %} · NRL stats</title>
   <link rel="icon" href="data:,">
+  <script>
+    // Before the page is drawn, so that a chosen dark mode does not flash light first.
+    try { if (localStorage.theme) document.documentElement.dataset.theme = localStorage.theme; } catch { /* storage is blocked */ }
+  </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='brief.css') }}">
   {% block head %}{% endblock %}
   <script src="{{ url_for('static', filename='app.js') }}" defer></script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header class="top">
-    <div class="wrap">
-      <a class="brand" href="{{ url_for('home') }}">NRL stats</a>
-      <nav aria-label="Main">
-        {% for endpoint, label, section in [('antistrat', 'Anti-strat', ['antistrat', 'tell', 'sheet', 'quiz']), ('search', 'Search', ['search', 'similar']), ('playbook', 'Playbook', ['playbook', 'saved_play']), ('insights', 'Insights', ['insights']), ('plays', 'Plays', ['plays', 'play']), ('analysis_value', 'Analysis', analysis_tabs|map(attribute=0)|list), ('leaderboards', 'Leaderboards', ['leaderboards']), ('players', 'Players', ['players', 'player']), ('teams', 'Teams', ['teams', 'team']), ('matchup', 'Match-up', ['matchup'])] %}
-        <a href="{{ url_for(endpoint, season=filters.season if filters else none) }}"{% if request.endpoint in section %} aria-current="page"{% endif %}>{{ label }}</a>
+    <a class="brand" href="{{ url_for('home') }}">NRL stats</a>
+    <nav aria-label="Main">
+      {% if tagged %}
+      <div role="group" aria-label="Real matches">
+        <a href="{{ url_for('tagging') }}"{% if request.endpoint in ('tagging', 'tag_match') %} aria-current="page"{% endif %}>Tag matches</a>
+      </div>
+      {% endif %}
+      {% set stats_here, plays_here = not g.source or g.has_stats, not g.source or has_plays() or g.source.is_sample or tagged %}
+      {% set season = filters.season if filters else none %}
+      {% set main_pages = [('home', 'Next game', ['home'], {}), ('teams', 'Teams', ['teams', 'team'], {'season': season}), ('players', 'Players', ['players', 'player'], {'season': season}), ('draw', 'Draw', ['draw'], {}) if g.has_draw else ('season', 'Results', ['season', 'match'], {'season': season})] %}
+      {% set more_pages = ([('season', 'Results', ['season', 'match'])] if g.has_draw else []) + [
+        ('insights', "What's changed", ['insights']), ('matchup', 'Compare two teams', ['matchup']), ('leaderboards', 'Leaderboards', ['leaderboards']), ('conditions', 'Weather and crowds', ['conditions']),
+        ('antistrat', 'Anti-strat', ['antistrat', 'tell', 'sheet', 'quiz', 'practice']), ('plays', 'Plays', ['plays', 'play']), ('search', 'Search plays', ['search', 'similar']), ('playbook', 'Playbook', ['playbook', 'saved_play']), ('analysis_value', 'Analysis', analysis_tabs|map(attribute=0)|list)] %}
+      {% for endpoint, label, section, choices in main_pages if stats_here or endpoint not in ('home', 'players') %}
+      <a href="{{ url_for(endpoint, **choices) }}"{% if request.endpoint in section %} aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}
+      <details class="more-pages"><summary>More</summary><div>
+        {% for endpoint, label, section in more_pages if (plays_here or endpoint not in ('antistrat', 'plays', 'search', 'playbook', 'analysis_value')) and (stats_here or endpoint != 'leaderboards') and (g.has_conditions or endpoint != 'conditions') %}
+        <a href="{{ url_for(endpoint, season=season if endpoint != 'matchup' else none) }}"{% if request.endpoint in section %} aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
-      </nav>
-    </div>
+        {% if tagged %}<a href="/">Full season</a>{% elif real_matches %}<a href="{{ real_matches }}">{{ "Real" if not g.source or g.source.is_sample else "Tag" }} matches{{ " from video" if g.source and not g.source.is_sample }}</a>{% endif %}
+      </div></details>
+    </nav>
+    <button class="theme" type="button" data-theme-switch hidden>Dark mode</button>
   </header>
   {% if g.source and g.source.is_sample %}
   <p class="sample"><span class="wrap"><strong>Sample data.</strong> Every player, play and result on this site is made up. Where a real club is named, it is only a placeholder.</span></p>
+  {% endif %}
+  {% if g.source and not tagged and not g.has_stats %}
+  <p class="sample real"><span class="wrap"><strong>Real results.</strong> Every score here is from {{ g.source.name }}. It has no player statistics or plays, so those pages are hidden.</span></p>
+  {% endif %}
+  {% if tagged and g.source %}
+  <p class="sample real"><span class="wrap"><strong>Real matches, tagged by you.</strong> {% for doc in tagged_so_far() %}{{ doc.words }}{{ '. ' if loop.last else '; ' }}{% endfor %}Trends need several matches before they mean much.</span></p>
   {% endif %}
   <main id="main" class="wrap">{% block content %}{% endblock %}</main>
   {% if g.source %}
   <footer class="wrap">
     Data: {{ g.source.name }}{% if g.source.terms_url %} (<a href="{{ g.source.terms_url }}">terms</a>){% endif %}, imported {{ g.source.imported_at[:10] }}.
+    {% if not tagged and not g.source.is_sample and g.has_stats and not has_plays() %}Where on the field things happened is not public, so it isn't here.{% endif %}
+    {% if not g.source.may_share and not g.source.is_sample and not tagged %}For your own use only: the source does not allow sharing or selling.{% endif %}
     Not affiliated with or endorsed by the NRL.
   </footer>
   {% endif %}

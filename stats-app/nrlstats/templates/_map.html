@@ -1,0 +1,38 @@
+{% from "_field.html" import field, mark with context %}
+{# Plays drawn on the field: a mark for each one, or a count in each zone. Both open in the play explorer. #}
+{% macro marks_on(rows, action, label) %}
+{% call field(label) %}
+{% for row in rows|sort(attribute='marked') %}<a href="{{ url_for('play', play_id=row.play_id) }}" tabindex="-1" data-value="{{ row|sentence }}" data-label="Round {{ row.round }}, {{ g.teams[row.team_id].name }} v {{ g.teams[row.opponent_id].name }}, {{ row.play_clock|clock }}{% if row.tackle %}, tackle {{ row.tackle }}{% endif %}">{{ mark(row, row.marked, action.key in ('pass', 'run', 'kick', 'restart', 'goal')) }}</a>{% endfor %}
+{% endcall %}
+{% endmacro %}
+
+{% macro zones_on(cells, filters, action, label) %}
+{% call field(label, true) %}
+{% for cell in cells %}<a class="zone" href="{{ play_link(filters, strip=cell.strip, side=cell.side, show='plays') }}" data-value="{{ cell.n }} {{ action.label|lower }}" data-label="{{ action.marked_short }}: {{ (cell.marked / cell.n)|percent }}" aria-label="{{ cell.n }} {{ action.label|lower }}, {{ cell.side|lower }}"><rect x="{{ cell.strip * 10 - 10 + 0.2 }}" y="{{ '%.2f'|format(cell.lane * 68 / 3 + 0.2) }}" width="9.6" height="22.27" fill-opacity="{{ '%.2f'|format(0.08 + 0.6 * cell.weight) }}"/><text x="{{ cell.strip * 10 - 5 }}" y="{{ '%.2f'|format(cell.lane * 68 / 3 + 12.6) }}">{{ cell.n }}</text></a>{% endfor %}
+{% endcall %}
+{% endmacro %}
+
+{# Parts of the field from one side line to the other, each with a few words. #}
+{% macro bands_on(bands, label) %}
+{% call field(label, true) %}
+{% for band in bands %}<g class="band {{ band.look }}" tabindex="0" role="img" data-value="{{ band.value }}" data-label="{{ band.label }}" aria-label="{{ band.label }}: {{ band.value }}"><rect x="{{ band.from + 0.2 }}" y=".2" width="{{ band.width - 0.4 }}" height="67.6" fill-opacity="{{ '%.2f'|format(0.12 + 0.6 * band.weight) }}"/>{% for word in band.words %}<text x="{{ band.from + band.width / 2 }}" y="{{ '%.1f'|format(25 + 3.4 * loop.index0) }}">{{ word }}</text>{% endfor %}{% for word in band.usual %}<text class="usual" x="{{ band.from + band.width / 2 }}" y="{{ '%.1f'|format(42 + 2.8 * loop.index0) }}">{{ word }}</text>{% endfor %}</g>{% endfor %}
+{% endcall %}
+{% endmacro %}
+
+{# The choices made on a field, so that changing a filter keeps them. #}
+{% macro kept(names=('map', 'by')) %}{% for name in names if request.args.get(name) %}<input type="hidden" name="{{ name }}" value="{{ request.args[name] }}">{% endfor %}{% endmacro %}
+
+{# The field on a team's or player's page, with a switch for what it shows. #}
+{% macro map_card(map) %}
+<section class="card of-field">
+  <div class="heading">
+    <h2>{{ map.title }}</h2>
+    {% if map.sides %}<p class="switch">{% for value, label in map.sides %}<a href="{{ this_page(by=value) }}"{% if value == map.side %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</p>{% endif %}
+  </div>
+  <p class="switch">{% for key, label in map.choices %}<a href="{{ this_page(map=key) }}"{% if key == map.key %} aria-current="true"{% endif %}>{{ label }}</a>{% endfor %}</p>
+  {% if not map.n %}<p class="empty">None in these rounds.</p>
+  {% elif map.marks %}{{ marks_on(map.marks, map.action, map.title ~ ', drawn on the field') }}
+  {% else %}{{ zones_on(map.zones, map.filters, map.action, map.title ~ ', counted by zone of the field') }}{% endif %}
+  <p class="note">{{ '{:,}'.format(map.n) }} in {{ map.games }} {{ 'game' if map.games == 1 else 'games' }}.{% if map.action.key == 'kick' %} {{ 'Each line runs from the kick to where it landed, and yellow ones were won.' if map.marks else 'Counted where the ball landed.' }}{% elif map.action.key == 'tackle' %} The team with the ball attacks to the right.{% endif %}{% if filters and filters.position %} This counts every position.{% endif %} {{ 'Select one to open the play.' if map.marks else 'Select a zone to see its plays.' if map.n }} <a href="{{ play_link(map.filters) }}">Open in the play explorer</a></p>
+</section>
+{% endmacro %}

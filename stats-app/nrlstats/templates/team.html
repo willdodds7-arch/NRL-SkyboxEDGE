@@ -1,16 +1,61 @@
 {% extends "base.html" %}
-{% from "_parts.html" import chip, player_link, filter_bar, tiles as stat_tiles with context %}
+{% from "_brief.html" import calls, card, arrow, how_sure with context %}
+{% from "_parts.html" import chip, player_link, filter_bar, records_table, ranks_list, tiles as stat_tiles with context %}
+{% from "_map.html" import map_card, kept with context %}
 {% block title %}{{ club.name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
 {% block content %}
-<h1>{{ chip(club) }} {{ club.name }}</h1>
-{% if has_plays() %}<p class="under"><a href="{{ url_for('plays', season=filters.season, team=club.team_id) }}">What {{ club.name }} do, play by play</a><a href="{{ url_for('plays', season=filters.season, vs=club.team_id) }}">What teams do against {{ club.name }}</a></p>{% endif %}
-{% if record %}
-<p class="under">Place {{ place }} on the ladder: {{ record.won }} won, {{ record.drawn }} drawn, {{ record.lost }} lost, points difference {{ '%+d'|format(record.difference) }}</p>
+{% if short %}
+<div class="simple">
+  <header class="ask">
+    <h1>The {{ club.name }} in short</h1>
+    <p>{% if place %}{{ filters.season }}: number {{ place }} on the ladder.{% endif %}{% if results %} Last game: {{ results[-1].result|lower }} {{ results[-1].scored }}–{{ results[-1].conceded }} against the {{ results[-1].opponent.name }}.{% endif %}</p>
+    <p class="swap"><a href="{{ url_for('home', us=club.team_id) }}">Plan a game as the {{ club.name }}</a></p>
+  </header>
+  {% if results or short_season != filters.season %}
+    {% if short_season != filters.season %}<p class="plain">{{ "Only %d game%s"|format(results|length, "" if results|length == 1 else "s") if results else "No games" }} in {{ filters.season }} so far, so this is from {{ short_season }}.</p>{% endif %}
+    {% for heading, tone, empty in (('What they do well', 'good', 'Nothing stands out as a strength.'), ('Where they can be beaten', 'poor', 'Nothing stands out as a weakness.')) %}
+    <section>
+      <h2>{{ heading }}</h2>
+      {% if short[tone] %}{{ calls(short[tone], 'watch' if tone == 'good' else 'do') }}{% else %}<p class="plain">{{ empty }}</p>{% endif %}
+    </section>
+    {% endfor %}
+  {% if short.lately %}<section><h2>What's changed lately</h2>{{ calls(short.lately, 'news') }}</section>{% endif %}
+  {{ how_sure() }}
+  {% else %}
+  <p class="plain">The {{ club.name }} have no games in {{ filters.season }}, so there's nothing to say about how they play.{% if injuries or moves[0] %} Their squad news is below.{% endif %}</p>
+  {% endif %}
+</div>
 {% endif %}
-{{ filter_bar(filters, season_options, round_options, none, positions) }}
-<p><a href="{{ url_for('matchup', them=club.team_id, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">Match {{ club.name }} up against another team</a> or <a href="{{ url_for('insights', team=club.team_id, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">see their trends</a></p>
+<details class="all"{% if request.args.keys()|reject('in', ['season'])|list or not results %} open{% endif %}><summary>All of the numbers, results and players</summary>
+<div class="stage">
+  <div>
+    <header class="top-line">
+      <h1>{{ chip(club) }} {{ club.name }}</h1>
+      {% if record %}<p>Place {{ place }} on the ladder: {{ record.won }} won, {{ record.drawn }} drawn, {{ record.lost }} lost, points difference {{ '%+d'|format(record.difference) }}</p>{% endif %}
+    </header>
+    {% call filter_bar(filters, season_options, round_options, none, positions if g.has_stats else none) %}{{ kept() }}{% endcall %}
+    <ul class="links">
+      <li><a href="{{ url_for('matchup', them=club.team_id, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">Match them up against another team</a></li>
+      <li><a href="{{ url_for('insights', team=club.team_id, season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">See their trends</a></li>
+    </ul>
+    {% if results %}
+  <section class="card">
+    <h2>Results</h2>
+    <div class="scroll bare"><table>
+      <thead><tr><th class="n">Round</th><th>Opponent</th><th>Result</th></tr></thead>
+      <tbody>
+      {% for row in results|reverse %}
+        <tr><td class="n">{{ row.round }}</td><td>{{ 'v' if row.at_home else 'at' }} {{ chip(row.opponent) }}</td><td><a href="{{ url_for('match', match_id=row.match_id) }}">{{ row.result }} {{ row.scored }}–{{ row.conceded }}</a></td></tr>
+      {% endfor %}
+      </tbody>
+    </table></div>
+  </section>
+    {% endif %}
+  </div>
+  <div class="middle">
 {% if results %}
-{{ stat_tiles(tiles, totals) }}
+{% if map %}{{ map_card(map) }}{% endif %}
 <section class="card">
   <h2>Winning and losing margins by round</h2>
   <div class="chart margins" style="--columns:{{ margins|length }}">
@@ -26,13 +71,44 @@
   </div>
   <p class="note">Above the line is a win and below is a loss. A gap is a bye or a draw. Select a column to open the match.</p>
 </section>
-<div class="split">
+<section class="card">
+  <h2>When {{ club.name }} win</h2>
+  {{ records_table(form.records(club.team_id)) }}
+  <p class="note">For and Against are points per game. The top 8 is the ladder for these rounds. Matches at a neutral ground count as home for the side listed first. Small groups swing on one result, so treat fewer than 6 games as a hint.</p>
+</section>
+{% if moments %}
+<section class="card">
+  <h2>When tries come</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th>Minutes</th><th class="n">Scored</th><th class="share-bar" aria-hidden="true"></th><th class="n">Conceded</th><th class="share-bar" aria-hidden="true"></th><th class="n">Average team</th></tr></thead>
+    <tbody>
+    {% for label, scored, conceded, average in moments.periods %}
+      <tr><td>{{ label }}</td>{% for value in (scored, conceded) %}<td class="n strong">{{ '%.2f'|format(value) }}</td><td class="share-bar" aria-hidden="true"><div class="meter{{ ' against' if loop.index == 2 }}"><span style="width:{{ '%.0f'|format(100 * value / moments.top) }}%"></span></div></td>{% endfor %}<td class="n">{{ '%.2f'|format(average) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="note">Tries a game in each ten minutes. One try more or less in a season moves these by about 0.04, so look for runs of high rows and not single ones.</p>
+</section>
+<div class="boards">
+  {% for heading, mark, rows in moments.causes %}
+  <section class="card">
+    <h2>{{ heading }}</h2>
+    <div class="scroll bare"><table>
+      <thead><tr><th>Just before the try</th><th class="n">Tries</th><th class="n">Share</th><th class="n">All teams</th></tr></thead>
+      <tbody>{% for row in rows %}<tr><td>{{ row.label }}</td><td class="n">{{ row.tries }}</td><td class="n"><span{% if row.stands_out %} class="place {{ mark }}"{% endif %}>{{ '%.0f'|format(row.share) }}%</span></td><td class="n">{{ '%.0f'|format(row.league) }}%</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  {% endfor %}
+</div>
+<p class="note">The last thing recorded in the {{ moments.look_back }} seconds before each try that gave the scorers the ball or more tackles. It is a likely cause and not a certain one.</p>
+{% endif %}
+{% if g.has_stats %}
   {% for heading, first, mark, cells in [
     ('Where ' ~ club.name ~ ' threaten', 'Position', 'good', by_position[0]),
     ('Where ' ~ club.name ~ ' leak', 'Opposing', 'poor', by_position[1])] %}
-  <section>
+  <section class="card">
     <h2>{{ heading }}</h2>
-    <div class="scroll"><table>
+    <div class="scroll bare"><table>
       <thead><tr><th>{{ first }}</th>{% for key in position_keys %}<th class="n">{{ stats[key].label }}</th>{% endfor %}</tr></thead>
       <tbody>
       {% for position in positions if position in cells %}
@@ -42,24 +118,10 @@
     </table></div>
   </section>
   {% endfor %}
-</div>
 <p class="note">Per game, with the difference from an average team. The first table is what {{ club.name }} do from each position. The second is what opponents in each position do against them. Players in the same position are added together. Colour marks 15% or more above average, and is left off where an average team would have fewer than 10 in these games or the team has played fewer than 4, because that is too few to judge.</p>
-<section>
-  <h2>Where {{ club.name }} rank</h2>
-  <div class="scroll"><table>
-    <thead><tr><th>Per game</th><th class="n">Own</th><th class="n">Rank</th><th class="n">Opponents'</th><th class="n">Rank</th></tr></thead>
-    <tbody>
-    {% for stat, own, against, size in ranks %}
-      <tr><td>{{ stat.label }}</td>{% for value, rank in (own, against) %}<td class="n">{{ show(stat.key, value, 'game') }}</td><td class="n">{% if rank %}<span class="place{% if rank <= size // 4 %} good{% elif rank > size - size // 4 %} poor{% endif %}">{{ rank }}</span>{% else %}–{% endif %}</td>{% endfor %}</tr>
-    {% endfor %}
-    </tbody>
-  </table></div>
-  <p class="note">1 is always best for {{ club.name }}: most metres made, fewest given up, fewest own errors, most errors by opponents. Blue marks the top quarter and red the bottom quarter of {{ ranks[0][3] }} teams.</p>
-</section>
-<div class="split wide-left">
-  <section>
+  <section class="card">
     <h2>Players{% if filters.position %} used at {{ filters.position|lower }}{% endif %}</h2>
-    <div class="scroll"><table>
+    <div class="scroll bare"><table>
       <thead><tr><th>Player</th><th>Positions played</th><th class="n">Games</th><th class="n">Tries</th><th class="n">Points</th><th class="n">Run metres per game</th><th class="n">Tackles per game</th></tr></thead>
       <tbody>
       {% for row in squad|sort(attribute='games', reverse=true) %}
@@ -68,19 +130,80 @@
       </tbody>
     </table></div>
   </section>
-  <section>
-    <h2>Results</h2>
-    <div class="scroll"><table>
-      <thead><tr><th class="n">Round</th><th>Opponent</th><th>Result</th></tr></thead>
-      <tbody>
-      {% for row in results|reverse %}
-        <tr><td class="n">{{ row.round }}</td><td>{{ 'v' if row.at_home else 'at' }} {{ chip(row.opponent) }}</td><td><a href="{{ url_for('match', match_id=row.match_id) }}">{{ row.result }} {{ row.scored }}–{{ row.conceded }}</a></td></tr>
-      {% endfor %}
-      </tbody>
-    </table></div>
-  </section>
-</div>
+{% endif %}
 {% else %}
 <p class="empty">{{ club.name }} has no games in these rounds.</p>
 {% endif %}
+  </div>
+  <div>
+{% if coming_up %}
+<section class="card">
+  <h2>Coming up</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th class="n">Round</th><th>Opponent</th><th>Day</th><th class="n">Days since last</th></tr></thead>
+    <tbody>{% for row in coming_up %}<tr><td class="n">{{ row.fixture.round }}</td><td>{{ 'v' if row.at_home else 'at' }} <a href="{{ url_for('matchup', us=club.team_id, them=row.opponent) }}">{{ chip(g.teams[row.opponent]) }}</a><br><small>{{ row.fixture.venue or 'Ground not named' }}</small></td><td>{% if row.day %}{{ row.day.strftime('%a') }} {{ row.day.day }} {{ row.day.strftime('%b %Y') }}{% else %}Not set{% endif %}</td><td class="n">{{ row.rest if row.rest is not none else '–' }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% if injuries %}
+<section class="card">
+  <h2>Injured now</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th>Player</th><th>Injury</th><th>Expected back</th></tr></thead>
+    <tbody>{% for row in injuries %}<tr><td>{% if row.player_id %}{{ player_link(row.player_id, row.name, latest_season) }}{% else %}{{ row.name }}{% endif %}</td><td>{{ row.injury }}</td><td>{{ 'Not known' if row.expected_return == 'TBC' else row.expected_return }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+</section>
+{% endif %}
+{% if moves[0] or moves[1] %}
+<section class="card">
+  <h2>Squad changes since {{ latest_season }}</h2>
+  <div class="scroll bare"><table>
+    {% for heading, rows, word in (('Joined', moves[0], 'From'), ('Left', moves[1], 'To')) %}{% if rows %}
+    <thead><tr><th>{{ heading }}</th><th>{{ word }}</th><th class="n">{{ latest_season }} games</th></tr></thead>
+    <tbody>{% for row in rows %}<tr><td>{{ player_link(row.player_id, row.name, latest_season if row.games else none) }}</td><td>{% if row.other %}{{ chip(g.teams[row.other]) }}{% elif word == 'To' %}No NRL squad{% else %}–{% endif %}</td><td class="n">{{ row.games or 0 }}</td></tr>{% endfor %}</tbody>
+    {% endif %}{% endfor %}
+  </table></div>
+  <p class="note">From the squads and injuries NRL.com listed on {{ fetched_on.day }} {{ fetched_on.strftime('%B %Y') }}. A list can lag behind a signing.</p>
+</section>
+{% endif %}
+{% if coaches %}
+<section class="card">
+  <h2>Coaches</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th>Coach</th><th class="n">Games</th><th class="n">Won</th><th class="n">Margin</th></tr></thead>
+    <tbody>{% for row in coaches %}<tr><td>{{ row.coach }}<br><small>{{ row.first.strftime('%b %Y') }}{% if row.first.strftime('%b %Y') != row.last.strftime('%b %Y') %} to {{ row.last.strftime('%b %Y') }}{% endif %}</small></td><td class="n">{{ row.games }}</td><td class="n">{{ '%.0f'|format(100 * row.won / row.games) }}%</td><td class="n">{{ '%+.1f'|format(row.points) }}</td></tr>{% endfor %}</tbody>
+  </table></div>
+  <p class="note">Every season in this data. Margin is the average points difference a match.</p>
+</section>
+{% endif %}
+{% if results and not g.has_stats %}
+{{ ranks_list(club, form) }}
+<p class="note">1 is best: most scored, or fewest conceded.</p>
+{% elif results %}
+{{ stat_tiles(tiles, totals) }}
+<section class="card">
+  <h2>Where {{ club.name }} rank</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th>Per game</th><th class="n">Own</th><th class="n">Rank</th><th class="n">Opponents'</th><th class="n">Rank</th></tr></thead>
+    <tbody>
+    {% for stat, own, against, size in ranks %}
+      <tr><td>{{ stat.label }}</td>{% for value, rank in (own, against) %}<td class="n">{{ show(stat.key, value, 'game') }}</td><td class="n">{% if rank %}<span class="place{% if rank <= size // 4 %} good{% elif rank > size - size // 4 %} poor{% endif %}">{{ rank }}</span>{% else %}–{% endif %}</td>{% endfor %}</tr>
+    {% endfor %}
+    {% for stat, own, own_rank, against, against_rank, size in team_figures %}
+      <tr><td>{{ stat.label }}</td>{% for value, rank in ((own, own_rank), (against, against_rank)) %}<td class="n">{{ show(stat.key, value, 'game') }}</td><td class="n"><span class="place{% if rank <= size // 4 %} good{% elif rank > size - size // 4 %} poor{% endif %}">{{ rank }}</span></td>{% endfor %}</tr>
+    {% endfor %}
+    </tbody>
+  </table></div>
+  <p class="note">1 is always best for {{ club.name }}: most metres made, fewest given up, fewest own errors, most errors by opponents. Blue marks the top quarter and red the bottom quarter of {{ ranks[0][3] }} teams.</p>
+</section>
+{% if moments and moments.penalties %}
+<section class="card">
+  <h2>What they are penalised for</h2>
+  <div class="scroll bare"><table><tbody>{% for row in moments.penalties[:8] %}<tr><td>{{ row.reason }}</td><td class="n strong">{{ row.times }}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endif %}
+{% endif %}
+  </div>
+</div>
+</details>
 {% endblock %}

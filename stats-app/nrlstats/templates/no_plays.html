@@ -1,8 +1,13 @@
 {% extends "base.html" %}
 {% block title %}Plays{% endblock %}
 {% block content %}
+{% if g.source.is_sample %}
 <h1>There are no plays in this data yet</h1>
 <p>The data loaded now has match statistics only. To try the play explorer, load made-up plays for four clubs, then reload this page:</p>
 <pre>python manage.py sample-plays</pre>
 <p>This replaces the data loaded now. <code>python manage.py sample</code> brings the other sample back.</p>
+{% else %}
+<h1>There are no plays in this data yet</h1>
+<p>{{ g.source.name }} does not record plays.{% if real_matches %} To see plays from a real match, <a href="{{ real_matches }}">tag it from video</a>.{% endif %}</p>
+{% endif %}
 {% endblock %}

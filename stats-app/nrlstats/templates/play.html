@@ -7,39 +7,53 @@
 {% block title %}{{ ball.name }}, {{ play.clock|clock }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
 {% block content %}
-<h1>{{ ball.name }} with the ball, {{ play.clock|clock }}</h1>
-<p class="under"><a href="{{ url_for('match', match_id=play.match_id) }}">Round {{ play.round }} against {{ other.name }}</a>
+<div class="stage">
+  <div>
+    <header class="top-line">
+      <h1>{{ ball.name }} with the ball, {{ play.clock|clock }}</h1>
+      <p class="under"><a href="{{ url_for('match', match_id=play.match_id) }}">Round {{ play.round }} against {{ other.name }}</a>
   {% if play.score_for is not none %}<span>Score {{ play.score_for }}–{{ play.score_against }}</span>{% endif %}
   {% if play.tackle %}<span>Tackle {{ play.tackle }}</span>{% endif %}
   {% if play.set_start %}<span>Set started from: {{ play.set_start|lower }}</span>{% endif %}
-  {% if play.result %}<span>Ended in: {{ play.result|lower }}</span>{% endif %}</p>
-{% if play.worth_after is not none %}<p class="worth"><strong>{{ (play.worth_after - play.worth)|points(2) }} points</strong> for {{ ball.name }}. The ball was worth {{ play.worth|points(2) }} before this play and {{ play.worth_after|points(2) }} after it. <a href="{{ url_for('analysis_value', season=play.season) }}">What this means</a></p>{% endif %}
-<section class="card bad">
+  {% if play.result %}<span>Ended in: {{ play.result|lower }}</span>{% endif %}
+  {% if tagged and play.clip_start is not none %}<a href="{{ url_for('tag_match', match_id=play.match_id, at=play.clip_start) }}">Watch it, or correct the tags</a>{% endif %}</p>
+    </header>
+    <section>
+      <h2>The set</h2>
+      <ol class="steps plain">{% for row in set_plays %}<li{% if row.play_id == play.play_id %} class="here" aria-current="true"{% endif %}><a href="{{ url_for('play', play_id=row.play_id) }}">Tackle {{ row.tackle or '–' }}</a> {{ row.player or 'Unknown player' }}, {{ (row.result or 'not recorded')|lower }}{% if row.result in ('Tackle', 'Try') and row.x is not none and row.end_x is not none %}, {{ '%+.0f m'|format(row.end_x - row.x) }}{% endif %}{% if row.line_break %}, line break{% endif %}{% if row.worth_after is not none %} <span class="flag">{{ (row.worth_after - row.worth)|points }} points</span>{% endif %}</li>{% endfor %}</ol>
+    </section>
+  </div>
+  <div class="middle">
+<section class="card of-field">
   {% call field('This play drawn on the field. The steps are listed below.') %}
   {% for action in actions if action.type in ('pass', 'run', 'kick', 'restart', 'goal', 'error', 'penalty') %}<g data-value="{{ action|sentence }}" data-label="Step {{ action.number }}">{{ mark(action, action.type == 'error', action.type in ('pass', 'run', 'kick', 'restart', 'goal')) }}</g>{% endfor %}
   {% endcall %}
   <p class="legend"><span class="key stroke pass"></span>Pass <span class="key stroke run"></span>Run <span class="key stroke kick"></span>Kick <span class="key marked bad"></span>Error</p>
+  <nav class="stepper" aria-label="The set">
+    {% if place %}<a href="{{ url_for('play', play_id=set_plays[place - 1].play_id) }}" data-key="ArrowLeft">Previous</a>{% endif %}
+    <span>Play {{ place + 1 }} of {{ set_plays|length }} in the set</span>
+    {% if place + 1 < set_plays|length %}<a href="{{ url_for('play', play_id=set_plays[place + 1].play_id) }}" data-key="ArrowRight">Next</a>{% endif %}
+  </nav>
   {{ save_button([play.play_id], ball.name ~ " play, tackle " ~ (play.tackle or "–")) }}
-  {% if has_look(play.play_id) %}<p><a class="more" href="{{ url_for('similar', play_id=play.play_id) }}">Find similar plays</a> &nbsp; <a class="more" href="{{ url_for('practice_play', play_id=play.play_id) }}">Defend this play</a></p>{% endif %}
+  {% if has_look(play.play_id) %}<p><a class="more" href="{{ url_for('similar', play_id=play.play_id) }}">Find similar plays</a>{% if has_places(play.play_id) %} &nbsp; <a class="more" href="{{ url_for('practice_play', play_id=play.play_id) }}">Defend this play</a>{% endif %}</p>{% endif %}
 </section>
-<div class="split">
-  <section>
-    <h2>What happened</h2>
-    <ol class="steps">{% for action in actions %}<li>{{ chip(g.teams[action.team_id]) }} {{ action|sentence }}</li>{% endfor %}</ol>
-  </section>
-  <section>
-    <h2>The set</h2>
-    <ol class="steps plain">{% for row in set_plays %}<li{% if row.play_id == play.play_id %} class="here" aria-current="true"{% endif %}><a href="{{ url_for('play', play_id=row.play_id) }}">Tackle {{ row.tackle or '–' }}</a> {{ row.player or 'Unknown player' }}, {{ (row.result or 'not recorded')|lower }}{% if row.result in ('Tackle', 'Try') and row.x is not none and row.end_x is not none %}, {{ '%+.0f m'|format(row.end_x - row.x) }}{% endif %}{% if row.line_break %}, line break{% endif %}{% if row.worth_after is not none %} <span class="flag">{{ (row.worth_after - row.worth)|points }} points</span>{% endif %}</li>{% endfor %}</ol>
-  </section>
-</div>
 {% for found in evidence %}
-<section>
+<section class="card">
   <h2>What was different: {{ found.action|sentence }}</h2>
-  <div class="scroll narrow-table"><table>
+  <div class="scroll bare"><table>
     <thead><tr><th>At the time</th><th class="n">This play</th><th class="n">{{ found.action.player }}'s usual</th></tr></thead>
     <tbody>{% for row in found.rows %}<tr><td>{{ row.label }}</td><td class="n">{{ row.here }}{% if row.higher %} <span class="flag">higher</span>{% endif %}</td><td class="n">{{ row.usual }}</td></tr>{% endfor %}</tbody>
   </table></div>
   <p class="note">{% if found.guesses %}<strong>Possible reason, a guess:</strong> {{ found.guesses|join(', and ') }}. {% elif found.action.type != 'run' %}Nothing recorded was clearly different from usual. {% endif %}{% if found.action.reason %}{{ 'The tagger' if found.action.reason_by == 'tagger' else 'The app' }} marked the reason as “{{ found.action.reason|lower }}”. {% endif %}Usual is the average over {{ found.n }} other times this season.</p>
 </section>
 {% endfor %}
+  </div>
+  <div>
+    <section class="card answer">
+      <h2>What happened</h2>
+      <ol class="steps">{% for action in actions %}<li>{{ chip(g.teams[action.team_id]) }} {{ action|sentence }}</li>{% endfor %}</ol>
+      {% if play.worth_after is not none %}<p class="worth"><strong>{{ (play.worth_after - play.worth)|points(2) }} points</strong> for {{ ball.name }}. The ball was worth {{ play.worth|points(2) }} before this play and {{ play.worth_after|points(2) }} after it. <a href="{{ url_for('analysis_value', season=play.season) }}">What this means</a></p>{% endif %}
+    </section>
+  </div>
+</div>
 {% endblock %}

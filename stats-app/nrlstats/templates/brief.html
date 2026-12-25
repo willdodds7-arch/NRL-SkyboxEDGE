@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip with context %}
+{% from "_brief.html" import calls, card, how_sure with context %}
+{% block title %}{{ us.name }} v {{ them.name }}{% endblock %}
+{% block content %}
+<div class="simple" data-team="{{ us.team_id }}" data-game="{{ us.name }} v {{ them.name }}" data-address="{{ url_for('home', us=us.team_id, them=them.team_id) }}">
+  <header class="ask">
+    <h1>How to beat the {{ them.name }}</h1>
+    {% if coming %}<p><strong>You play them in round {{ coming.round }}{% if start_words(coming) %}, {{ start_words(coming) }}{% endif %}{% if coming.venue %}, at {{ coming.venue }}{% endif %}.</strong></p>{% endif %}
+    {% for team, played in new %}<p>The {{ team.name }} are new and {{ "have only played %d game%s"|format(played, "" if played == 1 else "s") if played else "haven't played yet" }}, so {{ "there isn't enough on how they play as a team. These tips look at the players they've signed" if team.team_id == them.team_id else "the player tips use who you've signed" }}.</p>{% endfor %}
+    {% if games or met %}<p>{% if place and games %}They {{ "finished" if over else "are" }} {{ place }} in {{ filters.season }} and {{ "won" if over else "have won" }} {{ games|selectattr('result', 'equalto', 'Won')|list|length }} of {{ games|length }} games{% endif %}.{% if met %} You last played them in {{ met.date[:4] }}: <a href="{{ url_for('match', match_id=met.match_id) }}">{{ {'Won': 'won', 'Lost': 'lost', 'Drew': 'drew'}[met.result] }} {{ met.scored }}–{{ met.conceded }}</a>.{% endif %}</p>{% endif %}
+    <p class="swap"><a href="{{ url_for('home', us=us.team_id) }}">Pick another opponent</a> <a href="{{ url_for('home', us=them.team_id, them=us.team_id) }}">See how they'd beat you</a></p>
+  </header>
+  {% if lean %}{% set percent = (100 * lean.chance)|round|int %}
+  <section class="lean-card" style="--us:{{ us.colour }};--them:{{ them.colour }}">
+    <h2>{{ lean_words(lean.chance, us.name, them.name) }}</h2>
+    <div class="lean-bar" role="img" aria-label="{{ us.name }} {{ percent }}%, {{ them.name }} {{ 100 - percent }}%"><i style="width:{{ percent }}%"></i><i></i></div>
+    <p class="ends"><span>{{ us.name }} {{ percent }}%</span><span>{{ them.name }} {{ 100 - percent }}%</span></p>
+    {% if not is_next %}<p>This is if you played {{ "there " if coming }}with today's squads. It'll change before then.</p>{% endif %}
+    <ul>{% for reason in lean.reasons %}<li>{{ reason }}.</li>{% endfor %}</ul>
+    <p class="odds">{{ record_words(lean) }}</p>
+  </section>
+  {% endif %}
+  {% if not enough %}
+  <p class="empty">It's too early to say. Both teams need at least {{ fewest }} games in {{ filters.season }}.</p>
+  {% else %}
+  <section>
+    <h2>Do this</h2>
+    {% if plan %}{{ calls(plan, 'do') }}{% endif %}
+    {% if plan|length < 3 %}<p class="plain">{{ "Nothing else about them" if plan else "Nothing about them" }} stands out as a weakness{{ " yet" if not games }}.</p>{% endif %}
+  </section>
+  <section>
+    <h2>Watch out for this</h2>
+    {% if watch %}{{ calls(watch, 'watch') }}{% endif %}
+    {% if watch|length < 3 %}<p class="plain">{{ "Nothing else about them" if watch else "Nothing about them" }} stands out as a danger{{ " yet" if not games }}.</p>{% endif %}
+  </section>
+  {% if let_in %}{% set top = let_in|map(attribute=1)|max %}{% set widest = [top, let_in|map(attribute=2)|max]|max %}
+  <section>
+    <h2>Where they let in tries</h2>
+    <p>They let in {{ let_in|sum(attribute=1) }} tries. An average team lets in {{ '%.0f'|format(let_in|sum(attribute=2)) }}. {% if leak %}One spot stands out, and it's the first tip.{% else %}No one spot stands out, so don't chase one player or position.{% endif %}</p>
+    <ul class="let-in">
+      {% for name, own, usual in let_in %}
+      <li><span>{{ name }}</span><span class="track"><i style="width:{{ '%.1f'|format(100 * own / widest) }}%"></i><b style="left:{{ '%.1f'|format(100 * usual / widest) }}%"></b></span><strong>{{ own }}</strong><small>average {{ '%.0f'|format(usual) }}</small></li>
+      {% endfor %}
+    </ul>
+    <p class="plain">Tries they let in during {{ filters.season }}, by who scored them. The mark on each bar is an average team. We left out which side of the field, left or right, because that changed too much from one half of a season to the next to trust.</p>
+  </section>
+  {% endif %}
+  {% if line_ups[0] and line_ups[1] %}
+  <section>
+    <h2>{{ "The named sides" if named else "Likely sides" }}</h2>
+    <table class="sides">
+      <thead><tr><th scope="col">{{ us.name }}</th><th scope="col"><span class="hidden-words">Number</span></th><th scope="col">{{ them.name }}</th></tr></thead>
+      <tbody>{% for number in range(1, 18) if number in line_ups[0] or number in line_ups[1] %}<tr>{% for side in line_ups %}{% if loop.index == 2 %}<th scope="row">{{ number }}</th>{% endif %}<td>{% if number in side %}{{ side[number][1] }}{% if side[number][3] %}<small>{{ side[number][3] }}</small>{% endif %}{% else %}–{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table>
+    {% if not named %}<p class="plain">Our best guess until the teams are named. In past seasons a guess like this had about 9 of the 13 starters right in round 1, and 11 later in the season.</p>{% endif %}
+  </section>
+  {% endif %}
+  {% if sidelined or left or joined %}
+  <section>
+    <h2>Who they've lost and signed</h2>
+    <ul class="team-news">
+      {% for words, rows in (("Injured, with no return in time", sidelined), ("Gone", left), ("New", joined)) if rows %}
+      <li><strong>{{ words }}</strong> {% for row in rows[:6] %}{{ row.name }}{% if words.startswith('Injured') %} ({{ row.injury|lower }}){% elif row.other %} ({{ "to" if words == "Gone" else "from" }} the {{ g.teams[row.other].name }}){% endif %}{{ ", " if not loop.last }}{% endfor %}{% if rows|length > 6 %} and {{ rows|length - 6 }} more{% endif %}</li>
+      {% endfor %}
+    </ul>
+    <p class="plain">From NRL.com on {{ fetched_on.day }} {{ fetched_on.strftime('%B %Y') }}. The tips above leave out anyone who's gone or injured.{% if joined or left %} Only players with 10 or more games in {{ filters.season }} are listed, and the newest signings may be missing.{% endif %}</p>
+  </section>
+  {% endif %}
+  {% if lately %}
+  <section>
+    <h2>{{ "What changed late in %d"|format(filters.season) if over else "What's changed with them lately" }}</h2>
+    {{ calls(lately, 'news') }}
+  </section>
+  {% endif %}
+  <section class="next">
+    <a class="button" href="{{ url_for('team', team_id=them.team_id, season=filters.season) }}">More about the {{ them.name }}</a>
+    <a href="{{ url_for('matchup', us=us.team_id, them=them.team_id, season=filters.season) }}">Compare every position</a>
+    <button type="button" class="link" data-copy-plan hidden>Copy this plan to send</button>
+    <button type="button" class="link" data-print hidden>Print this page</button>
+  </section>
+  {{ how_sure(ahead) }}
+  {% endif %}
+</div>
+{% endblock %}

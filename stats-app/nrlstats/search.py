@@ -56,6 +56,8 @@ class Term:
             inner = self.act
             if self.by:
                 inner += f" AND {self.by.sql(self.who)}"
+            # The plus signs stop SQLite from reading every action of that type for each play.
+            inner = inner.replace("a.type ", "+a.type ")
             clauses.append(f"EXISTS (SELECT 1 FROM play_actions a WHERE a.play_id = {{p}}.play_id AND {inner})")
             values += [*self.act_values, *(self.by.values if self.by else ())]
         clause = " AND ".join(clauses)

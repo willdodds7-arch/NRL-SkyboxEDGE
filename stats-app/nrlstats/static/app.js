@@ -1,10 +1,12 @@
-// The site works without this file. It adds three conveniences: filters that apply as
-// soon as they change, arrow keys for next and previous, and values shown over the charts.
+// The site works without this file. It adds conveniences: filters that apply as soon as they
+// change, arrow keys for next and previous, values shown over the charts, and a light and dark switch.
 // Events are handled on the document, so content added later works too.
 
 document.documentElement.classList.add("js");
 
 document.addEventListener("change", (event) => {
+  // In the draw, a round or a team: choosing one clears the other.
+  if (event.target.matches(".draw-by select")) for (const other of event.target.form.elements) if (other !== event.target && other.matches("select")) other.value = "";
   if (event.target.matches("form[data-autosubmit] select")) event.target.form.requestSubmit();
 });
 
@@ -44,7 +46,92 @@ document.addEventListener("pointerover", showTip);
 document.addEventListener("focusin", showTip);
 document.addEventListener("focusout", () => { tip.hidden = true; });
 
-for (const button of document.querySelectorAll("[data-print]")) {
-  button.hidden = false;
-  button.addEventListener("click", () => print());
+// Light or dark follows the computer until the reader picks one, which this browser then remembers.
+const root = document.documentElement;
+const themeSwitch = document.querySelector("[data-theme-switch]");
+const isDark = () => (root.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
+const nameSwitch = () => { themeSwitch.textContent = isDark() ? "Light mode" : "Dark mode"; };
+themeSwitch.hidden = false;
+themeSwitch.addEventListener("click", () => {
+  root.dataset.theme = isDark() ? "light" : "dark";
+  try { localStorage.theme = root.dataset.theme; } catch { /* storage is blocked, so it lasts for this page only */ }
+});
+new MutationObserver(nameSwitch).observe(root, { attributeFilter: ["data-theme"] });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", nameSwitch);
+nameSwitch();
+
+function showPrint() { for (const button of document.querySelectorAll("[data-print]")) button.hidden = false; }
+document.addEventListener("drawn", showPrint);
+document.addEventListener("click", (event) => { if (event.target.closest("[data-print]")) print(); });
+showPrint();
+
+// The last game someone looked up is offered on the page for picking a team. Pages can be swapped without a reload, hence the event.
+function lastGame() {
+  try {
+    const game = document.querySelector("[data-game]");
+    if (game) localStorage.game = JSON.stringify([game.dataset.game, game.dataset.address]);
+    const offer = document.querySelector("[data-last-game]");
+    const [words, address] = JSON.parse(localStorage.game ?? "[]");
+    if (!offer || !address) return;
+    offer.firstElementChild.textContent = `Carry on with ${words}`;
+    offer.firstElementChild.setAttribute("href", address);
+    offer.hidden = false;
+  } catch { /* storage is blocked, so there is nothing to offer */ }
 }
+document.addEventListener("drawn", lastGame);
+lastGame();
+
+// Your team is remembered, so the site opens on your next game. "Change" still leads to the list of teams.
+function yourTeam() {
+  try {
+    const team = document.querySelector("[data-team]")?.dataset.team;
+    if (team) localStorage.team = team;
+    if (!localStorage.team) return;
+    // In the draw, your games are marked, and open as your plan even when you are the away side.
+    for (const game of document.querySelectorAll("a[data-home]")) {
+      const { home, away } = game.dataset;
+      if (![home, away].includes(localStorage.team)) continue;
+      game.classList.add("yours");
+      if (away === localStorage.team) game.setAttribute("href", `/?us=${encodeURIComponent(away)}&them=${encodeURIComponent(home)}`);
+    }
+    for (const link of document.querySelectorAll('.brand[href="/"], .top nav > a[href="/"]')) link.setAttribute("href", `/?us=${encodeURIComponent(localStorage.team)}`);
+  } catch { /* storage is blocked, so the team is asked for each time */ }
+}
+document.addEventListener("drawn", yourTeam);
+yourTeam();
+try {
+  const arrived = location.pathname === "/" && !location.search && !document.referrer.startsWith(location.origin);
+  if (arrived && localStorage.team && !document.querySelector('script[src="preview.js"]')) location.replace(`/?us=${encodeURIComponent(localStorage.team)}`);
+} catch { /* storage is blocked */ }
+
+// Puts a plan's headlines on the clipboard, short enough for a message.
+function planWords() {
+  const lines = [...document.querySelectorAll(".simple h1")].map((title) => title.textContent.trim());
+  for (const section of document.querySelectorAll(".simple section")) {
+    const tips = [...section.querySelectorAll(".do h3, .watch h3")].map((tip) => `- ${tip.textContent.trim()}`);
+    if (tips.length) lines.push("", section.querySelector("h2").textContent.trim(), ...tips);
+  }
+  return lines.join("\n");
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* not allowed here, so try the older way */ }
+  const box = document.createElement("textarea");
+  box.value = text;
+  box.style.cssText = "position: fixed; opacity: 0";
+  document.body.append(box);
+  box.select();
+  const done = document.execCommand("copy");
+  box.remove();
+  return done;
+}
+const showCopy = () => { for (const button of document.querySelectorAll("[data-copy-plan]")) button.hidden = false; };
+document.addEventListener("drawn", showCopy);
+showCopy();
+document.addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-copy-plan]");
+  if (button) button.textContent = await copy(planWords()) ? "Copied. Paste it into a message" : "This browser won't let us copy";
+});
+
+document.addEventListener("click", (event) => {
+  for (const menu of document.querySelectorAll(".more-pages[open]")) if (!menu.contains(event.target) || event.target.closest("a")) menu.open = false;
+});

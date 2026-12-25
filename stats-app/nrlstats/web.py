@@ -2,15 +2,24 @@
 
 import math
 import sqlite3
+from datetime import date
+from functools import wraps
+from itertools import groupby
 from pathlib import Path
 
 from flask import Flask, abort, g, render_template, request, url_for
+from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
-from . import analysis_pages, antistrat_pages, insights, matchup, play_pages, playbook_pages, queries, search_pages
+from . import analysis_pages, antistrat_pages, brief, conditions, draw, form, insights, lineups, matchup, moments, news, play_pages, playbook_pages, prediction, queries, search_pages, tag_pages
+from .importer import ImportFailed
 from .queries import Filters
-from .stats import MODES, POSITIONS, STATS, format_value
+from .stats import MODES, POSITIONS, STATS, TEAM_STATS, format_value
+from .tagged import Store
 
 PAGE_SIZE = 50
+REAL_MATCHES = "/real/tag"  # where the side for real matches starts
+FINALS_WEEKS = 4
+TOP_CHANGES = 6  # in plain words, before the full list
 MIN_GAMES = [1, 3, 5, 10, 15, 20]
 
 HEADLINE_BOARDS = [("tries", "total"), ("run_metres", "game"), ("tackles", "game"), ("try_assists", "total")]
@@ -27,20 +36,43 @@ RANKINGS = {"players": "Players", "teams": "Teams", "conceded": "Teams, by what 
 CHARTABLE = [key for key, stat in STATS.items() if not stat.is_rate]
 
 
-def create_app(db_path):
+def create_site(db_path, real):
+    """The whole site: the app on the data in `db_path`, and the same app again under /real, on the
+    matches tagged in the folder `real`. Each has its own database, so the two never mix."""
+    site, store = create_app(db_path), Store(real)
+    site.config["REAL_MATCHES"] = REAL_MATCHES
+    tagged = site.extensions["tagged"] = create_app(store.db_path, store)
+    site.wsgi_app = DispatcherMiddleware(site.wsgi_app, {"/real": tagged.wsgi_app})
+    return site
+
+
+def create_app(db_path, store=None):
+    """The app on one database. With a `store` of tagged matches, it also has the tagging pages."""
     app = Flask(__name__)
     db_path = Path(db_path)
+    if store:
+        app.extensions["store"] = store
+        tag_pages.add_to(app, store)
 
     @app.before_request
     def open_database():
-        if request.endpoint == "static":
+        if request.endpoint in ("static", *tag_pages.ENDPOINTS):
             return None
+        if store:
+            try:
+                store.refresh()
+            except ImportFailed as problem:
+                return render_template("no_data.html", problems=problem.errors[:10]), 500
         if not db_path.exists():
             return render_template("no_data.html"), 503
         g.db = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
         g.db.row_factory = sqlite3.Row
+        g.store = store
         g.source = queries.source(g.db)
         g.seasons = queries.seasons(g.db)
+        g.has_stats = queries.has_stats(g.db)
+        g.has_draw = draw.season_of(g.db) is not None
+        g.has_conditions = queries.has_conditions(g.db)
         g.teams = {row["team_id"]: row for row in queries.teams(g.db)}
         return None
 
@@ -52,18 +84,22 @@ def create_app(db_path):
 
     @app.context_processor
     def shared():
-        return {"positions": POSITIONS, "stats": STATS, "modes": MODES}
+        return {"positions": POSITIONS, "stats": STATS, "modes": MODES, "tagged": store,
+                "real_matches": app.config.get("REAL_MATCHES")}
 
     app.jinja_env.filters["ink"] = readable_ink
-    app.jinja_env.globals.update(show=show, page_link=page_link, team_rows=team_rows)
+    app.jinja_env.globals.update(show=show, page_link=page_link, team_rows=team_rows, round_words=round_words, possessive=brief.possessive, start_words=draw.start_words, clock=draw.clock, lean_words=lean_words, record_words=record_words, team_stats=TEAM_STATS, minute_mark=minute_mark)
 
     app.add_url_rule("/", "home", home)
+    app.add_url_rule("/draw", "draw", draw_page)
+    app.add_url_rule("/season", "season", season_page)
     app.add_url_rule("/leaderboards", "leaderboards", leaderboards)
     app.add_url_rule("/players", "players", players)
     app.add_url_rule("/players/<player_id>", "player", player)
     app.add_url_rule("/teams", "teams", teams)
     app.add_url_rule("/teams/<team_id>", "team", team)
     app.add_url_rule("/insights", "insights", insights_page)
+    app.add_url_rule("/conditions", "conditions", conditions_page)
     app.add_url_rule("/matchup", "matchup", matchup_page)
     app.add_url_rule("/matches/<match_id>", "match", match)
     play_pages.add_to(app, read_filters, filter_context, read_page)
@@ -119,8 +155,37 @@ def team_rows(team_ids):
     return [g.teams[team_id] for team_id in team_ids.split(",")]
 
 
+def round_words(game):
+    """What a match's round is called, such as "Round 4" or "Grand final"."""
+    if game["stage"] == "regular":
+        return f"Round {game['round']}"
+    week = queries.finals_rounds(g.db, game["season"]).index(game["round"]) + 1
+    return "Grand final" if week == FINALS_WEEKS else f"Finals week {week}"
+
+
+def needs_stats(page):
+    """For pages about players: says so when the source has results only."""
+    @wraps(page)
+    def checked(*args, **kwargs):
+        return page(*args, **kwargs) if g.has_stats else render_template("results_only.html")
+    return checked
+
+
+def minute_mark(clock):
+    return f"{clock // 60}'"
+
+
+def body_words(person):
+    """Height, weight and age, as far as they are known."""
+    words = [f"{person['height']} cm" if person["height"] else "", f"{person['weight']} kg" if person["weight"] else ""]
+    if person["born"]:
+        born, today = date.fromisoformat(person["born"]), date.today()
+        words.append(f"aged {today.year - born.year - ((today.month, today.day) < (born.month, born.day))}")
+    return ", ".join(filter(None, words))
+
+
 def show(key, value, mode="total"):
-    return format_value(STATS[key], value, mode)
+    return format_value(STATS.get(key) or TEAM_STATS[key], value, mode)
 
 
 def readable_ink(colour):
@@ -147,21 +212,106 @@ def axis_top(value):
 # --- pages -------------------------------------------------------------------
 
 def home():
+    """Pick your team, pick who you play, and see the few things that matter."""
+    store = g.get("store")
     filters = read_filters(team=False, position=False)
-    latest = queries.matches(
-        g.db, Filters(filters.season, filters.last_round, filters.last_round))
+    us = read_choice("us", g.teams, None)
+    them = read_choice("them", [team_id for team_id in g.teams if team_id != us], None) if us else None
+    if store or not g.has_stats:
+        return season_page()  # results alone, or a few tagged matches, are too little to advise from
+    if not them:
+        return render_template("pick.html", us=g.teams.get(us), next=news.next_game(g.db, us, date.today()) if us else None, **filter_context(filters))
+    squads = {team_id: news.available(g.db, team_id) for team_id in (us, them)}
+    ahead = "season" not in request.args and None not in squads.values()  # about the next match, not an old season
+    if "season" not in request.args:
+        filters = brief.latest(g.db, g.seasons, us, them)
+    found = brief.Brief(g.db, filters, ahead)
+    new = [g.teams[team_id] for team_id in (us, them) if ahead and not brief.settled(g.db, g.seasons, team_id)]
+    enough = all(len(found.season.games.get(team_id, [])) >= brief.FEWEST_GAMES or g.teams[team_id] in new for team_id in (us, them))
+    joined, left = news.moves(g.db, them) if ahead else ([], [])
+    coming = news.next_meeting(g.db, us, them)
+    lean = next_line(g.db, us, them, coming) if ahead else None
+    is_next = coming is not None and all(each and each[0].fixture["round"] == coming["round"] for each in (news.coming_up(g.db, team_id, limit=1) for team_id in (us, them)))
+    plan, watch = found.match_up(us, them) if enough else ([], [])
+    table = queries.ladder(g.db, filters)
+    games = [team_result(row, them) for row in queries.matches(g.db, filters, them)]
+    return render_template(
+        "brief.html", us=g.teams[us], them=g.teams[them], plan=plan, watch=watch, enough=enough, fewest=brief.FEWEST_GAMES,
+        new=[(team, len(queries.matches(g.db, all_rounds(g.seasons[0]), team["team_id"]))) for team in new], ahead=ahead, sidelined=news.sidelined(g.db, them) if ahead else [], fetched_on=news.fetched_on(g.db),
+        joined=[row for row in joined if (row["games"] or 0) >= brief.REGULAR], left=[row for row in left if row["games"] >= brief.REGULAR],
+        let_in=found.tries_let_in(them) if enough else [], coming=coming, lean=lean, is_next=is_next,
+        line_ups=[found.line_up(us), found.line_up(them)], named=lean is not None and lean.is_named,
+        lately=found.changes(them) if enough else [], leak=any(point.kind == "tries" for point in plan),
+        place=next((brief.nth(n) for n, row in enumerate(table, start=1) if row["team_id"] == them), None), games=games,
+        over=len(queries.finals_rounds(g.db, filters.season)) == FINALS_WEEKS,
+        met=next((team_result(row, us) for row in queries.meetings(g.db, us, them)), None), **filter_context(filters))
+
+
+def all_rounds(season):
+    return Filters(season["season"], season["first_round"], season["last_round"])
+
+
+def next_line(db, us, them, fixture):
+    """The prediction for a match between two teams, at the ground of the fixture if there is one."""
+    return prediction.for_match(db, us, them, draw.at_home(db, fixture, us) if fixture else None)
+
+
+def draw_page():
+    season = draw.season_of(g.db) or abort(404)
+    games = draw.games(g.db, season)
+    rounds = range(min(game.round for game in games), max(game.round for game in games) + 1)
+    team = read_choice("team", g.teams, None)
+    number = request.args.get("round", type=int)
+    coming = [game for game in games if not game.match]
+    if number not in rounds:
+        number = coming[0].round if coming else rounds[-1]
+    if team:
+        own = {game.round: game for game in games if team in (game.home, game.away)}
+        return render_template("draw.html", year=season, rounds=rounds, round=number, team=g.teams[team], leans={},
+                               by_round=[(each, own.get(each)) for each in rounds])
+    listed = [game for game in games if game.round == number]
+    leans = {}
+    for game in listed:
+        first = [next(each for each in coming if team_id in (each.home, each.away)) for team_id in (game.home, game.away)] if not game.match else []
+        if first and all(each == game for each in first):
+            fixture = news.next_meeting(g.db, game.home, game.away)
+            leans[game.round, game.home] = next_line(g.db, game.home, game.away, fixture)
+    playing = {team_id for game in listed for team_id in (game.home, game.away)}
+    return render_template(
+        "draw.html", year=season, rounds=rounds, round=number, team=None, leans={key: lean for key, lean in leans.items() if lean},
+        days=[(day, list(group)) for day, group in groupby(listed, key=lambda game: game.start and game.start.date())],
+        resting=[each for each in g.teams.values() if each["team_id"] not in playing])
+
+
+def lean_words(chance, us, them):
+    """Such as "Panthers more likely, 64%"."""
+    percent = round(100 * max(chance, 1 - chance))
+    return "Too close to call" if percent <= 52 else f"{us if chance > 0.5 else them} more likely, {percent}%"
+
+
+def record_words(lean):
+    return (f"This way of picking got {100 * lean.right:.0f} winners in every 100 over {lean.matches} games it hadn't seen."
+            f" The ladder alone got {100 * lean.ladder_right:.0f}.")
+
+
+def season_page():
+    filters = read_filters(team=False, position=False)
+    games = queries.matches(g.db, filters)
+    rounds = [(round_words(each[0]), each) for _, group in groupby(games, key=lambda row: row["round"]) if (each := list(group))][::-1]
     boards = [
         (STATS[key], mode, queries.leaderboard(g.db, filters, STATS[key], mode, limit=5)[0])
         for key, mode in HEADLINE_BOARDS
-    ]
+    ] if g.has_stats else []
     return render_template(
-        "home.html", boards=boards, latest=latest, ladder=queries.ladder(g.db, filters)[:8],
+        "season.html", rounds=rounds, map=play_pages.field_map(filters, [("", "", "by all teams", {})]), boards=boards, ladder=queries.ladder(g.db, filters)[:None if not g.has_stats else 8],
         **filter_context(filters))
 
 
+@needs_stats
 def leaderboards():
     filters = read_filters()
-    stat = STATS[read_choice("stat", STATS, "run_metres")]
+    recorded = queries.recorded(g.db)
+    stat = STATS[read_choice("stat", recorded, "run_metres")]
     by = read_choice("by", RANKINGS, "players")
     modes = {key: label for key, label in MODES.items() if by == "players" or key != "80"}
     mode = "total" if stat.is_rate else read_choice("mode", modes, "game")
@@ -174,12 +324,14 @@ def leaderboards():
     page = read_page()
     rows, total = queries.leaderboard(
         g.db, filters, stat, mode, by, min_games, PAGE_SIZE, (page - 1) * PAGE_SIZE)
+    top = rows if page == 1 else queries.leaderboard(g.db, filters, stat, mode, by, min_games, 1)[0]
     return render_template(
-        "leaderboards.html", rows=rows, total=total, page=page, page_size=PAGE_SIZE,
+        "leaderboards.html", stats=recorded, rows=rows, top=max((row["value"] or 0 for row in top), default=0), total=total, page=page, page_size=PAGE_SIZE,
         stat=stat, mode=mode, mode_options=modes, by=by, rankings=RANKINGS, min_games=min_games,
         min_games_options=MIN_GAMES, **filter_context(filters))
 
 
+@needs_stats
 def players():
     filters = read_filters()
     search = request.args.get("q", "").strip()[:60]
@@ -190,10 +342,13 @@ def players():
         search=search, **filter_context(filters))
 
 
+@needs_stats
 def player(player_id):
     person = queries.player(g.db, player_id) or abort(404)
     filters = read_filters(team=False)
-    chart_stat = STATS[read_choice("stat", CHARTABLE, "run_metres")]
+    recorded = queries.recorded(g.db)
+    chartable = [key for key in CHARTABLE if key in recorded]
+    chart_stat = STATS[read_choice("stat", chartable, "run_metres")]
     log = queries.player_log(g.db, filters, player_id)
     position = filters.position or queries.main_position(g.db, filters, player_id)
     needed = insights.MIN_GAMES
@@ -201,9 +356,11 @@ def player(player_id):
     if position:
         ratings = queries.position_ratings(g.db, filters, position, PROFILE, needed)
         profile, group_size = ratings.get(player_id, {}), len(ratings)
+    points = brief.player_points(profile, position) if position else []
     return render_template(
-        "player.html", person=person, log=log, position=position, profile=profile,
-        group_size=group_size, needed=needed, chart_stat=chart_stat, chartable=CHARTABLE,
+        "player.html", person=person, points=points, map=play_pages.field_map(
+            filters, [("", "", f"by {person['name']}", {"player": player_id})]), log=log, position=position, profile=profile,
+        group_size=group_size, needed=needed, chart_stat=chart_stat, chartable=chartable, profile_words=body_words(person),
         tiles=PLAYER_TILES, totals=queries.summary(g.db, filters, PLAYER_TILES, player_id=player_id),
         history=queries.player_seasons(g.db, player_id),
         chart=columns_by_round(filters, log, chart_stat.key), **filter_context(filters))
@@ -239,15 +396,26 @@ def team(team_id):
     place = next((n for n, row in enumerate(table, start=1) if row["team_id"] == team_id), None)
     squad_filters = Filters(filters.season, filters.first_round, filters.last_round, team_id, filters.position)
     squad, _ = queries.player_list(g.db, squad_filters, limit=200)
+    # Early in a new season the short answer stays on the last one that says enough.
+    short_filters = filters
+    if len(results) < brief.FEWEST_GAMES and filters.season == g.seasons[0]["season"] and brief.settled(g.db, g.seasons, team_id):
+        short_filters = brief.latest(g.db, g.seasons, team_id)
+    found = brief.Brief(g.db, short_filters)
     return render_template(
-        "team.html", club=club, results=results, margins=margins, top=top, place=place,
-        record=table[place - 1] if place else None, squad=squad, tiles=TEAM_TILES,
+        "team.html", club=club, short_season=short_filters.season, short={
+            "good": [point for point in (found.try_point(team_id, allowed=False, advise=False), *found.sides(team_id, True, advise=False)) if point][:brief.SHOWN],
+            "poor": [point for point in (found.try_point(team_id, allowed=True, advise=False), *found.sides(team_id, False, advise=False)) if point][:brief.SHOWN],
+            "lately": found.changes(team_id)} if g.has_stats else None, map=play_pages.field_map(filters, play_pages.team_sides(team_id)), results=results, margins=margins, top=top, place=place,
+        record=table[place - 1] if place else None, squad=squad, tiles=TEAM_TILES, form=form.Form(g.db, filters.only_rounds()),
+        team_figures=queries.team_averages(g.db, filters, team_id), **moments_of(filters, team_id),
         ranks=queries.team_ranks(g.db, filters, team_id, SCOUTING),
         by_position=[
             queries.by_position(g.db, filters, team_id, BY_POSITION, conceded=conceded)
             for conceded in (False, True)],
         position_keys=BY_POSITION,
         totals=queries.summary(g.db, filters.only_rounds(), TEAM_TILES, team_id=team_id),
+        coming_up=news.coming_up(g.db, team_id), injuries=news.injuries(g.db, team_id), moves=news.moves(g.db, team_id),
+        coaches=news.coaches(g.db, team_id), latest_season=news.latest_season(g.db), fetched_on=news.fetched_on(g.db),
         **filter_context(filters))
 
 
@@ -269,33 +437,65 @@ def insights_page():
     filters = read_filters(position=False)
     season = insights.Season(g.db, filters)
     chosen = [filters.team] if filters.team else list(season.games)
-    # Early signs would swamp the page for the whole league, so they need a team.
-    trends = [change for team_id in chosen
-              for change in season.recent_changes(team_id, trends_only=not filters.team)]
-    trends.sort(key=lambda change: (not change.is_trend, -change.strength))
-    compared = sum(
-        len(insights.TOPICS) for team_id in chosen
-        if len(season.games.get(team_id, [])) >= insights.RECENT + insights.MIN_GAMES)
+    changes = sorted((change for team_id in chosen for change in season.changes(team_id)), key=lambda change: change.order)
+    enough = [team_id for team_id in chosen if len(season.games.get(team_id, [])) >= 2 * insights.CHANGE_GAMES]
+    compared = len(season.topics()) * len(enough)
+    top = [(change.team_id, change.is_trend, brief.Brief.change_point(change)) for change in changes
+           if (change.topic.key, change.topic.against) in brief.SIDES][:TOP_CHANGES]
     return render_template(
-        "insights.html", trends=trends, compared=compared, by_chance=compared * insights.CHANCE,
-        winning=season.winning_pattern(filters.team) if filters.team else [],
-        recent=insights.RECENT, min_games=insights.MIN_GAMES, **filter_context(filters))
+        "insights.html", top_changes=top, changes=changes, compared=compared, by_chance=compared * insights.CHANCE,
+        winning=season.winning_pattern(filters.team) if filters.team else [], rules=insights,
+        **filter_context(filters))
+
+
+def moments_of(filters, team_id):
+    """What a team page shows from the minute of each event, when the source has it."""
+    if not moments.has_events(g.db):
+        return {"moments": None}
+    found = moments.Moments(g.db, filters)
+    periods = found.by_period(team_id)
+    return {"moments": {
+        "periods": periods, "top": max([0.1, *(value for row in periods for value in row[1:])]),
+        "causes": [("How they score", "good", found.causes(team_id, False)), ("How they concede", "poor", found.causes(team_id, True))],
+        "penalties": moments.discipline(g.db, filters, team_id), "look_back": moments.LOOK_BACK}}
+
+
+def conditions_page():
+    filters = read_filters(position=False)
+    rows = conditions.games(g.db, filters, filters.team)
+    return render_template(
+        "conditions.html", bands=conditions.bands(rows), referees=conditions.by_name(rows, "referee"),
+        grounds=conditions.by_name(rows, "venue") if g.has_conditions else [], fewest=conditions.FEWEST,
+        crowds=[] if filters.team else conditions.crowds(rows),
+        after_origin=[] if filters.team else news.after_origin(g.db), **filter_context(filters))
 
 
 def matchup_page():
     filters = read_filters(team=False, position=False)
-    us = read_choice("us", g.teams, next(iter(g.teams)))
-    others = [team_id for team_id in g.teams if team_id != us]
+    order = sorted(g.teams, key=lambda team_id: not queries.has_played(g.db, team_id))  # a team with nothing to compare goes last
+    us = read_choice("us", order, order[0])
+    others = [team_id for team_id in order if team_id != us]
     them = read_choice("them", others, others[0])
     needed = insights.MIN_GAMES
-    ours, theirs, attack, threats = matchup.compare(g.db, filters, us, them, needed)
+    current = brief.latest(g.db, g.seasons, us, them)  # last season, until there are enough games in a new one
+    if not {"season", "from", "to"} & set(request.args):  # rounds that were asked for are kept
+        filters = current
+    line_ups = {team_id: lineups.expected(g.db, team_id) for team_id in (us, them)} if filters.season >= current.season else {}
+    ours, theirs, attack, threats = matchup.compare(g.db, filters, us, them, needed, line_ups)
 
     def line_breaks(team_id, conceded):
         return queries.by_position(g.db, filters, team_id, ["line_breaks"], conceded=conceded)
+    our_name, their_name = g.teams[us]["name"], g.teams[them]["name"]
+    field = play_pages.field_map(filters, [
+        ("we-make", "We make", f"by {our_name}", {"team": us}),
+        ("they-allow", "They allow", f"against {their_name}", {"vs": them}),
+        ("they-make", "They make", f"by {their_name}", {"team": them}),
+        ("we-allow", "We allow", f"against {our_name}", {"vs": us})])
     return render_template(
-        "matchup.html", us=g.teams[us], them=g.teams[them], ours=ours, theirs=theirs,
+        "matchup.html", from_line_ups=any(line_ups.values()), us=g.teams[us], them=g.teams[them], map=field, ours=ours, theirs=theirs, meetings=queries.meetings(g.db, us, them), form=form.Form(g.db, filters),
         attack=attack, threats=threats, starters=matchup.STARTERS, flag_at=matchup.FLAG_AT,
-        needed=needed, we_make=line_breaks(us, False), we_concede=line_breaks(us, True),
+        missing=news.missing(g.db) if filters.season >= current.season else {}, next_meeting=news.next_meeting(g.db, us, them),
+        fetched_on=news.fetched_on(g.db), needed=needed, we_make=line_breaks(us, False), we_concede=line_breaks(us, True),
         they_make=line_breaks(them, False), they_concede=line_breaks(them, True),
         **filter_context(filters))
 
@@ -310,6 +510,7 @@ def match(match_id):
     ]
     keys = [("tries", "total"), ("run_metres", "total"), ("line_breaks", "total"),
             ("tackle_breaks", "total"), ("tackles", "total"), ("tackle_efficiency", "total"),
+            ("post_contact_metres", "total"), ("offloads", "total"), ("kick_metres", "total"),
             ("errors", "total"), ("penalties_conceded", "total")]
     this_round = Filters(game["season"], game["round"], game["round"])
     comparison = [
@@ -319,5 +520,11 @@ def match(match_id):
     whole = next(row for row in g.seasons if row["season"] == game["season"])
     season = insights.Season(g.db, Filters(whole["season"], whole["first_round"], whole["last_round"]))
     unusual = [(club, season.breakdown(match_id, club["team_id"])) for club, _, _ in sides]
-    return render_template("match.html", game=game, unusual=unusual, sides=sides, comparison=comparison,
+    field = play_pages.field_map(this_round, [
+        (side, club["name"], f"by {club['name']}", {"team": club["team_id"], "match": match_id})
+        for side, (club, _, _) in zip(("home", "away"), sides)])
+    winner, loser = sorted(sides, key=lambda side: -side[1])
+    points = brief.match_points(season, match_id, winner[0]["team_id"], loser[0]["team_id"]) if winner[1] > loser[1] else []
+    return render_template("match.html", game=game, points=points, map=field if field and play_pages.has_plays_from(match_id) else None, unusual=unusual, sides=sides, comparison=comparison,
+                           figures=queries.match_teams(g.db, match_id), events=moments.in_match(g.db, match_id), marked=moments.MARKED,
                            comparison_keys=[key for key, _ in keys])
