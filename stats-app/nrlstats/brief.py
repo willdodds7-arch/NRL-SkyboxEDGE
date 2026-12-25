@@ -267,6 +267,11 @@ class Brief:
                 found.append(((own - usual) / sqrt(usual), group, own, usual))
         return sorted(found, reverse=True)
 
+    def tries_let_in(self, team_id):
+        """[(who scored them, tries, what an average team lets in)], most first. Tries by anyone not in GROUPS are left out."""
+        return [(f"{group[0].upper()}{group[1:]}", own, usual)
+                for _, group, own, usual in sorted(self.tries(team_id, allowed=True), key=lambda each: -each[2])]
+
     def try_point(self, team_id, allowed, advise=True):
         """Who gets more tries against a team than usual, or for it. None when nobody clearly does."""
         found = self.tries(team_id, allowed)

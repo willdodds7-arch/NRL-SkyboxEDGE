@@ -1,4 +1,5 @@
-// Shows the app's pages in the preview. preview_worker.js makes them.
+// Shows the app's pages in the preview. The main ones are saved in pages*.json, so they open at once.
+// preview_worker.js makes the others, with Python, which takes some seconds to load the first time.
 // The page's address goes after the #, spelled with letters, digits and hyphens
 // only, because that is all the preview's viewer passes on: "/" becomes "-2f".
 
@@ -23,7 +24,8 @@ status.hidden = true;
 main.before(status);
 status.classList.add("wrap");
 
-let ready = false;
+let ready = false; // whether Python has started
+let waiting = false; // whether the visitor is waiting for it
 let turn = 0;
 let asked; // the address of the latest turn
 let keepPlace = false;
@@ -40,7 +42,7 @@ function tell(text, fraction) {
 
 // Keeps the message in sight when the visitor is far down the page.
 function float(on) {
-  status.style.cssText = on ? "position: fixed; inset: auto 0 1rem; z-index: 9; width: max-content; margin: auto; "
+  status.style.cssText = on ? "position: fixed; inset: auto 0 1rem; z-index: 9; width: max-content; max-width: calc(100% - 2rem); margin: auto; "
     + "padding: .6rem 1rem; border-radius: 2rem; background: var(--ink); color: var(--page);" : "";
 }
 
@@ -50,9 +52,44 @@ const address = () => {
 };
 let shown = address();
 
-const worker = new Worker("preview_worker.js", { type: "module" });
-worker.onerror = () => fail();
-worker.onmessage = ({ data }) => {
+let worker = null;
+let docsRead;
+const keptDocs = new Promise((done) => { docsRead = done; });
+
+// Loads Python: when a page needs it, or once the first page has been up for a while.
+function engine() {
+  if (worker) return worker;
+  worker = new Worker("preview_worker.js", { type: "module" });
+  worker.onerror = () => fail();
+  worker.onmessage = answer;
+  keptDocs.then((message) => worker.postMessage(message));
+  return worker;
+}
+const SETTLE = 3000;
+if (!navigator.connection?.saveData) setTimeout(engine, SETTLE);
+
+// The saved pages. preview.py decides which file each one is in.
+const files = new Map();
+function savedPages(name) {
+  if (!files.has(name)) files.set(name, fetch(name).then((found) => (found.ok ? found.json() : {}), () => { files.delete(name); return {}; }));
+  return files.get(name);
+}
+async function saved(target) {
+  const team = target.match(/^\/(?:\?us=|teams\/)([\w-]+)/);
+  const player = target.match(/^\/players\/([\w-]+)/);
+  if (player) return (await savedPages(`players-${player[1].slice(-2)}.json`))[target];
+  if (!team && !/^\/(\?|$|(teams|players|season|insights|matchup|leaderboards|conditions)\b)/.test(target)) return undefined;
+  return (await savedPages(team ? `pages-${team[1]}.json` : "pages.json"))[target];
+}
+// A team's file starts loading as soon as a finger or pointer is on its link.
+for (const kind of ["pointerover", "touchstart"]) {
+  document.addEventListener(kind, (event) => {
+    const target = event.target.closest?.("a")?.getAttribute("href");
+    if (target?.startsWith("/")) saved(target);
+  }, { passive: true });
+}
+
+function answer({ data }) {
   if (saves.has(data.turn)) {
     const { done, failed } = saves.get(data.turn);
     saves.delete(data.turn);
@@ -63,13 +100,12 @@ worker.onmessage = ({ data }) => {
   }
   if (data.tagged) store(data.tagged).catch(() => { tell("This change could not be kept, so it will be lost when you leave. Reload the page and try again."); });
   if (data.progress !== undefined && !ready) {
-    tell(data.progress < 1 ? "Loading the app. The first visit takes longest." : "Starting the app.", data.progress);
+    if (waiting) tell(data.progress < 1 ? "Loading. Only slow the first time." : "Nearly there.", data.progress);
   } else if (data.ready) {
     ready = true;
-    status.hidden = true;
-    if (address() !== "/" || turn) ask();
+    if (waiting) ask();
   } else if (data.failed) {
-    if (!ready) fail(data.failed);
+    if (!ready) { broken = true; if (waiting) fail(); }
     else if (data.turn === turn) { settle(); tell("That page did not open. Go back and try another."); }
     console.error(data.failed);
   } else if (data.turn === turn) {
@@ -79,7 +115,7 @@ worker.onmessage = ({ data }) => {
       draw(data.html);
     }
   }
-};
+}
 
 // Tagged matches are kept in the page's own database, one document for each, because the app
 // inside the browser forgets everything. Nothing is written until what is already there has been read.
@@ -90,10 +126,10 @@ const owed = new Map(); // changes that the database does not have yet: a match,
 let writing = Promise.resolve(); // writes go one after another
 
 (async () => {
-  let docs = [], waiting = true;
+  let docs = [], reading = true;
   const read = async () => {
     const kept = (await window.claude?.use("db"))?.collection("tagged");
-    while (kept && waiting) {
+    while (kept && reading) {
       const found = await kept.get();
       docs = found.docs.map((each) => each.data());
       if (!found.metadata?.fromCache) return kept;
@@ -106,8 +142,8 @@ let writing = Promise.resolve(); // writes go one after another
     shelf = await Promise.race([read(),
       new Promise((_, late) => { setTimeout(() => late(new Error("The database did not answer")), 15000); })]);
   } catch (problem) { console.error(problem); }
-  waiting = false;
-  worker.postMessage({ docs: JSON.stringify(docs), lasting: Boolean(shelf) });
+  reading = false;
+  docsRead({ docs: JSON.stringify(docs), lasting: Boolean(shelf) });
 })();
 
 function store(changes) {
@@ -129,17 +165,21 @@ window.saveTagged = (target, doc) => new Promise((done, failed) => {
   const name = `save ${saveCount}`;
   saves.set(name, { done, failed });
   forgetReal();
-  worker.postMessage({ turn: name, address: target, form: JSON.stringify(doc), kind: "application/json" });
+  engine().postMessage({ turn: name, address: target, form: JSON.stringify(doc), kind: "application/json" });
 });
 const forgetReal = () => { for (const name of [...seen.keys()]) if (name.startsWith("/real")) seen.delete(name); };
 
+let broken = false; // Python did not start
 function fail() {
-  main.style.opacity = "";
-  tell("The app could not start in this browser, so only this page can be seen. Update the browser, or try another one.");
+  broken = true;
+  if (!waiting) return; // the saved pages work without it
+  settle();
+  tell("This page could not start in this browser. Go back, and the pages for picking a team still work. For the rest, update the browser, or try another one.");
 }
 
 function settle() {
   clearTimeout(slow);
+  waiting = false;
   float(false);
   main.style.opacity = "";
   status.hidden = true;
@@ -151,7 +191,7 @@ function send(target, form) {
   turn += 1;
   asked = address();
   seen.clear(); // a saved form can change any page
-  worker.postMessage({ turn, address: target, form });
+  engine().postMessage({ turn, address: target, form });
 }
 
 function keep(name, html) {
@@ -160,15 +200,28 @@ function keep(name, html) {
   if (seen.size > 20) seen.delete(seen.keys().next().value);
 }
 
-function ask() {
+async function ask() {
   turn += 1;
+  const mine = turn;
   asked = address();
   if (seen.has(asked)) {
     draw(seen.get(asked));
     return;
   }
+  const page = await saved(asked);
+  if (mine !== turn) return; // the visitor has moved on
+  if (page) {
+    draw(page);
+    return;
+  }
   main.style.opacity = ".5";
-  if (!ready) return;
+  waiting = true;
+  engine();
+  if (broken) fail();
+  if (!ready) {
+    if (!broken) { tell("Loading. Only slow the first time.", 0); float(true); }
+    return;
+  }
   clearTimeout(slow);
   slow = setTimeout(() => { tell("Working it out…"); float(true); }, 500);
   worker.postMessage({ turn, address: asked });
@@ -246,4 +299,6 @@ addEventListener("hashchange", () => {
   if (location.hash === "#main") return; // the "skip to content" link
   ask();
 });
-tell("Loading the app. The first visit takes longest.", 0);
+// Opens on the visitor's own team when app.js has kept one.
+try { if (address() === "/" && localStorage.team) history.replaceState(null, "", `#${encode(`/?us=${localStorage.team}`)}`); } catch { /* storage is blocked */ }
+if (address() !== "/") ask();

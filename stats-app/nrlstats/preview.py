@@ -8,12 +8,14 @@ so never share a preview of private data.
 """
 
 import base64
+import html as escapes
 import importlib.util
 import json
 import re
 import shutil
 import sqlite3
 import zipfile
+from concurrent.futures import ProcessPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
@@ -27,16 +29,19 @@ ENGINE = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "pyodide-lock.js
 UNUSED = ("unittest/", "xmlrpc/", "doctest.py", "pydoc.py", "imaplib.py", "mailbox.py")
 ENCODINGS = {"__init__", "aliases", "ascii", "utf_8", "utf_8_sig", "latin_1", "idna", "punycode", "cp437",
              "cp1252", "unicode_escape", "raw_unicode_escape", "utf_16", "utf_32"}
+# Pages that are saved as they are, so that they open before Python has loaded: the menu, and everything on
+# the way from picking a team to beating another. Others wait for Python.
+SAVED = r"/\?us=[\w-]+(&them=[\w-]+)?|/teams/[\w-]+|/(teams|players|season|insights|matchup|leaderboards|conditions|teams/[\w-]+|players/[\w-]+)\?season={}"
 DESCRIPTION = (
     "Rugby league match preparation. Pick your team and who you are playing to get three ways to beat them and "
     "what to watch out for, in plain words. Also team, player, match and results pages."
 )
 
 
-def write_preview(db_path, engine, folder, fixtures=None, private=False):
+def write_preview(db_path, engine, folder, fixtures=None, private=False, saved=True):
     """`engine` is an unpacked copy of the npm package `pyodide`. `fixtures` is a file of results, to fill in
     the form for tagging a match, so its terms must let it be shared. `private` allows data that
-    may not be shared, for a preview that only its owner can open. Returns the size in bytes."""
+    may not be shared, for a preview that only its owner can open. `saved` keeps the main pages ready to open. Returns the size in bytes."""
     engine, folder = Path(engine), Path(folder)
     missing = [name for name in [*ENGINE, "python_stdlib.zip"] if not (engine / name).is_file()]
     if missing:
@@ -71,7 +76,41 @@ def write_preview(db_path, engine, folder, fixtures=None, private=False):
     html = re.sub(r"<title>.*?</title>", "<title>NRL stats preview</title>", html, flags=re.S)
     html = html.replace("</head>", '  <script src="preview.js" defer></script>\n</head>')
     (folder / "index.html").write_text(html, encoding="utf-8")
+    if saved:
+        for name, pages in _saved_pages(db_path).items():
+            (folder / name).write_text(json.dumps(pages, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     return sum(path.stat().st_size for path in folder.iterdir())
+
+
+def _saved_pages(db_path):
+    """{file: {address: page}}, with a file for each team, one for the players whose ids
+    end in the same two characters, and one for the rest. preview.js picks the file the same way."""
+    with closing(sqlite3.connect(db_path)) as db:
+        wanted = re.compile(SAVED.format(db.execute("SELECT MAX(season) FROM matches").fetchone()[0]))
+    pages, waiting = {}, ["/"]
+    with ProcessPoolExecutor(initializer=_open_site, initargs=(db_path,)) as workers:
+        while waiting:
+            pages.update(zip(waiting, workers.map(_page, waiting, chunksize=4)))
+            links = {escapes.unescape(link) for address in waiting for link in re.findall(r'href="(/[^"]*)"', pages[address])}
+            waiting = sorted(link for link in links if link not in pages and wanted.fullmatch(link))
+    files = {}
+    for address, page in pages.items():
+        team, player = re.match(r"/(?:\?us=|teams/)([\w-]+)", address), re.match(r"/players/([\w-]+)", address)
+        name = f"pages-{team[1]}.json" if team else f"players-{player[1][-2:]}.json" if player else "pages.json"
+        files.setdefault(name, {})[address] = page
+    return files
+
+
+def _open_site(db_path):
+    global _client
+    site = create_app(db_path)
+    site.config["REAL_MATCHES"] = REAL_MATCHES
+    _client = site.test_client()
+
+
+def _page(address):
+    # Indents and empty lines are a third of a page.
+    return re.sub(r"\s*\n\s*", "\n", _client.get(address).text)
 
 
 def _library(engine):

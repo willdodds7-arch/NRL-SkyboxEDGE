@@ -3,7 +3,7 @@
 {% from "_brief.html" import calls, card, how_sure with context %}
 {% block title %}{{ us.name }} v {{ them.name }}{% endblock %}
 {% block content %}
-<div class="simple" data-game="{{ us.name }} v {{ them.name }}" data-address="{{ url_for('home', us=us.team_id, them=them.team_id) }}">
+<div class="simple" data-team="{{ us.team_id }}" data-game="{{ us.name }} v {{ them.name }}" data-address="{{ url_for('home', us=us.team_id, them=them.team_id) }}">
   <header class="ask">
     <h1>How to beat the {{ them.name }}</h1>
     {% if coming %}<p><strong>You play them in round {{ coming.round }}{% if coming_day %}, {{ coming_day.strftime('%A') }} {{ coming_day.day }} {{ coming_day.strftime('%B') }}{% endif %}{% if coming.venue %}, at {{ coming.venue }}{% endif %}.</strong></p>{% endif %}
@@ -18,13 +18,24 @@
     <h2>Do this</h2>
     {% if plan %}{{ calls(plan, 'do') }}{% endif %}
     {% if plan|length < 3 %}<p class="plain">{{ "Nothing else about them" if plan else "Nothing about them" }} stands out as a weakness{{ " yet" if not games }}.</p>{% endif %}
-    {% if not leak and games %}<p class="plain"><strong>Where do they let in tries?</strong> No one spot. They're spread about the same as for other teams, so don't chase one player or position.</p>{% endif %}
   </section>
   <section>
     <h2>Watch out for this</h2>
     {% if watch %}{{ calls(watch, 'watch') }}{% endif %}
     {% if watch|length < 3 %}<p class="plain">{{ "Nothing else about them" if watch else "Nothing about them" }} stands out as a danger{{ " yet" if not games }}.</p>{% endif %}
   </section>
+  {% if let_in %}{% set top = let_in|map(attribute=1)|max %}{% set widest = [top, let_in|map(attribute=2)|max]|max %}
+  <section>
+    <h2>Where they let in tries</h2>
+    <p>They let in {{ let_in|sum(attribute=1) }} tries. An average team lets in {{ '%.0f'|format(let_in|sum(attribute=2)) }}. {% if leak %}One spot stands out, and it's the first tip.{% else %}No one spot stands out, so don't chase one player or position.{% endif %}</p>
+    <ul class="let-in">
+      {% for name, own, usual in let_in %}
+      <li><span>{{ name }}</span><span class="track"><i style="width:{{ '%.1f'|format(100 * own / widest) }}%"></i><b style="left:{{ '%.1f'|format(100 * usual / widest) }}%"></b></span><strong>{{ own }}</strong><small>average {{ '%.0f'|format(usual) }}</small></li>
+      {% endfor %}
+    </ul>
+    <p class="plain">Tries they let in during {{ filters.season }}, by who scored them. The mark on each bar is an average team. We left out which side of the field, left or right, because that changed too much from one half of a season to the next to trust.</p>
+  </section>
+  {% endif %}
   {% if sidelined or left or joined %}
   <section>
     <h2>Who they've lost and signed</h2>
@@ -45,6 +56,7 @@
   <section class="next">
     <a class="button" href="{{ url_for('team', team_id=them.team_id, season=filters.season) }}">More about the {{ them.name }}</a>
     <a href="{{ url_for('matchup', us=us.team_id, them=them.team_id, season=filters.season) }}">Compare every position</a>
+    <button type="button" class="link" data-copy-plan hidden>Copy this plan to send</button>
     <button type="button" class="link" data-print hidden>Print this page</button>
   </section>
   {{ how_sure(ahead) }}
