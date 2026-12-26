@@ -6,14 +6,14 @@
 .stage .read-as { font-size: .9rem; }
 .searching label { display: block; margin-bottom: .35rem; color: var(--soft); font-size: .9rem; }
 .searching div { display: flex; gap: .5rem; max-width: 46rem; }
-.searching input { flex: 1; min-width: 0; min-height: 2.8rem; padding: .3rem .75rem; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 10px; }
+.searching input { flex: 1; min-width: 0; min-height: 2.8rem; padding: .3rem .75rem; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 4px; }
 .tries { margin: 0; padding: 0; list-style: none; display: grid; gap: .5rem; }
 .vocabulary { display: grid; grid-template-columns: max-content 1fr; gap: .5rem 1.25rem; margin: 0; max-width: 46rem; }
 .vocabulary dt { color: var(--soft); }
 .vocabulary dd { margin: 0; }
 .read-as { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; }
 .read-as > span:first-child { color: var(--soft); }
-.term { padding: .15rem .55rem; border: 1px solid var(--axis); border-radius: 10px; background: var(--surface); font-size: .9rem; }
+.term { padding: .15rem .55rem; border: 1px solid var(--axis); border-radius: 4px; background: var(--surface); font-size: .9rem; }
 .count { margin: 0; }
 .stepper { display: flex; align-items: center; gap: 1rem; margin-bottom: .5rem; font-variant-numeric: tabular-nums; }
 .field polyline { fill: none; }
@@ -41,7 +41,7 @@
 .save { margin: .75rem 0; }
 .edit { display: grid; gap: .75rem; }
 .edit label { display: grid; gap: .2rem; font-size: .875rem; color: var(--soft); }
-.edit input, .edit textarea { font: inherit; font-size: 1rem; width: 100%; padding: .5rem .6rem; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 10px; }
+.edit input, .edit textarea { font: inherit; font-size: 1rem; width: 100%; padding: .5rem .6rem; color: var(--ink); background: var(--surface); border: 1px solid var(--axis); border-radius: 4px; }
 .edit .button { justify-self: start; }
 .card details { margin-top: 1.25rem; }
 .remove { margin-top: .75rem; background: var(--loss); color: #000; }

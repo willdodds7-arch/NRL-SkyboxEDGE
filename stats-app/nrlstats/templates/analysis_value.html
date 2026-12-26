@@ -25,7 +25,7 @@
     <p class="switch">{% for number, _ in grid %}<a href="{{ this_page(tackle=number) }}" aria-label="Tackle {{ number }}"{% if number == tackle %} aria-current="true"{% endif %}>{{ number }}</a>{% endfor %}</p>
   </div>
   {{ bands_on(bands, 'What having the ball is worth in each part of the field, on tackle ' ~ tackle) }}
-  <p class="note">Points to the side with the ball. Blue means they are more likely to score next, and coral means the other side is.</p>
+  <p class="note">Points to the side with the ball. Blue means they are more likely to score next, and orange means the other side is.</p>
 </section>
 <section class="card">
   <h2>Every tackle and place</h2>

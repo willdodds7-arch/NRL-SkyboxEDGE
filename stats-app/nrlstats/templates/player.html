@@ -1,20 +1,28 @@
 {% extends "base.html" %}
 {% from "_brief.html" import calls, card, arrow, how_sure with context %}
-{% from "_parts.html" import chip, team_link, filter_bar, tiles as stat_tiles with context %}
+{% from "_parts.html" import chip, jersey, team_link, filter_bar, tiles as stat_tiles with context %}
 {% from "_map.html" import map_card, kept with context %}
 {% set log_columns = ['points', 'tries', 'try_assists', 'line_breaks', 'run_metres', 'tackles', 'missed_tackles', 'errors'] %}
 {% block title %}{{ person.name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
 {% block content %}
 <div class="simple">
-  <header class="ask">
+  <header class="team-top">{% if log %}{{ jersey(g.teams[log[-1].team_id]) }}{% endif %}<div>
     <h1>{{ person.name }}</h1>
     <p>{% if log %}{{ position }} for the <a href="{{ url_for('team', team_id=log[-1].team_id, season=filters.season) }}">{{ g.teams[log[-1].team_id].name }}</a>. {{ log|length }} game{{ 's' if log|length != 1 }} in {{ filters.season }}.{% endif %}{% if profile_words %} {{ profile_words }}.{% endif %}</p>
-  </header>
+  </div></header>
+  <div class="columns"><div><section class="panel"><h2>What stands out</h2>
   <ul class="short-list">
     {% for words, good in points %}<li>{{ arrow(good) }}<span>{{ words }}</span></li>{% endfor %}
   </ul>
   {% if not points %}<p class="plain">{% if profile %}Nothing stands out. {{ person.name }} is around the middle of the pack for this position.{% else %}Too few games in one position to compare with others.{% endif %}</p>{% endif %}
+  </section></div><div>
+  {% if profile %}<section class="panel">
+    <h2>Against other {{ plural(position|lower) }}</h2>
+    <p class="note">Averages a game in {{ filters.season }}. The bar is how many of the other {{ group_size - 1 }} this player beats.</p>
+    {% for key, (value, rating) in profile.items() %}<div class="rank-row"><span>{{ stats[key].label }}</span><b>{{ show(key, value, 'game') }}</b><span class="meter"><span style="width:{{ rating }}%"></span></span><em class="place{% if rating >= 75 %} good{% elif rating <= 25 %} poor{% endif %}">{{ rating }}%</em></div>{% endfor %}
+  </section>{% endif %}
+  </div></div>
 </div>
 <details class="all"{% if request.args.keys()|reject('in', ['season'])|list %} open{% endif %}><summary>All of the numbers</summary>
 <div class="stage">

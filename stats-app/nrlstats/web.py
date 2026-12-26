@@ -88,7 +88,8 @@ def create_app(db_path, store=None):
                 "real_matches": app.config.get("REAL_MATCHES")}
 
     app.jinja_env.filters["ink"] = readable_ink
-    app.jinja_env.globals.update(show=show, page_link=page_link, team_rows=team_rows, round_words=round_words, possessive=brief.possessive, start_words=draw.start_words, clock=draw.clock, lean_words=lean_words, record_words=record_words, team_stats=TEAM_STATS, minute_mark=minute_mark)
+    app.jinja_env.filters["merged"] = lambda first, second: {**first, **second}
+    app.jinja_env.globals.update(show=show, page_link=page_link, team_rows=team_rows, round_words=round_words, possessive=brief.possessive, start_words=draw.start_words, nth=brief.nth, plural=brief.plural, clock=draw.clock, lean_words=lean_words, record_words=record_words, team_stats=TEAM_STATS, minute_mark=minute_mark)
 
     app.add_url_rule("/", "home", home)
     app.add_url_rule("/draw", "draw", draw_page)
@@ -239,12 +240,18 @@ def home():
         "brief.html", us=g.teams[us], them=g.teams[them], plan=plan, watch=watch, enough=enough, fewest=brief.FEWEST_GAMES,
         new=[(team, len(queries.matches(g.db, all_rounds(g.seasons[0]), team["team_id"]))) for team in new], ahead=ahead, sidelined=news.sidelined(g.db, them) if ahead else [], fetched_on=news.fetched_on(g.db),
         joined=[row for row in joined if (row["games"] or 0) >= brief.REGULAR], left=[row for row in left if row["games"] >= brief.REGULAR],
-        let_in=found.tries_let_in(them) if enough else [], coming=coming, lean=lean, is_next=is_next,
+        numbers=found.numbers, standing=standing(table), let_in=found.tries_let_in(them) if enough else [], coming=coming, lean=lean, is_next=is_next,
         line_ups=[found.line_up(us), found.line_up(them)], named=lean is not None and lean.is_named,
         lately=found.changes(them) if enough else [], leak=any(point.kind == "tries" for point in plan),
         place=next((brief.nth(n) for n, row in enumerate(table, start=1) if row["team_id"] == them), None), games=games,
         over=len(queries.finals_rounds(g.db, filters.season)) == FINALS_WEEKS,
         met=next((team_result(row, us) for row in queries.meetings(g.db, us, them)), None), **filter_context(filters))
+
+
+def standing(table):
+    """{team: "4th, 16–8"}, for under a team's name."""
+    return {row["team_id"]: f"{brief.nth(n)}, {row['won']}–{row['lost']}" + (f"–{row['drawn']}" if row["drawn"] else "")
+            for n, row in enumerate(table, start=1) if row["played"]}
 
 
 def all_rounds(season):
@@ -402,7 +409,7 @@ def team(team_id):
         short_filters = brief.latest(g.db, g.seasons, team_id)
     found = brief.Brief(g.db, short_filters)
     return render_template(
-        "team.html", club=club, short_season=short_filters.season, short={
+        "team.html", club=club, numbers=[number for number in found.numbers if team_id in number.places] if g.has_stats else [], short_season=short_filters.season, short={
             "good": [point for point in (found.try_point(team_id, allowed=False, advise=False), *found.sides(team_id, True, advise=False)) if point][:brief.SHOWN],
             "poor": [point for point in (found.try_point(team_id, allowed=True, advise=False), *found.sides(team_id, False, advise=False)) if point][:brief.SHOWN],
             "lately": found.changes(team_id)} if g.has_stats else None, map=play_pages.field_map(filters, play_pages.team_sides(team_id)), results=results, margins=margins, top=top, place=place,

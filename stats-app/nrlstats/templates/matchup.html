@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_parts.html" import chip, player_link, filter_bar, records_table, ranks_list with context %}
+{% from "_parts.html" import chip, jersey, player_link, filter_bar, records_table, ranks_list with context %}
 {% from "_map.html" import map_card, kept with context %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
 {% block title %}{{ us.name }} against {{ them.name }}{% endblock %}
@@ -60,7 +60,7 @@
     {% endfor %}{% endfor %}
     </tbody>
   </table></div>
-  <p class="note">{% if from_line_ups %}These are the likely sides for each team's next match, or the named ones once they are out. Ratings come from these rounds, for any team.{% else %}These are the players each team has used most in each position in these rounds, not a named side.{% endif %} Blue marks a rating of 75 or more and red 25 or less. A dash means fewer than {{ needed }} games in that position.{% if missing %} A label beside a name means NRL.com listed the player as injured or at another club on {{ fetched_on.day }} {{ fetched_on.strftime('%B %Y') }}.{% endif %}</p>
+  <p class="note">{% if from_line_ups %}These are the likely sides for each team's next match, or the named ones once they are out. Ratings come from these rounds, for any team.{% else %}These are the players each team has used most in each position in these rounds, not a named side.{% endif %} Green marks a rating of 75 or more and red 25 or less. A dash means fewer than {{ needed }} games in that position.{% if missing %} A label beside a name means NRL.com listed the player as injured or at another club on {{ fetched_on.day }} {{ fetched_on.strftime('%B %Y') }}.{% endif %}</p>
 </section>
 <section class="card">
   <h2>Line breaks by position</h2>
@@ -72,13 +72,13 @@
     {% endfor %}
     </tbody>
   </table></div>
-  <p class="note">Per game, with the difference from an average team. Blue in both of the first two columns is a chance for us. Red in both of the last two is a danger.</p>
+  <p class="note">Per game, with the difference from an average team. Green in both of the first two columns is a chance for us. Red in both of the last two is a danger.</p>
 </section>
 {% endif %}
 {% if not g.has_stats %}
 {% for club in (us, them) %}
 <section class="card">
-  <h2>{{ chip(club) }} When {{ club.name }} win</h2>
+  <h2>{{ jersey(club) }} When {{ club.name }} win</h2>
   {{ ranks_list(club, form) }}
   {{ records_table(form.records(club.team_id)) }}
 </section>

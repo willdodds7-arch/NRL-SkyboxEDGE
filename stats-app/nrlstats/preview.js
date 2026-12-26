@@ -42,7 +42,7 @@ function tell(text, fraction) {
 
 // Keeps the message in sight when the visitor is far down the page.
 function float(on) {
-  status.style.cssText = on ? "position: fixed; inset: auto 0 1rem; z-index: 9; width: max-content; max-width: calc(100% - 2rem); margin: auto; "
+  status.style.cssText = on ? "position: fixed; inset: auto 0 4.5rem; z-index: 9; width: max-content; max-width: calc(100% - 2rem); margin: auto; "
     + "padding: .6rem 1rem; border-radius: 2rem; background: var(--ink); color: var(--page);" : "";
 }
 

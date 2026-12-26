@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_parts.html" import chip with context %}
+{% from "_parts.html" import jersey with context %}
 {% block title %}{{ "Who are you playing?" if us else "Who's your team?" }}{% endblock %}
 {% block content %}
 <div class="simple"{% if us %} data-team="{{ us.team_id }}"{% endif %}>
@@ -10,17 +10,17 @@
     <p data-last-game hidden><a class="button" href="/">Carry on</a></p>{% endif %}
   </header>
   {% if next %}{% set them = g.teams[next.opponent] %}
-  <a class="next-game" href="{{ url_for('home', us=us.team_id, them=them.team_id) }}" style="--us:{{ us.colour }};--them:{{ them.colour }}">
-    <span>Your next game</span>
-    <strong>{{ us.name }} v {{ them.name }}</strong>
-    <span>Round {{ next.fixture.round }}{% if next.day %}, {{ start_words(next.fixture) }}{% endif %}{% if next.fixture.venue %}, {{ next.fixture.venue }}{% endif %}</span>
+  <a class="next-game" href="{{ url_for('home', us=us.team_id, them=them.team_id) }}">
+    <span class="when">Your next game. Round {{ next.fixture.round }}{% if next.day %}, {{ start_words(next.fixture) }}{% endif %}{% if next.fixture.venue %}, {{ next.fixture.venue }}{% endif %}</span>
+    <span class="versus-top"><span>{{ jersey(us) }}<b>{{ us.name }}</b></span><span class="chance"><strong><i>v</i></strong></span><span>{{ jersey(them) }}<b>{{ them.name }}</b></span></span>
+    <strong class="go">See how to beat the {{ them.name }}</strong>
   </a>
   <p><a href="{{ url_for('draw', team=us.team_id) }}">See your whole draw</a></p>
   <h2>Or pick another opponent</h2>
   {% endif %}
   <ul class="clubs">
     {% for team in g.teams.values() if not us or team.team_id != us.team_id %}
-    <li><a href="{{ url_for('home', us=us.team_id, them=team.team_id) if us else url_for('home', us=team.team_id) }}" style="background:{{ team.colour }};color:{{ team.colour|ink }}">{{ team.name }}</a></li>
+    <li><a href="{{ url_for('home', us=us.team_id, them=team.team_id) if us else url_for('home', us=team.team_id) }}">{{ jersey(team) }}{{ team.name }}</a></li>
     {% endfor %}
   </ul>
 </div>

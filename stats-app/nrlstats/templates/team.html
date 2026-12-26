@@ -1,26 +1,37 @@
 {% extends "base.html" %}
 {% from "_brief.html" import calls, card, arrow, how_sure with context %}
-{% from "_parts.html" import chip, player_link, filter_bar, records_table, ranks_list, tiles as stat_tiles with context %}
+{% from "_parts.html" import chip, jersey, strip, form_bars, player_link, filter_bar, records_table, ranks_list, tiles as stat_tiles with context %}
 {% from "_map.html" import map_card, kept with context %}
 {% block title %}{{ club.name }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
 {% block content %}
 {% if short %}
 <div class="simple">
-  <header class="ask">
-    <h1>The {{ club.name }} in short</h1>
-    <p>{% if place %}{{ filters.season }}: number {{ place }} on the ladder.{% endif %}{% if results %} Last game: {{ results[-1].result|lower }} {{ results[-1].scored }}–{{ results[-1].conceded }} against the {{ results[-1].opponent.name }}.{% endif %}</p>
+  <header class="team-top">{{ jersey(club) }}<div>
+    <h1>{{ club.name }}</h1>
+    <p>{% if place %}{{ nth(place) }} on the {{ filters.season }} ladder.{% endif %}{% if results %} Last game: {{ results[-1].result|lower }} {{ results[-1].scored }}–{{ results[-1].conceded }} against the {{ results[-1].opponent.name }}.{% endif %}</p>
     <p class="swap"><a href="{{ url_for('home', us=club.team_id) }}">Plan a game as the {{ club.name }}</a></p>
-  </header>
+  </div></header>
   {% if results or short_season != filters.season %}
     {% if short_season != filters.season %}<p class="plain">{{ "Only %d game%s"|format(results|length, "" if results|length == 1 else "s") if results else "No games" }} in {{ filters.season }} so far, so this is from {{ short_season }}.</p>{% endif %}
+    <div class="columns"><div>
+    {% if results|length > 1 %}<section class="panel"><h2>Last {{ [results|length, 10]|min }} games</h2>{{ form_bars(results) }}</section>{% endif %}
     {% for heading, tone, empty in (('What they do well', 'good', 'Nothing stands out as a strength.'), ('Where they can be beaten', 'poor', 'Nothing stands out as a weakness.')) %}
-    <section>
+    <section class="panel">
       <h2>{{ heading }}</h2>
       {% if short[tone] %}{{ calls(short[tone], 'watch' if tone == 'good' else 'do') }}{% else %}<p class="plain">{{ empty }}</p>{% endif %}
     </section>
     {% endfor %}
-  {% if short.lately %}<section><h2>What's changed lately</h2>{{ calls(short.lately, 'news') }}</section>{% endif %}
+    {% if short.lately %}<section class="panel"><h2>What's changed lately</h2>{{ calls(short.lately, 'news') }}</section>{% endif %}
+    </div><div>
+    {% if numbers %}<section class="panel">
+      <h2>Where they rank</h2>
+      <p class="note">Averages a game in {{ short_season }}. Every mark is a team, and further right is better.</p>
+      {% for number in numbers %}{% set size, spot = number.places|length, number.spots[club.team_id] %}{% set at = number.places[club.team_id] %}
+      <div class="rank-row"><span>{{ number.label }}</span><b>{{ number['values'][club.team_id] }}</b>{{ strip(number.spots.values(), {spot: 'it'}, '%s of %d'|format(nth(at), size)) }}<em{% if at <= size // 4 %} class="place good"{% elif at > size - size // 4 %} class="place poor"{% endif %}>{{ nth(at) }}</em></div>
+      {% endfor %}
+    </section>{% endif %}
+    </div></div>
   {{ how_sure() }}
   {% else %}
   <p class="plain">The {{ club.name }} have no games in {{ filters.season }}, so there's nothing to say about how they play.{% if injuries or moves[0] %} Their squad news is below.{% endif %}</p>
@@ -31,7 +42,7 @@
 <div class="stage">
   <div>
     <header class="top-line">
-      <h1>{{ chip(club) }} {{ club.name }}</h1>
+      <h1>{{ jersey(club) }} {{ club.name }}</h1>
       {% if record %}<p>Place {{ place }} on the ladder: {{ record.won }} won, {{ record.drawn }} drawn, {{ record.lost }} lost, points difference {{ '%+d'|format(record.difference) }}</p>{% endif %}
     </header>
     {% call filter_bar(filters, season_options, round_options, none, positions if g.has_stats else none) %}{{ kept() }}{% endcall %}
@@ -194,7 +205,7 @@
     {% endfor %}
     </tbody>
   </table></div>
-  <p class="note">1 is always best for {{ club.name }}: most metres made, fewest given up, fewest own errors, most errors by opponents. Blue marks the top quarter and red the bottom quarter of {{ ranks[0][3] }} teams.</p>
+  <p class="note">1 is always best for {{ club.name }}: most metres made, fewest given up, fewest own errors, most errors by opponents. Green marks the top quarter and red the bottom quarter of {{ ranks[0][3] }} teams.</p>
 </section>
 {% if moments and moments.penalties %}
 <section class="card">
