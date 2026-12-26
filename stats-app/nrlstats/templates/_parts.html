@@ -1,10 +1,22 @@
+{% macro jersey(team) -%}<i class="jersey j-{{ team.team_id }}" style="--club:{{ team.colour }}"></i>{%- endmacro %}
+
 {% macro chip(team) -%}
-<span class="chip" style="background:{{ team.colour }};color:{{ team.colour|ink }}">{{ team.abbreviation }}</span>
+<span class="chip">{{ jersey(team) }}{{ team.abbreviation }}</span>
 {%- endmacro %}
 
 {% macro team_link(team, season) -%}
-<a class="team" href="{{ url_for('team', team_id=team.team_id, season=season) }}">{{ chip(team) }}<span>{{ team.name }}</span></a>
+<a class="team" href="{{ url_for('team', team_id=team.team_id, season=season) }}">{{ jersey(team) }}<span>{{ team.name }}</span></a>
 {%- endmacro %}
+
+{# Every team or player as a mark on a line, best on the right. `picked` is {spot: class}, drawn on top. #}
+{% macro strip(spots, picked, words) -%}
+<svg class="strip" viewBox="0 0 100 20" preserveAspectRatio="none" role="img" aria-label="{{ words }}"><path class="base" d="M0 10H100"/><path class="mark" d="{% for spot in spots|unique if spot not in picked %}M{{ '%.0f'|format(2 + spot * 0.96) }} 6v8{% endfor %}"/>{% for spot, look in picked.items() %}<path class="{{ look }}" d="M{{ '%.0f'|format(2 + spot * 0.96) }} 2v16"/>{% endfor %}</svg>
+{%- endmacro %}
+
+{# The last games as bars: up for a win, down for a loss. #}
+{% macro form_bars(results) %}
+<div class="form-bars">{% for row in results[-10:] %}{% set size = [(row.margin|abs) * 100 / 40, 100]|min %}<a href="{{ url_for('match', match_id=row.match_id) }}" class="{{ row.result|lower }}" data-value="{{ row.result }} {{ row.scored }}–{{ row.conceded }}" data-label="Round {{ row.round }} {{ 'v' if row.at_home else 'at' }} {{ row.opponent.name }}" aria-label="Round {{ row.round }}: {{ row.result }} {{ row.scored }} to {{ row.conceded }} against {{ row.opponent.name }}"><span><i style="height:{{ '%.0f'|format([size / 2, 3]|max) }}%"></i></span>{{ row.opponent.abbreviation }}</a>{% endfor %}</div>
+{% endmacro %}
 
 {% macro player_link(id, name, season) -%}
 <a href="{{ url_for('player', player_id=id, season=season) }}">{{ name }}</a>

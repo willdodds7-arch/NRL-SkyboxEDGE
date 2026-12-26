@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_parts.html" import chip, player_link, filter_bar, ladder_table with context %}
+{% from "_parts.html" import chip, jersey, player_link, filter_bar, ladder_table with context %}
 {% from "_map.html" import map_card, kept with context %}
 {% block title %}Season {{ filters.season }}{% endblock %}
 {% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
@@ -35,7 +35,7 @@
       {% for row in games %}
       {% set home, away = g.teams[row.home_team_id], g.teams[row.away_team_id] %}
       <li><a href="{{ url_for('match', match_id=row.match_id) }}">
-        <span>{{ chip(home) }} {{ home.name }}</span><strong>{{ row.home_score }}–{{ row.away_score }}</strong><span>{{ chip(away) }} {{ away.name }}</span>
+        <span>{{ jersey(home) }} {{ home.name }}</span><strong>{{ row.home_score }}–{{ row.away_score }}</strong><span>{{ jersey(away) }} {{ away.name }}</span>
       </a></li>
       {% endfor %}
     </ul>

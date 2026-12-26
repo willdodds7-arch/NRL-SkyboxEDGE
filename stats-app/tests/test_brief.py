@@ -142,7 +142,7 @@ def test_a_team_that_has_not_played_yet(ahead):
     for address in ("/?us=ash&them=new", "/?us=new&them=ash", "/teams/new"):
         assert client.get(address).status_code == 200
     page = client.get("/?us=ash&them=new").text
-    assert "enough on how they play as a team" in page and "You play them in round 2" in page
+    assert "enough on how they play as a team" in page and "Round 2, " in page
 
 
 def test_tries_leave_out_players_who_have_gone(ahead):
@@ -162,3 +162,9 @@ def test_where_a_team_lets_in_tries_is_always_shown(client, found):
     page = client.get(f"/?us={us}&them={them}").text
     assert "Where they let in tries" in page and f"They let in {sum(own for _, own, _ in rows)} tries." in page
     assert f'data-team="{us}"' in page and "data-copy-plan" in page
+
+
+def test_numbers_put_the_best_team_furthest_right():
+    assert brief.spots({"a": 10, "b": 20, "c": 15}) == {"a": 0, "b": 100, "c": 50}
+    assert brief.spots({"a": 10, "b": 20}, high_is_good=False) == {"a": 100, "b": 0}
+    assert brief.spots({"a": 3, "b": 3}) == {"a": 50, "b": 50}

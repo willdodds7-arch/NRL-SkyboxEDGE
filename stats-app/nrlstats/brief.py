@@ -118,6 +118,23 @@ SIDES = {
 }
 
 
+NUMBERS = [  # the head to head, in the order shown: (topic, against, label)
+    ("points", False, "Points scored"), ("points", True, "Points let in"), ("run_metres", False, "Run metres"), ("run_metres", True, "Metres let in"),
+    ("line_breaks", False, "Line breaks"), ("line_breaks", True, "Line breaks let in"), ("tackle_efficiency", False, "Tackles made"),
+    ("post_contact_metres", False, "Metres after contact"), ("offloads", False, "Offloads"), ("errors", False, "Errors"),
+    ("completion", False, "Sets finished"), ("play_the_ball_seconds", False, "Play-the-ball, seconds"), ("penalties_conceded", False, "Penalties given away"),
+]
+
+
+@dataclass(frozen=True)
+class Number:
+    """One statistic for every team. A spot is how far along from the worst team, 0, to the best, 100."""
+    label: str
+    values: dict  # {team: words}
+    spots: dict  # {team: spot}
+    places: dict  # {team: place}, where 1 is best
+
+
 @dataclass(frozen=True)
 class Point:
     kind: str  # tries, duel, side or change
@@ -151,6 +168,13 @@ def place_words(place, teams):
     return f"{end.capitalize() if number == 1 else f'{nth(number)} {end}'} of {teams}"
 
 
+def spots(values, high_is_good=True):
+    """{key: value} as {key: spot from the worst, 0, to the best, 100}."""
+    low, high = min(values.values()), max(values.values())
+    along = {key: 100 * (value - low) / (high - low) if high > low else 50 for key, value in values.items()}
+    return {key: round(spot if high_is_good else 100 - spot, 1) for key, spot in along.items()}
+
+
 def settled(db, seasons, team_id):
     """The seasons, newest first, in which a team has played enough games to say something about it."""
     return [season["season"] for season in seasons
@@ -172,7 +196,7 @@ class Brief:
 
     def __init__(self, db, filters, ahead=False):
         self.db, self.filters, self.ahead = db, filters.only_rounds(), ahead
-        self._squads, self._line_ups = {}, {}
+        self._squads, self._line_ups, self._tackling = {}, {}, {}
 
     @cached_property
     def season(self):
@@ -201,7 +225,7 @@ class Brief:
         """{topic: {team: (average, league average, place, strength)}}, where a strength above zero is good."""
         found = {}
         for topic in self.season.topics():
-            if (topic.key, topic.against) not in SIDES or topic.key == "points":
+            if (topic.key, topic.against) not in SIDES:
                 continue
             points = {team: self.season.points(team, topic) for team in self.season.games}
             points = {team: values for team, values in points.items() if len(values) >= FEWEST_GAMES}
@@ -218,12 +242,24 @@ class Brief:
                 found[topic][team] = averages[team], usual, place, sign * (mean(fair) - fair_usual) / error if error else 0
         return found
 
+    @cached_property
+    def numbers(self):
+        """The statistics worth comparing two teams on, for every team with enough games."""
+        topics = {(topic.key, topic.against): topic for topic in self._standings}
+        found = []
+        for key, against, label in NUMBERS:
+            if topic := topics.get((key, against)):
+                teams = self._standings[topic]
+                found.append(Number(label, {team: figure(topic, row[0]).removesuffix("s") for team, row in teams.items()},
+                                    spots({team: row[0] for team, row in teams.items()}, topic.high_is_good), {team: row[2] for team, row in teams.items()}))
+        return found
+
     def sides(self, team_id, strong, advise=True):
         """What a team is clearly good at, or clearly bad at, surest first. The headline is what to do
         about it, or with `advise` off, what it is."""
         found, families = [], set()
         for topic, teams in self._standings.items():
-            if team_id not in teams:
+            if team_id not in teams or topic.key == "points":
                 continue
             value, usual, place, strength = teams[team_id]
             # Being clearly different is not enough: "a lot" should mean near the end of the table too.
@@ -240,8 +276,11 @@ class Brief:
             reason = f"{side.fact.format(figure(topic, value))}. The average is {figure(topic, usual)}."
             points.append(Point(
                 "side", action if advise else what, reason,
-                HOLDS["side"], strength, {"kind": "place", "place": place, "teams": teams, "words": place_words(place, teams)}, strong))
+                HOLDS["side"], strength, {"kind": "place", "spots": self._spots(topic), "spot": self._spots(topic)[team_id], "place": place, "teams": teams, "words": place_words(place, teams)}, strong))
         return points
+
+    def _spots(self, topic):
+        return spots({team: row[0] for team, row in self._standings[topic].items()}, topic.high_is_good)
 
     # --- who scores the tries ---
 
@@ -304,7 +343,7 @@ class Brief:
             by = f", {most} of them by {best}" if most > 1 and most < own else ""
             but = f", not counting {gone} by players who are injured or have left" if gone else ""
             reason = f"Their {group} {'has' if one else 'have'} scored {own} tries{by}{but}. An average team's {'has' if one else 'have'} {usual:.0f}."
-        return Point("tries", headline, reason, HOLDS["tries"], strength, {"kind": "team", "lit": jerseys, "words": f"{own} tries, average {usual:.0f}"}, not allowed)
+        return Point("tries", headline, reason, HOLDS["tries"], strength, {"kind": "team", "lit": jerseys, "own": own, "usual": usual, "for": team_id, "words": f"{own} tries, average {usual:.0f}"}, not allowed)
 
     # --- one player against another ---
 
@@ -313,6 +352,13 @@ class Brief:
         *_, ours, theirs = matchup.compare(self.db, self.filters, us, them, insights.MIN_GAMES,
                                                {team_id: self.line_up(team_id) for team_id in (us, them)})
         return [self._duel(pair, us, them, True) for pair in _each_once(ours)], [self._duel(pair, us, them, False) for pair in _each_once(theirs)]
+
+    def _tacklers(self, position):
+        """Everyone who has played enough in a position, as spots by how many of their tackles they make."""
+        if position not in self._tackling:
+            rated = queries.position_ratings(self.db, self.filters, position, [matchup.DEFENCE], insights.MIN_GAMES)
+            self._tackling[position] = spots({player: row[matchup.DEFENCE][0] for player, row in rated.items() if matchup.DEFENCE in row})
+        return self._tackling[position]
 
     def _news(self, player, team_id):
         """Sentences about a player who is coming back from injury, or whose matches this season were for another team."""
@@ -329,10 +375,12 @@ class Brief:
         headline = f"Run {attacker.name} at {defender.name}" if mine else f"Give {defender.name} help against {attacker.name}"
         reason = (f"With the ball, {attacker.name} is better than {_in_ten(attacker.attack)} other {plural(position)}. "
                   f"{defender.name} makes {made} of tackles, worse than {_in_ten(100 - defender.defence)}.")
+        others = self._tacklers(pair.defender.position)
         if self.ahead:
             reason += self._news(attacker, us if mine else them) + self._news(defender, them if mine else us)
         return Point("duel", headline, reason, HOLDS["duel"], pair.score, {
-            "kind": "duel", "runner": attacker.name, "tackler": defender.name, "runs_for": us if mine else them,
+            "kind": "duel", "runner": attacker.name, "tackler": defender.name, "runs_for": us if mine else them, "made": made,
+            "spots": others, "spot": others[defender.player_id],
             "tackles_for": them if mine else us, "words": f"{attacker.position} against {position}"}, mine)
 
     # --- what is different lately ---

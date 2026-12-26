@@ -5,8 +5,6 @@
 document.documentElement.classList.add("js");
 
 document.addEventListener("change", (event) => {
-  // In the draw, a round or a team: choosing one clears the other.
-  if (event.target.matches(".draw-by select")) for (const other of event.target.form.elements) if (other !== event.target && other.matches("select")) other.value = "";
   if (event.target.matches("form[data-autosubmit] select")) event.target.form.requestSubmit();
 });
 
@@ -46,19 +44,45 @@ document.addEventListener("pointerover", showTip);
 document.addEventListener("focusin", showTip);
 document.addEventListener("focusout", () => { tip.hidden = true; });
 
-// Light or dark follows the computer until the reader picks one, which this browser then remembers.
+// The app is dark until the reader picks light, which this browser then remembers. The menu can be redrawn, hence the event.
 const root = document.documentElement;
-const themeSwitch = document.querySelector("[data-theme-switch]");
-const isDark = () => (root.dataset.theme || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light")) === "dark";
-const nameSwitch = () => { themeSwitch.textContent = isDark() ? "Light mode" : "Dark mode"; };
-themeSwitch.hidden = false;
-themeSwitch.addEventListener("click", () => {
-  root.dataset.theme = isDark() ? "light" : "dark";
+const nameSwitch = () => {
+  for (const button of document.querySelectorAll("[data-theme-switch]")) {
+    button.hidden = false;
+    button.textContent = root.dataset.theme === "light" ? "Dark mode" : "Light mode";
+  }
+};
+document.addEventListener("click", (event) => {
+  if (!event.target.closest("[data-theme-switch]")) return;
+  root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
   try { localStorage.theme = root.dataset.theme; } catch { /* storage is blocked, so it lasts for this page only */ }
+  nameSwitch();
 });
-new MutationObserver(nameSwitch).observe(root, { attributeFilter: ["data-theme"] });
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", nameSwitch);
+document.addEventListener("drawn", nameSwitch);
 nameSwitch();
+
+// On a phone, a plan has buttons for its parts. The part being read is marked.
+const jumps = () => [...document.querySelectorAll("[data-jump]")].map((button) => [button, document.getElementById(button.dataset.jump)]);
+function markJump() {
+  const reached = jumps().filter(([, part]) => part?.getBoundingClientRect().top < innerHeight / 3);
+  const now = reached.sort((first, second) => first[1].getBoundingClientRect().top - second[1].getBoundingClientRect().top).at(-1)?.[0];
+  for (const [button] of jumps()) {
+    if (button === (now ?? jumps()[0][0])) button.setAttribute("aria-current", "true"); else button.removeAttribute("aria-current");
+  }
+}
+function showJumps() {
+  const bar = document.querySelector(".jump");
+  if (bar) { bar.hidden = false; markJump(); }
+  const round = document.querySelector(".rounds [aria-current]");
+  if (round) round.parentElement.scrollLeft = round.offsetLeft - round.parentElement.clientWidth / 2 + round.clientWidth / 2;
+}
+document.addEventListener("click", (event) => {
+  const name = event.target.closest("[data-jump]")?.dataset.jump;
+  if (name) document.getElementById(name)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+});
+addEventListener("scroll", () => { if (document.querySelector(".jump")) markJump(); }, { passive: true });
+document.addEventListener("drawn", showJumps);
+showJumps();
 
 function showPrint() { for (const button of document.querySelectorAll("[data-print]")) button.hidden = false; }
 document.addEventListener("drawn", showPrint);

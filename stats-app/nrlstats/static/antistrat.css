@@ -3,10 +3,10 @@
 .tell p > strong:first-child { display: block; }
 .tell .why { color: var(--soft); font-size: .875rem; }
 .tell .why strong { display: inline; color: var(--ink); }
-.tell .do { padding: .7rem .8rem; border-radius: 9px; background: var(--bar-tint); }
+.tell .do { padding: .7rem .8rem; border-radius: 4px; background: var(--bar-tint); }
 .tell .do.ours { background: color-mix(in srgb, var(--loss) 16%, var(--surface)); }
 .reads h2 { font-size: 1.05rem; }
-.tell h3 + .reads h2 { font: 400 .875rem Barlow, system-ui, sans-serif; color: var(--soft); margin: .3rem 0; }
+.tell h3 + .reads h2 { font: 400 .875rem Plex, system-ui, sans-serif; color: var(--soft); margin: .3rem 0; }
 .reads .line { display: grid; grid-template-columns: 1fr auto auto; gap: .1rem .6rem; align-items: baseline; padding-block: .3rem; }
 .reads .line .meter { grid-column: 1 / -1; }
 .reads strong { font-size: 1.1rem; font-variant-numeric: tabular-nums; }
@@ -33,7 +33,7 @@
 .gap { margin-top: 1.2rem; }
 .card .usual-plays { border: 0; border-radius: 0; background: none; box-shadow: none; }
 
-.window { overflow: hidden; border-radius: 9px; }
+.window { overflow: hidden; border-radius: 4px; }
 .scene { max-width: none; }
 .scene .us circle { fill: #c92e55; stroke: #fff; stroke-width: .3; }
 .scene .them rect { fill: #f4f6fb; stroke: #1b2338; stroke-width: .3; }
@@ -56,7 +56,7 @@
 .rounds li { flex: 1; min-width: 1.5rem; text-align: center; font-size: .75rem; color: var(--soft); font-variant-numeric: tabular-nums; }
 .bars { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 2px; height: 6.5rem; border-bottom: 1px solid var(--axis); }
 .bars i { display: block; width: 1rem; border-radius: 4px; }
-.bars .right, .key.right { background: linear-gradient(to top, var(--bar), var(--bar-end)); }
+.bars .right, .key.right { background: var(--bar); }
 .bars .missed, .key.missed { background: var(--usual); }
 .key.missed, .key.right { border-radius: 4px; }
 .examples { list-style: none; margin: 0; padding: 0; }
@@ -65,7 +65,7 @@
 .examples span { color: var(--soft); }
 
 .answers { list-style: none; margin: 0 0 1rem; padding: 0; display: grid; gap: .5rem; }
-.answers a, .answers span { display: block; padding: .7rem 1rem; border: 1px solid var(--axis); border-radius: 10px; background: var(--surface); color: inherit; text-decoration: none; }
+.answers a, .answers span { display: block; padding: .7rem 1rem; border: 1px solid var(--axis); border-radius: 4px; background: var(--surface); color: inherit; text-decoration: none; }
 .answers a { box-shadow: var(--raised-small); font-weight: 500; }
 .answers a:hover { border-color: var(--link); }
 .answers .yes { border: 2px solid var(--bar); background: var(--bar-tint); font-weight: 650; }

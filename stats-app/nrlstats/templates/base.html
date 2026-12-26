@@ -6,7 +6,7 @@
   <title>{% block title %}{% endblock %} · NRL stats</title>
   <link rel="icon" href="data:,">
   <script>
-    // Before the page is drawn, so that a chosen dark mode does not flash light first.
+    // Before the page is drawn, so that a chosen light mode does not flash dark first.
     try { if (localStorage.theme) document.documentElement.dataset.theme = localStorage.theme; } catch { /* storage is blocked */ }
   </script>
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
@@ -38,9 +38,9 @@
         <a href="{{ url_for(endpoint, season=season if endpoint != 'matchup' else none) }}"{% if request.endpoint in section %} aria-current="page"{% endif %}>{{ label }}</a>
         {% endfor %}
         {% if tagged %}<a href="/">Full season</a>{% elif real_matches %}<a href="{{ real_matches }}">{{ "Real" if not g.source or g.source.is_sample else "Tag" }} matches{{ " from video" if g.source and not g.source.is_sample }}</a>{% endif %}
+        <button class="theme" type="button" data-theme-switch hidden>Light mode</button>
       </div></details>
     </nav>
-    <button class="theme" type="button" data-theme-switch hidden>Dark mode</button>
   </header>
   {% if g.source and g.source.is_sample %}
   <p class="sample"><span class="wrap"><strong>Sample data.</strong> Every player, play and result on this site is made up. Where a real club is named, it is only a placeholder.</span></p>
