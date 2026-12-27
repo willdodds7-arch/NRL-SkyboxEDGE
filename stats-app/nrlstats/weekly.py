@@ -24,6 +24,7 @@ def update(kept, folder, db_path, get=nrlcom.ask, pause=nrlcom.PAUSE, now=None):
     if not seasons:
         raise ValueError(f"There is nothing in {kept} to add to. Run the season command first")
     current = max(seasons[-1], now.year if now.month >= SOONEST_SEASON_MONTH else 0)
+    get = _draws_once(get)
     before, draw, said = _matches(db_path), _draw(kept), []
     for season in sorted({seasons[-1], current}):  # the last one too, in case its final rounds were never fetched
         nrlcom.fetch_season(season, kept, get, pause, said.append, now)
@@ -39,6 +40,19 @@ def update(kept, folder, db_path, get=nrlcom.ask, pause=nrlcom.PAUSE, now=None):
     result = import_folder(folder, db_path)
     return [*_changes(before, _matches(db_path)), *_draw_changes(draw, _draw(kept)), *_now(db_path),
             *(words for words in said if words.startswith(nrlcom.NOTE)), *(f"Warning: {words}" for words in result["warnings"])]
+
+
+def _draws_once(get):
+    """Asks for each page of the draw once, although both the results and what is still to come are read from it."""
+    seen = {}
+
+    def ask(address):
+        if "/draw/data" not in address:
+            return get(address)
+        if address not in seen:
+            seen[address] = get(address)
+        return seen[address]
+    return ask
 
 
 def _matches(db_path):

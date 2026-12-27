@@ -1,46 +1,42 @@
-"""Packs the database's tables into small plain text for the preview, and unpacks them.
+"""Makes the database and the code small for the preview, and gets the database ready again in the visitor's browser."""
 
-Most values repeat, so each distinct value is written once in a list, and each
-column is a string with one character for each row, saying which value it has.
-Columns with the same name share a list. A full season is about a quarter of the
-size it would be as rows.
-"""
+import io
+import re
+import sqlite3
+import tempfile
+import zipfile
+from contextlib import closing
+from pathlib import Path
 
-from collections import Counter
-
-# Characters that JSON or UTF-8 would write longer, or not at all, are skipped:
-# control characters, the quote mark, the backslash, and surrogates.
-SKIPPED = {0x22, 0x5C, *range(0x7F, 0xA0), *range(0xD800, 0xE000)}
-CODES = [chr(code) for code in range(0x20, 0x20000) if code not in SKIPPED]
+TEMPLATES = ".templates"  # the folder for the pages' compiled templates
 
 
-def pack(db):
-    """Every table as {"values": {column: list}, "tables": {table: {column: codes}}}."""
-    # In the order schema.sql makes them, so each table comes after those it refers to.
-    names = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY rowid")]
-    tables, counts = {}, {}
-    for name in names:
-        rows = db.execute(f"SELECT * FROM {name}")
-        columns = [column[0] for column in rows.description]
-        held = list(zip(*rows)) or [()] * len(columns)
-        tables[name] = dict(zip(columns, held))
-        for column, values in tables[name].items():
-            counts.setdefault(column, Counter()).update(values)
-    # The commonest values get the shortest characters.
-    values = {column: [value for value, _ in counter.most_common()] for column, counter in counts.items()}
-    codes = {column: dict(zip(listed, CODES, strict=False)) for column, listed in values.items()}
-    for column, listed in values.items():
-        if len(listed) > len(CODES):
-            raise ValueError(f"{column} has too many different values to pack: {len(listed):,}")
-    return {"values": values, "tables": {
-        name: {column: "".join(map(codes[column].__getitem__, held)) for column, held in table.items()}
-        for name, table in tables.items()}}
+def slim(db):
+    """The database as one file, without its indexes: they are quick to make again and a tenth of the download."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "nrl.db"
+        with closing(sqlite3.connect(path)) as copy:
+            db.backup(copy)
+            for name, in copy.execute("SELECT name FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL").fetchall():
+                copy.execute(f"DROP INDEX {name}")
+            copy.commit()
+            copy.execute("VACUUM")
+        return path.read_bytes()
 
 
-def unpack(db, packed):
-    """Puts the rows into `db`, whose tables must exist and be empty."""
-    values = {column: dict(zip(CODES, listed)) for column, listed in packed["values"].items()}
-    for name, table in packed["tables"].items():
-        columns = [map(values[column].__getitem__, codes) for column, codes in table.items()]
-        db.executemany(f"INSERT INTO {name} ({', '.join(table)}) VALUES ({', '.join('?' * len(table))})", zip(*columns))
-    db.execute("ANALYZE")  # tells SQLite how big each table is, which halves the time of the slower pages
+def finish(db_path, schema):
+    """Makes the indexes that `slim` left out. preview_worker.js calls this in the visitor's browser."""
+    with closing(sqlite3.connect(db_path)) as db:
+        for command in re.findall(r"^CREATE INDEX .*?;", schema, flags=re.M | re.S):
+            db.execute(command)
+        db.execute("ANALYZE")  # tells SQLite how big each table is, which halves the time of the slower pages
+        db.commit()
+
+
+def archive(files):
+    """An uncompressed archive, which Python can import from. The whole of it is compressed afterwards."""
+    held = io.BytesIO()
+    with zipfile.ZipFile(held, "w") as held_files:
+        for path in sorted(files):
+            held_files.writestr(zipfile.ZipInfo(path), files[path])
+    return held.getvalue()

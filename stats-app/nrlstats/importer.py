@@ -22,6 +22,7 @@ from . import motion
 from .actions import ACTIONS, CONTACT, REASONS, RESULTS, SET_STARTS
 from .looks import add_looks, from_tracks
 from .prediction import add_strengths
+from .queries import add_recorded
 from .stats import POSITIONS, RAW_STATS
 from .tells import add_tells
 from .value import add_values
@@ -507,6 +508,7 @@ def import_folder(folder, db_path, add=False):
             add_tells(db)
             _settle_squads(db)
             add_strengths(db)
+            add_recorded(db)
             db.execute("ANALYZE")  # tells SQLite how big each table is, which halves the time of the slower pages
         os.replace(temporary, db_path)
     except BaseException:

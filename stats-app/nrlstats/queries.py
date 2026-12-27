@@ -281,10 +281,17 @@ def has_conditions(db):
 
 def recorded(db):
     """The statistics that the source gives, out of STATS."""
-    row = db.execute(f"SELECT {', '.join(f'MAX({key} IS NOT NULL) AS {key}' for key in [*RAW_STATS, 'play_the_ball_seconds'])}"
-                     " FROM player_match_stats").fetchone()
+    given = {row[0] for row in db.execute("SELECT stat FROM recorded_stats")}
+    held = {*RAW_STATS, "play_the_ball_seconds"}
     return {key: stat for key, stat in STATS.items()
-            if row["play_the_ball_seconds" if key == "ruck_speed" else key if key in row.keys() else "tries"]}
+            if ("play_the_ball_seconds" if key == "ruck_speed" else key if key in held else "tries") in given}
+
+
+def add_recorded(db):
+    """Saves which statistics the source gives at all, because finding out means reading every row."""
+    keys = [*RAW_STATS, "play_the_ball_seconds"]
+    row = db.execute(f"SELECT {', '.join(f'MAX({key} IS NOT NULL)' for key in keys)} FROM player_match_stats").fetchone()
+    db.executemany("INSERT INTO recorded_stats VALUES (?)", [(key,) for key, is_given in zip(keys, row) if is_given])
 
 
 def team_averages(db, filters, team_id):

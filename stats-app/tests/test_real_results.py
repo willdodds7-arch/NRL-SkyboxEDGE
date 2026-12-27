@@ -1,5 +1,7 @@
 """The real results from TheSportsDB, with a made-up answer in its format so that no test needs the network."""
 
+import base64
+import gzip
 import json
 import sqlite3
 import zipfile
@@ -105,7 +107,9 @@ def test_the_tagging_form_offers_every_result(site, matches):
     assert [row["season"] for row in fixtures(folder / "tagged" / "fixtures.csv")] == [2026] * len(matches) + [2025]
 
 
-def test_a_preview_takes_data_that_may_be_shared(site, tmp_path):
+@pytest.mark.filterwarnings("ignore:Node.js is not installed")
+def test_a_preview_takes_data_that_may_be_shared(site, tmp_path, monkeypatch):
+    monkeypatch.setattr(preview.shutil, "which", lambda _name: None)
     folder, _ = site
     engine = tmp_path / "engine"
     engine.mkdir()
@@ -114,4 +118,4 @@ def test_a_preview_takes_data_that_may_be_shared(site, tmp_path):
     with zipfile.ZipFile(engine / "python_stdlib.zip", "w"):
         pass
     preview.write_preview(folder / "nrl.db", engine, tmp_path / "out")
-    assert "TheSportsDB" in json.loads((tmp_path / "out" / "data.json").read_text(encoding="utf-8"))["values"]["name"]
+    assert b"TheSportsDB" in gzip.decompress(base64.b64decode(json.loads((tmp_path / "out" / "data.json").read_text())))
