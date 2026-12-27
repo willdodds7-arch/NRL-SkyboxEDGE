@@ -136,7 +136,7 @@
       <thead><tr><th>Player</th><th>Positions played</th><th class="n">Games</th><th class="n">Tries</th><th class="n">Points</th><th class="n">Run metres per game</th><th class="n">Tackles per game</th></tr></thead>
       <tbody>
       {% for row in squad|sort(attribute='games', reverse=true) %}
-        <tr><td>{{ player_link(row.id, row.name, filters.season) }}</td><td>{{ row.positions|replace(',', ', ') }}</td><td class="n">{{ row.games }}</td><td class="n">{{ show('tries', row.tries) }}</td><td class="n">{{ show('points', row.points) }}</td><td class="n">{{ show('run_metres', row.run_metres, 'game') }}</td><td class="n">{{ show('tackles', row.tackles, 'game') }}</td></tr>
+        <tr><td>{{ player_link(row.id, row.name, filters.season) }}</td><td>{{ row.positions.split(',')|sort|join(', ') }}</td><td class="n">{{ row.games }}</td><td class="n">{{ show('tries', row.tries) }}</td><td class="n">{{ show('points', row.points) }}</td><td class="n">{{ show('run_metres', row.run_metres, 'game') }}</td><td class="n">{{ show('tackles', row.tackles, 'game') }}</td></tr>
       {% endfor %}
       </tbody>
     </table></div>
