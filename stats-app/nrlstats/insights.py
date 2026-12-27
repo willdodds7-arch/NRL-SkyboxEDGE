@@ -26,6 +26,7 @@ other teams' gap by enough to matter, and by more than luck to be a trend.
 from dataclasses import dataclass
 from functools import lru_cache
 from math import sqrt
+from operator import itemgetter
 from random import Random
 from statistics import fmean as mean, stdev
 
@@ -189,12 +190,17 @@ def best_start(values, cuts=None):
     return found and found[1]
 
 
+@lru_cache(maxsize=24)
+def _draws(second, first):
+    """RESAMPLES random draws for two groups of these sizes, each one a function that picks from a list. They are always the
+    same ones, so a page shows the same numbers each time and many comparisons can share them."""
+    rng = Random(0)
+    return [[itemgetter(*rng.choices(range(size), k=size)) for size in (second, first)] for _ in range(RESAMPLES)]
+
+
 def likely_range(first, second):
     """The 90% range of the change in average, from resampling whole games."""
-    rng = Random(0)  # fixed, so that a page shows the same numbers each time
-    changes = sorted(
-        mean_of(rng.choices(second, k=len(second))) - mean_of(rng.choices(first, k=len(first)))
-        for _ in range(RESAMPLES))
+    changes = sorted(sum(later(second)) / len(second) - sum(earlier(first)) / len(first) for later, earlier in _draws(len(second), len(first)))
     return changes[int(0.05 * RESAMPLES)], changes[int(0.95 * RESAMPLES) - 1]
 
 

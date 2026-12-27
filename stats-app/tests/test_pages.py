@@ -3,6 +3,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+from flask import g
 
 from nrlstats import create_app, web
 from nrlstats.stats import STATS
@@ -88,3 +89,9 @@ def test_every_colour_has_a_light_and_a_dark_version():
     static = Path(web.__file__).parent / "static"
     for sheet in static.glob("*.css"):
         assert "prefers-color-scheme" not in sheet.read_text(), sheet.name
+
+
+def test_a_players_clubs_are_in_the_order_played_for(client):
+    with client.application.app_context():
+        g.teams = {"SYD": "Roosters", "MAN": "Sea Eagles"}
+        assert web.team_rows("2026-05-02 MAN,2026-03-07 SYD,2026-05-09 MAN,2026-03-14 SYD") == ["Roosters", "Sea Eagles"]

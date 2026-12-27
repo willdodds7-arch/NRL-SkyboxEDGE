@@ -195,7 +195,8 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/static/style.css` | The shared look. Every colour is set once at the top, for light and dark |
 | `nrlstats/templates/_field.html` | Draws the field that the pages share |
 | `nrlstats/preview.py` | Saves the site as files that run in a browser, with `preview.js` and `preview_worker.js` |
-| `nrlstats/packing.py` | Shrinks the database into text for the preview, and unpacks it in the browser |
+| `nrlstats/packing.py` | Makes the database and code small for the preview, and gets the database ready in the browser |
+| `nrlstats/preview_compile.mjs` | Compiles the preview's Python ahead of time, so that it starts about three times faster |
 
 ## Add a real data source
 

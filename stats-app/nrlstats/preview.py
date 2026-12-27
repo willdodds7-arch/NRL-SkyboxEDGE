@@ -8,25 +8,31 @@ so never share a preview of private data.
 """
 
 import base64
+import gzip
 import html as escapes
 import importlib.util
 import json
 import re
 import shutil
 import sqlite3
+import subprocess
+import tempfile
+import warnings
 import zipfile
 from concurrent.futures import ProcessPoolExecutor
 from contextlib import closing
 from pathlib import Path
 
 from . import create_app, motion
-from .packing import pack
+from .packing import archive, slim
 from .web import REAL_MATCHES
 
 HERE = Path(__file__).parent
 PACKAGES = ["flask", "werkzeug", "jinja2", "markupsafe", "click", "blinker", "itsdangerous"]
 ENGINE = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "pyodide-lock.json"]
-UNUSED = ("unittest/", "xmlrpc/", "doctest.py", "pydoc.py", "imaplib.py", "mailbox.py")
+UNUSED = ("unittest/", "xmlrpc/", "doctest.py", "pydoc.py", "imaplib.py", "mailbox.py", "multiprocessing/", "xml/",
+          "ctypes/", "pickletools.py", "optparse.py", "smtplib.py", "ftplib.py", "poplib.py", "plistlib.py", "wave.py", "trace.py",
+          "pstats.py", "profile.py", "cProfile.py", "modulefinder.py", "symtable.py", "pyclbr.py", "timeit.py", "filecmp.py", "tabnanny.py")
 ENCODINGS = {"__init__", "aliases", "ascii", "utf_8", "utf_8_sig", "latin_1", "idna", "punycode", "cp437",
              "cp1252", "unicode_escape", "raw_unicode_escape", "utf_16", "utf_32"}
 # Pages that are saved as they are, so that they open before Python has loaded: the menu, and everything on
@@ -50,7 +56,7 @@ def write_preview(db_path, engine, folder, fixtures=None, private=False, saved=T
         if not private and not any(db.execute("SELECT is_sample, may_share FROM source").fetchone()):
             raise ValueError("A preview holds the whole database, so it is only made from sample data,"
                              " or from a source whose terms let the data be shared")
-        data = pack(db)
+        data = slim(db)
     if folder.exists():
         shutil.rmtree(folder)
     folder.mkdir(parents=True)
@@ -61,11 +67,13 @@ def write_preview(db_path, engine, folder, fixtures=None, private=False, saved=T
         shutil.copyfile(HERE / script, folder / script)
     for path in (HERE / "static").iterdir():
         shutil.copyfile(path, folder / path.name)
-    # Plain text, not archives: some hosts refuse those, and text can be read by whoever checks it.
     moves = motion.beside(db_path)
-    movement = base64.b64encode(moves.read_bytes()).decode() if moves.exists() else None
-    for name, content in (("library.json", _library(engine)), ("app.json", _app(fixtures)), ("data.json", data), ("motion.json", movement)):
-        (folder / name).write_text(json.dumps(content, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    library, app = _compiled(engine, _library(engine), _app(fixtures))
+    for name, held in (("library.json", archive(library)), ("app.json", archive(app)), ("data.json", data),
+                       ("motion.json", moves.read_bytes() if moves.exists() else None)):
+        # As text, because some hosts refuse archives.
+        text = held and base64.b64encode(gzip.compress(held, mtime=0)).decode()
+        (folder / name).write_text(json.dumps(text), encoding="utf-8")
     sizes = {path.name: path.stat().st_size for path in folder.iterdir() if path.suffix in (".json", ".wasm")}
     (folder / "sizes.json").write_text(json.dumps(sizes), encoding="utf-8")
 
@@ -111,6 +119,23 @@ def _open_site(db_path):
 def _page(address):
     # Indents and empty lines are a third of a page.
     return re.sub(r"\s*\n\s*", "\n", _client.get(address).text)
+
+
+def _compiled(engine, library, app):
+    """The two sets of files as {path: bytes}, with the Python in them compiled where Node.js is there to do it."""
+    node = shutil.which("node")
+    if not node:
+        warnings.warn("Node.js is not installed, so the preview will take about three times as long to start", stacklevel=3)
+        return [{path: source.encode() for path, source in files.items()} for files in (library, app)]
+    with tempfile.TemporaryDirectory() as folder:
+        given, trimmed, out = (Path(folder) / name for name in ("sources.json", "library.zip", "compiled.json"))
+        given.write_text(json.dumps({"library": library, "app": app}), encoding="utf-8")
+        trimmed.write_bytes(archive(library))  # so that a part of the library that turns out to be needed is missed here
+        ran = subprocess.run([node, str(HERE / "preview_compile.mjs"), *map(str, (engine, trimmed, given, out))], capture_output=True, text=True)
+        if ran.returncode:
+            raise ValueError(f"The preview's Python does not start: {ran.stderr.strip()[-1500:]}")
+        done = json.loads(out.read_text(encoding="utf-8"))
+    return [{path: base64.b64decode(held) for path, held in done[name].items()} for name in ("library", "app")]
 
 
 def _library(engine):
