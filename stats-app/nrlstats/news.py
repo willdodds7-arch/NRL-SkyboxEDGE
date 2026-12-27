@@ -4,7 +4,9 @@ These are not tied to the season chosen on a page. Injuries and squads are as th
 """
 
 from collections import namedtuple
-from datetime import date, datetime
+from datetime import date, datetime, timezone
+
+from .draw import sydney
 
 # Days between Origin and the next club match. These bands are a first guess.
 BACK_UP_DAYS = [("Up to 3 days", 0, 3), ("4 or 5 days", 4, 5), ("6 to 9 days", 6, 9)]
@@ -186,4 +188,6 @@ def after_origin(db):
 
 
 def fetched_on(db):
-    return datetime.fromisoformat(db.execute("SELECT imported_at FROM source").fetchone()[0]).date()
+    """The day in Sydney on which the source was last asked."""
+    when = datetime.fromisoformat(db.execute("SELECT COALESCE(fetched_at, imported_at) FROM source").fetchone()[0])
+    return sydney(when.astimezone(timezone.utc).replace(tzinfo=None)).date()
