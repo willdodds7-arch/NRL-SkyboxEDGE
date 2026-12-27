@@ -239,6 +239,11 @@ def _read_source(folder, errors):
     if not isinstance(source, dict) or not isinstance(source.get("name"), str) or not source["name"]:
         errors.append("source.json: needs a name")
         return None
+    if source.get("fetched_at") is not None:
+        try:
+            datetime.fromisoformat(source["fetched_at"])
+        except (TypeError, ValueError):
+            errors.append("source.json: fetched_at must be a date and time such as 2027-03-09T07:40:00+00:00")
     if not isinstance(source.get("is_sample"), bool):
         errors.append("source.json: is_sample must be true or false")
         return None
@@ -494,9 +499,9 @@ def import_folder(folder, db_path, add=False):
             db.execute("PRAGMA foreign_keys = ON")
             db.executescript(SCHEMA.read_text(encoding="utf-8"))
             db.execute(
-                "INSERT INTO source VALUES (1, ?, ?, ?, ?, ?)",
+                "INSERT INTO source VALUES (1, ?, ?, ?, ?, ?, ?)",
                 (source["name"], source["is_sample"], source.get("terms_url"), source.get("may_share") is True,
-                 datetime.now(timezone.utc).isoformat(timespec="seconds")),
+                 datetime.now(timezone.utc).isoformat(timespec="seconds"), source.get("fetched_at")),
             )
             for name, columns in FILES.items():
                 names = ", ".join(columns)

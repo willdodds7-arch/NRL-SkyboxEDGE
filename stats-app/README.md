@@ -217,7 +217,7 @@ it, so corrections are safe to load. Real data can never be added to sample data
 Keep licensed files and keys out of
 git: `data/` and `.env` are already ignored.
 
-- `source.json`: `{"name": "...", "is_sample": false, "terms_url": "https://...", "terms_checked": true}`
+- `source.json`: `{"name": "...", "is_sample": false, "terms_url": "https://...", "terms_checked": true}`. It can also say when the data was fetched, as `fetched_at`
 - `teams.csv`: `team_id, name, abbreviation, colour` (colour like `#1f4e79`)
 - `players.csv`: `player_id, name`, and `height` (cm), `weight` (kg) and `born` if known
 - `matches.csv`: `match_id, season, round, stage, date, home_team_id, away_team_id, home_score, away_score`, and if known

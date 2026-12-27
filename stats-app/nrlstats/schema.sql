@@ -5,7 +5,8 @@ CREATE TABLE source (
     is_sample INTEGER NOT NULL CHECK (is_sample IN (0, 1)),
     terms_url TEXT,
     may_share INTEGER NOT NULL DEFAULT 0, -- 1 if the terms let a copy of the data go in a preview
-    imported_at TEXT NOT NULL
+    imported_at TEXT NOT NULL,
+    fetched_at TEXT -- when the source was last asked, if the files say. Older files can be imported again later
 );
 
 CREATE TABLE teams (
