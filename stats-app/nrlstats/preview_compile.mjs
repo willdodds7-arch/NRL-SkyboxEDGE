@@ -21,11 +21,15 @@ for path, source in given["app"].items():
     place.parent.mkdir(parents=True, exist_ok=True)
     place.write_text(source, encoding="utf-8")
 
+def bare(code):
+    """Without the line numbers, which with the docstrings are a third of the size. A traceback still names each function."""
+    return code.replace(co_linetable=b"", co_consts=tuple(bare(each) if hasattr(each, "co_code") else each for each in code.co_consts))
+
 def compiled(files, root):
     found = {}
     for path, source in files.items():
         if path.endswith(".py"):
-            found[path + "c"] = _code_to_timestamp_pyc(compile(source, f"{root}/{path}", "exec", dont_inherit=True))
+            found[path + "c"] = _code_to_timestamp_pyc(bare(compile(source, f"{root}/{path}", "exec", dont_inherit=True, optimize=2)))
         else:
             found[path] = source.encode()
     return found
