@@ -102,6 +102,10 @@ def main():
         write_play_sample(DATA / "sample-plays")
         load(DATA / "sample-plays")
     elif args.command == "preview":
+        if DATABASE.exists():
+            with closing(sqlite3.connect(DATABASE)) as db:
+                if db.execute("SELECT is_sample FROM source").fetchone()[0]:
+                    sys.exit("The data loaded now is made up, and a preview only ever shows real data. Load a real season first")
         try:
             size = write_preview(DATABASE, args.engine, DATA / "preview", DATA / "real" / "fixtures.csv", args.private)
         except (OSError, ValueError) as problem:

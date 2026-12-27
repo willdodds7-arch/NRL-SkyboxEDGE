@@ -58,7 +58,7 @@ meantime, `python manage.py results 2026` loads scores alone from TheSportsDB, a
 
 `python manage.py sample` loads made-up player statistics instead. To try the play explorer, run `python manage.py sample-plays`. It
 loads made-up plays for four clubs. Their names are real, as placeholders, but every
-player, play and result is invented.
+player, play and result is invented. It is only for testing the code, and `python manage.py preview` refuses it.
 
 With a full season of plays, run `python manage.py save-findings` after each import. It takes
 a few minutes, and then the main play explorer pages open quickly. Pages with other filters

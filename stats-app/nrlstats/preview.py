@@ -33,6 +33,7 @@ ENGINE = ["pyodide.mjs", "pyodide.asm.mjs", "pyodide.asm.wasm", "pyodide-lock.js
 UNUSED = ("unittest/", "xmlrpc/", "doctest.py", "pydoc.py", "imaplib.py", "mailbox.py", "multiprocessing/", "xml/",
           "ctypes/", "pickletools.py", "optparse.py", "smtplib.py", "ftplib.py", "poplib.py", "plistlib.py", "wave.py", "trace.py",
           "pstats.py", "profile.py", "cProfile.py", "modulefinder.py", "symtable.py", "pyclbr.py", "timeit.py", "filecmp.py", "tabnanny.py")
+MADE_UP = ("sample.py", "sample_plays.py")  # what writes made-up data, which a preview never needs
 ENCODINGS = {"__init__", "aliases", "ascii", "utf_8", "utf_8_sig", "latin_1", "idna", "punycode", "cp437",
              "cp1252", "unicode_escape", "raw_unicode_escape", "utf_16", "utf_32"}
 # Pages that are saved as they are, so that they open before Python has loaded: the menu, and everything on
@@ -154,7 +155,7 @@ def _app(fixtures=None):
     for name in [__package__, *PACKAGES]:
         root = Path(importlib.util.find_spec(name).origin).parent
         for path in sorted(root.rglob("*")):
-            if path.suffix in (".py", ".html", ".sql"):
+            if path.suffix in (".py", ".html", ".sql") and path.name not in MADE_UP:
                 files[(Path(name) / path.relative_to(root)).as_posix()] = path.read_text(encoding="utf-8")
     # Werkzeug and Flask look up their own versions.
     for name in PACKAGES:

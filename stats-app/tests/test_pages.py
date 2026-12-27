@@ -81,7 +81,8 @@ def test_unknown_things_are_not_found(client):
 def test_without_data_the_site_says_what_to_do(tmp_path):
     response = create_app(tmp_path / "none.db").test_client().get("/")
     assert response.status_code == 503
-    assert "manage.py sample" in response.text
+    assert "manage.py season 2026" in response.text
+    assert "sample" not in response.text
 
 
 def test_every_colour_has_a_light_and_a_dark_version():
