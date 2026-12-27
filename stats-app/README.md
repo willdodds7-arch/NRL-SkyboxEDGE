@@ -97,6 +97,23 @@ python manage.py preview package     # writes data/preview
 The folder holds the whole database, so the command refuses real data unless `source.json` has `"may_share": true`. Add `--private` to make one anyway, for a page that only you can open. It does include `data/real/fixtures.csv` if there is one.
 Matches tagged in a preview are kept only where its host gives the page a database, as Claude artifacts do. Elsewhere the page warns that they will be lost.
 
+## Make the Android app
+
+```sh
+sudo apt install aapt zipalign apksigner openjdk-21-jdk-headless   # once, on Ubuntu 24.04
+python manage.py preview package --private
+python manage.py apk --key path/to/apk-key.p12                     # writes data/nrl-match-prep.apk
+```
+
+The APK shows `data/preview` in Android's web viewer, so it works without the internet and has the same pages. It needs Android 10
+or newer. The first build downloads about 190 MB of build tools to `data/android-tools`.
+
+- **It holds the whole database.** Anyone who gets the file has the data, so the source's terms decide who may have it.
+- **It does not fetch new data.** Build a new APK after `python manage.py week` and install it over the old one. The team you
+  picked and the matches you tagged stay on the phone.
+- **Keep the key file, and never commit it.** A phone refuses an update signed with another key, so losing it means
+  uninstalling the app first. The command makes a new key if the file is not there.
+
 Run the tests with `pip install -r requirements-dev.txt` and then `pytest`.
 
 ## How far to trust the win prediction
@@ -195,6 +212,7 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/static/style.css` | The shared look. Every colour is set once at the top, for light and dark |
 | `nrlstats/templates/_field.html` | Draws the field that the pages share |
 | `nrlstats/preview.py` | Saves the site as files that run in a browser, with `preview.js` and `preview_worker.js` |
+| `nrlstats/apk.py` | Wraps that folder in an Android app, with the screen in `android/` |
 | `nrlstats/packing.py` | Shrinks the database into text for the preview, and unpacks it in the browser |
 
 ## Add a real data source

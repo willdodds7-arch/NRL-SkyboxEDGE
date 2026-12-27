@@ -5,3 +5,6 @@ __pycache__/
 /data/
 *.db
 .env
+# The key that signs the Android app.
+*.p12
+*.apk

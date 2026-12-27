@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="name">NRL match prep</string>
+    <!-- The same as "page" and "raise" in style.css. -->
+    <color name="page">#111112</color>
+    <color name="raise">#222225</color>
+    <color name="old_browser_text">#EDEDEE</color>
+    <style name="App" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/page</item>
+        <item name="android:colorBackground">@color/page</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

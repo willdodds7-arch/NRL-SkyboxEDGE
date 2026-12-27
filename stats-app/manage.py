@@ -10,6 +10,7 @@ from nrlstats import create_site
 from nrlstats.brief import check
 from nrlstats.importer import ImportFailed, import_folder
 from nrlstats import nrlcom, prediction, weekly
+from nrlstats.apk import BuildFailed, write_apk
 from nrlstats.preview import write_preview
 from nrlstats.sample import write_sample
 from nrlstats.sample_plays import write_play_sample
@@ -57,6 +58,8 @@ def main():
     previewing = commands.add_parser("preview", help="save the site as files that run without a server, in data/preview")
     previewing.add_argument("engine", type=Path, help="the unpacked npm package pyodide, see README.md")
     previewing.add_argument("--private", action="store_true", help="allow data that may not be shared, for a preview only you can open")
+    wrapping = commands.add_parser("apk", help="wrap the files in data/preview in an Android app, data/nrl-match-prep.apk. Run preview first")
+    wrapping.add_argument("--key", type=Path, default=DATA / "apk-key.p12", help="the file to sign with, made if there is none. Keep it: updates need the same one")
     running = commands.add_parser("run", help="start the site on this computer")
     running.add_argument("--port", type=int, default=5000)
     running.add_argument("--debug", action="store_true", help="reload when code changes")
@@ -107,6 +110,13 @@ def main():
         except (OSError, ValueError) as problem:
             sys.exit(str(problem))
         print(f"Saved {size / 1e6:.0f} MB in {DATA / 'preview'}")
+    elif args.command == "apk":
+        target = DATA / "nrl-match-prep.apk"
+        try:
+            size = write_apk(DATA / "preview", DATABASE, DATA / "android-tools", args.key, target)
+        except (BuildFailed, OSError) as problem:
+            sys.exit(str(problem))
+        print(f"Saved {size / 1e6:.0f} MB in {target}. It holds the whole database, so only give it to people who may have the data")
     elif args.command == "add-tracks":
         try:
             from nrlstats.tracks import add_tracks  # needs numpy, which nothing else here does
