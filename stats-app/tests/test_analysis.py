@@ -233,7 +233,7 @@ def test_pages_and_their_links_work(site, page):
 
 @pytest.mark.parametrize("page", PAGES)
 def test_without_plays_the_pages_say_what_to_do(client, page):
-    assert "manage.py sample-plays" in client.get(page).text
+    assert "does not record plays" in client.get(page).text
 
 
 def test_the_page_only_says_clearly_when_it_is(db, site):

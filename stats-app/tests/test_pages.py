@@ -96,3 +96,8 @@ def test_a_players_clubs_are_in_the_order_played_for(client):
     with client.application.app_context():
         g.teams = {"SYD": "Roosters", "MAN": "Sea Eagles"}
         assert web.team_rows("2026-05-02 MAN,2026-03-07 SYD,2026-05-09 MAN,2026-03-14 SYD") == ["Roosters", "Sea Eagles"]
+
+
+def test_a_named_player_with_no_matches_yet_has_no_link(client):
+    link = client.application.jinja_env.get_template("_parts.html").module.player_link
+    assert link(None, "New Player", 2026) == "New Player"

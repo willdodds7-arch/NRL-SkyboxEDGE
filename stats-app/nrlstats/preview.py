@@ -101,7 +101,7 @@ def _saved_pages(db_path):
             waiting = sorted(link for link in links if link not in pages and wanted.fullmatch(link))
     files = {}
     for address, page in pages.items():
-        team, player = re.match(r"/(?:\?us=|teams/)([\w-]+)", address), re.match(r"/players/([\w-]+)", address)
+        team, player = re.match(r"/(?:\?us=|teams/|antistrat\?\w+=)([\w-]+)", address), re.match(r"/players/([\w-]+)", address)
         name = f"pages-{team[1]}.json" if team else f"players-{player[1][-2:]}.json" if player else "draw.json" if address.startswith("/draw") else "pages.json"
         files.setdefault(name, {})[address] = page
     return files

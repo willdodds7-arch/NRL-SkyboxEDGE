@@ -195,7 +195,7 @@ def main_pages(client, db_path, team=None):
         pages[address] = re.sub(r"\s*\n\s*", "\n", answer.text)
         for link in re.findall(r'href="(/[^"]*)"', pages[address]):
             link = html.unescape(link)
-            about = re.match(r"/(?:\?us=|teams/|players/|draw\?)(?:team=)?([\w-]+)", link)
+            about = re.match(r"/(?:\?us=|teams/|players/|draw\?|antistrat\?)(?:team=|us=)?([\w-]+)", link)
             if link not in pages and link not in waiting and wanted.fullmatch(link) and (not about or about[1] == team):
                 waiting.append(link)
     return pages

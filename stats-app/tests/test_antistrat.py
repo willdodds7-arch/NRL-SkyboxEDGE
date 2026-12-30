@@ -274,7 +274,8 @@ def test_the_quiz_hides_the_answer_until_you_pick(site):
 
 
 def test_match_statistics_alone_lead_to_an_explanation(client):
-    assert "There are no plays in this data yet" in client.get("/antistrat").text
+    assert "Who do you want to read?" in client.get("/antistrat").text
+    assert "There are no plays in this data yet" in client.get("/antistrat/tell").text
     assert "Read your next opponent" not in client.get("/season").text
 
 

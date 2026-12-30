@@ -78,7 +78,7 @@ async function saved(target) {
   // The Android app may have newer data than these files. Then it has its own pages, and Python makes the rest.
   const newer = await window.phone?.pages();
   if (newer) return newer[target];
-  const team = target.match(/^\/(?:\?us=|teams\/)([\w-]+)/);
+  const team = target.match(/^\/(?:\?us=|teams\/|antistrat\?\w+=)([\w-]+)/);
   const player = target.match(/^\/players\/([\w-]+)/);
   if (player) return (await savedPages(`players-${player[1].slice(-2)}.json`))[target];
   if (/^\/draw\b/.test(target)) return (await savedPages("draw.json"))[target];
