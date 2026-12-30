@@ -19,7 +19,7 @@
 {% endmacro %}
 
 {% macro player_link(id, name, season) -%}
-<a href="{{ url_for('player', player_id=id, season=season) }}">{{ name }}</a>
+{% if id %}<a href="{{ url_for('player', player_id=id, season=season) }}">{{ name }}</a>{% else %}{{ name }}{% endif %}
 {%- endmacro %}
 
 {# Season and rounds are on every page; the caller adds the rest. #}
