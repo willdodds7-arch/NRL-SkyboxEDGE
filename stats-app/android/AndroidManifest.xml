@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- nrlstats/apk.py fills in the version. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.nrlmatchprep">
-    <!-- Some versions of WebView load nothing without this, not even files inside the app. MainActivity blocks every other address. -->
+    <!-- To ask NRL.com for new data, and Open-Meteo for the weather. MainActivity blocks every other address. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:label="@string/name" android:icon="@mipmap/icon" android:theme="@style/App">
         <activity

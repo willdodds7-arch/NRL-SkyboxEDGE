@@ -10,6 +10,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -26,16 +27,29 @@ import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 
-/** Shows the files in assets/site, which `manage.py preview` wrote. Nothing is fetched from the internet. */
+/** Shows the files in assets/site, which `manage.py preview` wrote, and passes the app's questions on to NRL.com. */
 public class MainActivity extends Activity {
     // Android keeps this name for apps' own files. A web address, not file://, is what lets the page start a worker.
     private static final String HOST = "appassets.androidplatform.net";
     private static final String HOME = "https://" + HOST + "/index.html";
     private static final int OLDEST_WEBVIEW = 123; // the first with light-dark(), which gives every colour in style.css
     private static final int PICK_FILE = 1;
+    // The only sites the app may ask, for new data. A page cannot ask them itself, because they do not answer other sites' pages.
+    private static final List<String> SOURCES = Arrays.asList("www.nrl.com", "archive-api.open-meteo.com");
+    private static final String WHO = "nrl-stats-app/1.0"; // the app's own name, the same as WHO in nrlcom.py
+    private static final long PAUSE = 600; // milliseconds between questions, to go easy on them
+    private static final int PATIENCE = 30_000; // milliseconds
+    private static final Object TURN = new Object();
+    private static long lastAsked;
 
     private FrameLayout frame;
     private WebView web;
@@ -144,6 +158,7 @@ public class MainActivity extends Activity {
             if ("blob".equals(address.getScheme()) || "data".equals(address.getScheme())) return null; // made by the page itself
             if (HOST.equals(address.getHost())) {
                 String name = address.getPath().substring(1);
+                if (name.startsWith("net/")) return ask(address.toString().substring(("https://" + HOST + "/net/").length()));
                 try {
                     String kind = kind(name);
                     // WebAssembly only loads as it arrives if its label has nothing after it, not even an encoding.
@@ -153,7 +168,7 @@ public class MainActivity extends Activity {
                     // Answered below.
                 }
             }
-            return new WebResourceResponse("text/plain", "utf-8", 404, "Not found", Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+            return empty(404, "Not found");
         }
 
         @Override
@@ -175,6 +190,43 @@ public class MainActivity extends Activity {
             web = null;
             recreate();
             return true;
+        }
+    }
+
+    private static WebResourceResponse empty(int code, String reason) {
+        return new WebResourceResponse("text/plain", "utf-8", code, reason, Collections.emptyMap(), new ByteArrayInputStream(new byte[0]));
+    }
+
+    /** What a source answers. phone.py decides what to ask, and whether to ask again later. */
+    private static WebResourceResponse ask(String address) {
+        Uri asked = Uri.parse("https://" + address);
+        if (!SOURCES.contains(asked.getHost())) return empty(404, "Not found");
+        HttpURLConnection connection = null;
+        try {
+            synchronized (TURN) {
+                long wait = lastAsked + PAUSE - SystemClock.elapsedRealtime();
+                if (lastAsked > 0 && wait > 0) Thread.sleep(wait);
+                lastAsked = SystemClock.elapsedRealtime();
+            }
+            connection = (HttpURLConnection) new URL(asked.toString()).openConnection();
+            connection.setRequestProperty("User-Agent", WHO);
+            connection.setConnectTimeout(PATIENCE);
+            connection.setReadTimeout(PATIENCE);
+            int code = connection.getResponseCode();
+            if (code != 200) return empty(code >= 400 && code < 600 ? code : 502, "Refused");
+            ByteArrayOutputStream whole = new ByteArrayOutputStream(); // so that an answer that is cut off is not taken for a whole one
+            try (InputStream answer = connection.getInputStream()) {
+                byte[] part = new byte[16384];
+                for (int size; (size = answer.read(part)) > 0; ) whole.write(part, 0, size);
+            }
+            return new WebResourceResponse("text/plain", "utf-8", new ByteArrayInputStream(whole.toByteArray()));
+        } catch (IOException offline) {
+            return empty(504, "No connection");
+        } catch (InterruptedException stopped) {
+            Thread.currentThread().interrupt();
+            return empty(504, "Stopped");
+        } finally {
+            if (connection != null) connection.disconnect();
         }
     }
 

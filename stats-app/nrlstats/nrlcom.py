@@ -311,12 +311,15 @@ def _read_matches(kept, seasons=None):
             yield {**json.loads(path.read_text(encoding="utf-8")), "_season": int(path.parent.name), "_name": path.stem}
 
 
-def write_season(seasons, kept, folder):
-    """Writes the files that `import_folder` reads, for one or more seasons. Returns the number of matches."""
+def write_season(seasons, kept, folder, known=()):
+    """Writes the files that `import_folder` reads, for one or more seasons. Returns the number of matches.
+
+    `known` lists the players of a database that the files will be added to, as (id, name, latest club). Then the
+    seasons may have no finished matches yet."""
     tables = {name: [] for name in ("players", "matches", "byes", "player_match_stats", "team_match_stats", "match_events",
                                    "fixtures", "injuries", "squads", "named_sides", "rep_games")}
     weather = _load(Path(kept) / "weather.json")
-    names, played, finals, clubs, draws = {}, {}, {}, {}, {}
+    names, played, finals, clubs, draws = {key: name for key, name, _ in known}, {}, {}, {key: team for key, _, team in known}, {}
     for doc in _read_matches(kept, seasons):
         if doc.get("matchState") != FULL_TIME or not doc.get("stats"):
             continue
@@ -347,7 +350,7 @@ def write_season(seasons, kept, folder):
         for side, team in (("home", home), ("away", away)):
             on_field |= _add_side(tables, doc, side, team, match_id, attempts, names, clubs)
         _add_events(tables, doc, match_id, on_field)
-    if not tables["matches"]:
+    if not tables["matches"] and not known:
         raise ValueError(f"No finished matches of {', '.join(map(str, seasons))} in {kept}")
     for (season, number), teams in sorted(played.items()):
         everyone = set().union(*(each for (year, _), each in played.items() if year == season))

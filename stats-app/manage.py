@@ -117,7 +117,7 @@ def main():
     elif args.command == "apk":
         target = DATA / "nrl-match-prep.apk"
         try:
-            size = write_apk(DATA / "preview", DATABASE, DATA / "android-tools", args.key, target)
+            size = write_apk(DATA / "preview", DATABASE, DATA / "nrlcom", DATA / "android-tools", args.key, target)
         except (BuildFailed, OSError) as problem:
             sys.exit(str(problem))
         print(f"Saved {size / 1e6:.0f} MB in {target}. It holds the whole database, so only give it to people who may have the data")

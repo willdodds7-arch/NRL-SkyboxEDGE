@@ -18,8 +18,9 @@
 <div class="form-bars">{% for row in results[-10:] %}{% set size = [(row.margin|abs) * 100 / 40, 100]|min %}<a href="{{ url_for('match', match_id=row.match_id) }}" class="{{ row.result|lower }}" data-value="{{ row.result }} {{ row.scored }}–{{ row.conceded }}" data-label="Round {{ row.round }} {{ 'v' if row.at_home else 'at' }} {{ row.opponent.name }}" aria-label="Round {{ row.round }}: {{ row.result }} {{ row.scored }} to {{ row.conceded }} against {{ row.opponent.name }}"><span><i style="height:{{ '%.0f'|format([size / 2, 3]|max) }}%"></i></span>{{ row.opponent.abbreviation }}</a>{% endfor %}</div>
 {% endmacro %}
 
+{# Someone named for his first match has no page yet. #}
 {% macro player_link(id, name, season) -%}
-<a href="{{ url_for('player', player_id=id, season=season) }}">{{ name }}</a>
+{% if id %}<a href="{{ url_for('player', player_id=id, season=season) }}">{{ name }}</a>{% else %}{{ name }}{% endif %}
 {%- endmacro %}
 
 {# Season and rounds are on every page; the caller adds the rest. #}

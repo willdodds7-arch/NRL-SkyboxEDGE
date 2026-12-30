@@ -1,13 +1,16 @@
 """Wraps a saved preview (preview.py) in an Android app: one APK file that installs on a phone and works without the internet.
 
-The phone runs the same pages and the same Python as the preview, in Android's own web viewer. The
-APK holds the whole database, so whoever is given the file is given the data.
+The phone runs the same pages and the same Python as the preview, in Android's own web viewer, and asks NRL.com for
+new data by itself (phone.py). The APK holds the whole database, so whoever is given the file is given the data.
 
 Android's usual build tool, Gradle, needs downloads from dl.google.com, which the machine that does the weekly
 update cannot reach. The app is one small class, so this calls the tools Gradle would call.
 """
 
+import base64
 import hashlib
+import io
+import json
 import os
 import shutil
 import sqlite3
@@ -18,6 +21,8 @@ import urllib.request
 import zipfile
 from contextlib import closing
 from pathlib import Path
+
+from .phone import bundle, mark_seen
 
 ANDROID = Path(__file__).resolve().parent.parent / "android"
 PROGRAMS = {"aapt2": "aapt", "zipalign": "zipalign", "apksigner": "apksigner", "javac": "openjdk-21-jdk-headless", "keytool": "openjdk-21-jdk-headless"}
@@ -37,8 +42,8 @@ class BuildFailed(Exception):
     pass
 
 
-def write_apk(preview, db_path, tools, key, target):
-    """`preview` is the folder from write_preview, `tools` a folder that keeps the downloads, and `key` the file to
+def write_apk(preview, db_path, kept, tools, key, target):
+    """`preview` is the folder from write_preview, `kept` the folder of NRL.com's answers that the database was made from, `tools` a folder that keeps the downloads, and `key` the file to
     sign with, which is made if there is none. A phone only updates an app when the new APK has the same
     key as the old one, so keep that file, and keep it private. Returns the size in bytes."""
     preview, tools, key, target = Path(preview), Path(tools), Path(key), Path(target)
@@ -56,7 +61,10 @@ def write_apk(preview, db_path, tools, key, target):
         work = Path(work)
         site = work / "assets" / "site"
         shutil.copytree(preview, site)
-        shutil.copyfile(ANDROID / "app_start.js", site / "app_start.js")
+        for script in ("app_start.js", "phone_data.js"):
+            shutil.copyfile(ANDROID / script, site / script)
+        version = int(time.time() // 60)  # a phone refuses an APK whose number is lower than the installed one, so count the minutes
+        (site / "phone.json").write_text(json.dumps({"build": version, "kept": base64.b64encode(_start(kept, db_path, work)).decode()}), encoding="utf-8")
         front = (site / "index.html").read_text(encoding="utf-8")
         if "<head>" not in front:
             raise BuildFailed(f"{preview} is not a saved preview")
@@ -65,8 +73,7 @@ def write_apk(preview, db_path, tools, key, target):
         _run("aapt2", "compile", "--dir", ANDROID / "res", "-o", work / "res.zip")
         _run("aapt2", "link", "-I", android, "--manifest", ANDROID / "AndroidManifest.xml", "-A", work / "assets", "--java", work / "java",
              "--min-sdk-version", OLDEST, "--target-sdk-version", TARGET,
-             # A phone refuses an APK whose number is lower than the installed one, so count the minutes.
-             "--version-code", int(time.time() // 60), "--version-name", _data_date(db_path), "-o", work / "app.apk", work / "res.zip")
+             "--version-code", version, "--version-name", _data_date(db_path), "-o", work / "app.apk", work / "res.zip")
         sources = [*(ANDROID / "java").rglob("*.java"), *(work / "java").rglob("*.java")]
         _run("javac", "-nowarn", "-encoding", "UTF-8", "--release", "8", "-Xlint:-options", "-classpath", android, "-d", work / "classes", *sources)
         _run("java", "-cp", compiler, "com.android.tools.r8.D8", "--release", "--min-api", OLDEST, "--lib", android, "--output", work,
@@ -79,6 +86,20 @@ def write_apk(preview, db_path, tools, key, target):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(work / "signed.apk", target)
     return target.stat().st_size
+
+
+def _start(kept, db_path, work):
+    """What the phone needs to carry on from this data by itself, see phone.py."""
+    copy = work / "kept"
+    copy.mkdir()
+    with zipfile.ZipFile(io.BytesIO(bundle(kept, db_path))) as archive:
+        archive.extractall(copy)
+    mark_seen(copy, db_path, work / "csv")
+    held = io.BytesIO()
+    with zipfile.ZipFile(held, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(copy.rglob("*.json")):
+            archive.write(path, path.relative_to(copy).as_posix())
+    return held.getvalue()
 
 
 def _data_date(db_path):

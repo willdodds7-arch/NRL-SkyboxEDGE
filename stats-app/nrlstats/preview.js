@@ -59,7 +59,7 @@ const keptDocs = new Promise((done) => { docsRead = done; });
 // Loads Python: when a page needs it, or once the first page has been up for a while.
 function engine() {
   if (worker) return worker;
-  worker = new Worker("preview_worker.js", { type: "module" });
+  worker = new Worker(window.phone?.worker ?? "preview_worker.js", { type: "module" });
   worker.onerror = () => fail();
   worker.onmessage = answer;
   keptDocs.then((message) => worker.postMessage(message));
@@ -75,6 +75,9 @@ function savedPages(name) {
   return files.get(name);
 }
 async function saved(target) {
+  // The Android app may have newer data than these files. Then it has its own pages, and Python makes the rest.
+  const newer = await window.phone?.pages();
+  if (newer) return newer[target];
   const team = target.match(/^\/(?:\?us=|teams\/)([\w-]+)/);
   const player = target.match(/^\/players\/([\w-]+)/);
   if (player) return (await savedPages(`players-${player[1].slice(-2)}.json`))[target];
@@ -240,6 +243,8 @@ function put(html) {
   settle();
   main.replaceChildren(...page.getElementById("main").childNodes);
   document.querySelector(".top nav").replaceChildren(...page.querySelector(".top nav").childNodes);
+  const footer = page.querySelector("body > footer");
+  if (footer) document.querySelector("body > footer")?.replaceChildren(...footer.childNodes);
   const sheets = [...page.querySelectorAll("link[rel=stylesheet]")]
     .map((link) => link.getAttribute("href").replace(STATIC, ""));
   for (const name of sheets) {
