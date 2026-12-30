@@ -3,6 +3,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
+from flask import g
 
 from nrlstats import create_app, web
 from nrlstats.stats import STATS
@@ -80,7 +81,8 @@ def test_unknown_things_are_not_found(client):
 def test_without_data_the_site_says_what_to_do(tmp_path):
     response = create_app(tmp_path / "none.db").test_client().get("/")
     assert response.status_code == 503
-    assert "manage.py sample" in response.text
+    assert "manage.py season 2026" in response.text
+    assert "sample" not in response.text
 
 
 def test_every_colour_has_a_light_and_a_dark_version():
@@ -88,3 +90,9 @@ def test_every_colour_has_a_light_and_a_dark_version():
     static = Path(web.__file__).parent / "static"
     for sheet in static.glob("*.css"):
         assert "prefers-color-scheme" not in sheet.read_text(), sheet.name
+
+
+def test_a_players_clubs_are_in_the_order_played_for(client):
+    with client.application.app_context():
+        g.teams = {"SYD": "Roosters", "MAN": "Sea Eagles"}
+        assert web.team_rows("2026-05-02 MAN,2026-03-07 SYD,2026-05-09 MAN,2026-03-14 SYD") == ["Roosters", "Sea Eagles"]

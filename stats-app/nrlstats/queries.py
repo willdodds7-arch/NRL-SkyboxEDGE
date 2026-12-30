@@ -19,6 +19,10 @@ class Filters:
         return replace(self, team=None, position=None)
 
 
+# For web.py's team_rows, which puts them in the order played for. SQLite adds up rows in no set order.
+TEAMS_PLAYED_FOR = "GROUP_CONCAT(m.date || ' ' || s.team_id)"
+
+
 def _where(filters, **extra):
     """WHERE clause for player_match_stats `s` joined to matches `m`."""
     clauses = ["m.season = ?", "m.round BETWEEN ? AND ?"]
@@ -79,7 +83,7 @@ def leaderboard(db, filters, stat, mode, by="players", min_games=1, limit=50, of
     ranked = f"""
         SELECT {entity} AS id, {name} AS name,
                COUNT(DISTINCT s.match_id) AS games,
-               GROUP_CONCAT(DISTINCT s.team_id) AS team_ids,
+               {TEAMS_PLAYED_FOR} AS team_ids,
                {aggregate_sql(stat, mode)} AS value
         {FROM} {join} WHERE {where} GROUP BY {entity} {having}
     """
@@ -100,7 +104,7 @@ def player_list(db, filters, search="", limit=50, offset=0):
     rows = db.execute(
         f"""
         SELECT s.player_id AS id, p.name, COUNT(*) AS games,
-               GROUP_CONCAT(DISTINCT s.team_id) AS team_ids,
+               {TEAMS_PLAYED_FOR} AS team_ids,
                GROUP_CONCAT(DISTINCT s.position) AS positions,
                SUM(s.tries) AS tries, {aggregate_sql(STATS['points'], 'total')} AS points,
                {aggregate_sql(STATS['run_metres'], 'game')} AS run_metres,
@@ -147,7 +151,7 @@ def player_seasons(db, player_id):
     )
     return db.execute(
         f"""
-        SELECT m.season, COUNT(*) AS games, GROUP_CONCAT(DISTINCT s.team_id) AS team_ids, {columns}
+        SELECT m.season, COUNT(*) AS games, {TEAMS_PLAYED_FOR} AS team_ids, {columns}
         {FROM} WHERE s.player_id = ? GROUP BY m.season ORDER BY m.season DESC
         """,
         [player_id],
@@ -281,10 +285,17 @@ def has_conditions(db):
 
 def recorded(db):
     """The statistics that the source gives, out of STATS."""
-    row = db.execute(f"SELECT {', '.join(f'MAX({key} IS NOT NULL) AS {key}' for key in [*RAW_STATS, 'play_the_ball_seconds'])}"
-                     " FROM player_match_stats").fetchone()
+    given = {row[0] for row in db.execute("SELECT stat FROM recorded_stats")}
+    held = {*RAW_STATS, "play_the_ball_seconds"}
     return {key: stat for key, stat in STATS.items()
-            if row["play_the_ball_seconds" if key == "ruck_speed" else key if key in row.keys() else "tries"]}
+            if ("play_the_ball_seconds" if key == "ruck_speed" else key if key in held else "tries") in given}
+
+
+def add_recorded(db):
+    """Saves which statistics the source gives at all, because finding out means reading every row."""
+    keys = [*RAW_STATS, "play_the_ball_seconds"]
+    row = db.execute(f"SELECT {', '.join(f'MAX({key} IS NOT NULL)' for key in keys)} FROM player_match_stats").fetchone()
+    db.executemany("INSERT INTO recorded_stats VALUES (?)", [(key,) for key, is_given in zip(keys, row) if is_given])
 
 
 def team_averages(db, filters, team_id):

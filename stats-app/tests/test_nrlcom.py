@@ -367,3 +367,15 @@ def test_an_old_season_has_its_field_goals_but_no_ruck_infringements(tmp_path):
     doc["stats"]["players"]["homeTeam"][0]["fieldGoals"] = 1
     with closing(write_and_read(tmp_path, doc, season=2019)) as db:
         assert db.execute("SELECT SUM(field_goals), COUNT(ruck_infringements) FROM player_match_stats").fetchone() == (1, 0)
+
+
+def test_the_day_shown_is_when_it_was_fetched_and_not_imported(loaded, tmp_path):
+    folder, _, _ = loaded
+    assert nrlcom.write_season([2026], folder / "kept", tmp_path / "csv") == 4
+    for fetched, day in (("2027-03-02T07:37:00+00:00", "2027-03-02"), ("2027-03-02T22:00:00+00:00", "2027-03-03")):  # the second is morning in Sydney
+        source = json.loads((tmp_path / "csv" / "source.json").read_text())
+        (tmp_path / "csv" / "source.json").write_text(json.dumps({**source, "fetched_at": fetched}))
+        import_folder(tmp_path / "csv", tmp_path / "nrl.db")
+        with closing(sqlite3.connect(tmp_path / "nrl.db")) as db:
+            assert news.fetched_on(db).isoformat() == day
+    assert source["fetched_at"] and json.loads((folder / "kept" / "ahead.json").read_text())["fetched"] == "2027-03-02T00:00:00+00:00"

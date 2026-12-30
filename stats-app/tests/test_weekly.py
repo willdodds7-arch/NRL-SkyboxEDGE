@@ -164,3 +164,9 @@ def test_data_that_lost_matches_is_refused(week):
 def test_it_needs_a_season_to_start_from(tmp_path):
     with pytest.raises(ValueError, match="season command"):
         weekly.update(tmp_path, tmp_path / "csv", tmp_path / "nrl.db")
+
+
+def test_each_page_of_the_draw_is_asked_for_once(week):
+    week(1)
+    draws = [address for address in week.web.asked if "/draw/data" in address]
+    assert draws and len(draws) == len(set(draws))

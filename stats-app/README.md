@@ -58,7 +58,7 @@ meantime, `python manage.py results 2026` loads scores alone from TheSportsDB, a
 
 `python manage.py sample` loads made-up player statistics instead. To try the play explorer, run `python manage.py sample-plays`. It
 loads made-up plays for four clubs. Their names are real, as placeholders, but every
-player, play and result is invented.
+player, play and result is invented. It is only for testing the code, and `python manage.py preview` refuses it.
 
 With a full season of plays, run `python manage.py save-findings` after each import. It takes
 a few minutes, and then the main play explorer pages open quickly. Pages with other filters
@@ -213,7 +213,8 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/templates/_field.html` | Draws the field that the pages share |
 | `nrlstats/preview.py` | Saves the site as files that run in a browser, with `preview.js` and `preview_worker.js` |
 | `nrlstats/apk.py` | Wraps that folder in an Android app, with the screen in `android/` |
-| `nrlstats/packing.py` | Shrinks the database into text for the preview, and unpacks it in the browser |
+| `nrlstats/packing.py` | Makes the database and code small for the preview, and gets the database ready in the browser |
+| `nrlstats/preview_compile.mjs` | Compiles the preview's Python ahead of time, so that it starts about three times faster |
 
 ## Add a real data source
 
@@ -234,7 +235,7 @@ it, so corrections are safe to load. Real data can never be added to sample data
 Keep licensed files and keys out of
 git: `data/` and `.env` are already ignored.
 
-- `source.json`: `{"name": "...", "is_sample": false, "terms_url": "https://...", "terms_checked": true}`
+- `source.json`: `{"name": "...", "is_sample": false, "terms_url": "https://...", "terms_checked": true}`. It can also say when the data was fetched, as `fetched_at`
 - `teams.csv`: `team_id, name, abbreviation, colour` (colour like `#1f4e79`)
 - `players.csv`: `player_id, name`, and `height` (cm), `weight` (kg) and `born` if known
 - `matches.csv`: `match_id, season, round, stage, date, home_team_id, away_team_id, home_score, away_score`, and if known

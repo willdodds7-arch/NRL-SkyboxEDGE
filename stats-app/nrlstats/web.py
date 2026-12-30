@@ -152,8 +152,9 @@ def page_link(number):
 
 
 def team_rows(team_ids):
-    """Teams for a comma-separated list of ids, as GROUP_CONCAT returns it."""
-    return [g.teams[team_id] for team_id in team_ids.split(",")]
+    """The teams in queries.TEAMS_PLAYED_FOR, each once, in the order a player first played for them."""
+    played = sorted(team_ids.split(","))
+    return [g.teams[team_id] for team_id in dict.fromkeys(each.split(" ")[1] for each in played)]
 
 
 def round_words(game):

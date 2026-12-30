@@ -5,7 +5,8 @@ CREATE TABLE source (
     is_sample INTEGER NOT NULL CHECK (is_sample IN (0, 1)),
     terms_url TEXT,
     may_share INTEGER NOT NULL DEFAULT 0, -- 1 if the terms let a copy of the data go in a preview
-    imported_at TEXT NOT NULL
+    imported_at TEXT NOT NULL,
+    fetched_at TEXT -- when the source was last asked, if the files say. Older files can be imported again later
 );
 
 CREATE TABLE teams (
@@ -110,8 +111,8 @@ CREATE TABLE player_match_stats (
     sprints INTEGER,
     top_speed REAL, -- metres a second
     PRIMARY KEY (match_id, player_id)
-);
-CREATE INDEX stats_player ON player_match_stats (player_id);
+) WITHOUT ROWID;
+CREATE INDEX stats_player ON player_match_stats (player_id, team_id, position); -- holds all that lineups.py needs of a career
 CREATE INDEX stats_team ON player_match_stats (team_id);
 
 -- What a source gives for a whole team, and that its players' figures do not add up to.
@@ -129,7 +130,7 @@ CREATE TABLE team_match_stats (
     interchanges INTEGER,
     coach TEXT,
     PRIMARY KEY (match_id, team_id)
-);
+) WITHOUT ROWID;
 
 -- Matches still to be played.
 CREATE TABLE fixtures (
@@ -195,7 +196,7 @@ CREATE TABLE match_events (
     player_id TEXT REFERENCES players,
     other_player_id TEXT REFERENCES players, -- who went off, for an interchange
     PRIMARY KEY (match_id, number)
-);
+) WITHOUT ROWID;
 
 -- One row per play: one tackle of a set, from play-the-ball to play-the-ball.
 -- x is metres from the try line of the team with the ball (0 to 100, in-goal is
@@ -355,3 +356,6 @@ CREATE TABLE prediction_record (
     ladder_right INTEGER NOT NULL, -- by picking the higher side on the ladder
     home_right INTEGER NOT NULL -- by always picking the home side
 );
+
+-- Worked out at import: the statistics that at least one player has in at least one match.
+CREATE TABLE recorded_stats (stat TEXT PRIMARY KEY);

@@ -239,7 +239,8 @@ def fetch_ahead(season, kept, get=ask, pause=PAUSE, now=None):
         named += [{"season": each["season"], "round": each["round"], "team": doc[side]["teamId"], "jersey": person["number"],
                    "name": f"{person['firstName'].strip()} {person['lastName'].strip()}", "id": person["playerId"]}
                   for side in ("homeTeam", "awayTeam") for person in doc.get(side, {}).get("players") or [] if person.get("number")]
-    _save(Path(kept) / "ahead.json", json.dumps({"fixtures": fixtures, "injuries": hurt, "named": named}))
+    _save(Path(kept) / "ahead.json", json.dumps({
+        "fetched": now.isoformat(timespec="seconds"), "fixtures": fixtures, "injuries": hurt, "named": named}))
 
 
 def fetch_origin(season, kept, get=ask, pause=PAUSE):
@@ -368,8 +369,16 @@ def write_season(seasons, kept, folder):
             writer.writeheader()
             writer.writerows(rows)
     (folder / "source.json").write_text(json.dumps(
-        {"name": NAME, "is_sample": False, "terms_url": TERMS, "terms_checked": True, "may_share": False}), encoding="utf-8")
+        {"name": NAME, "is_sample": False, "terms_url": TERMS, "terms_checked": True, "may_share": False,
+         "fetched_at": _fetched(Path(kept) / "ahead.json")}), encoding="utf-8")
     return len(tables["matches"])
+
+
+def _fetched(path):
+    """When ahead.json was fetched. Files from before it said so have only the time they were written."""
+    if not path.exists():
+        return None
+    return _load(path).get("fetched") or datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(timespec="seconds")
 
 
 def _load(path):
