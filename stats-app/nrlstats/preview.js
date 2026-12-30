@@ -75,7 +75,7 @@ function savedPages(name) {
   return files.get(name);
 }
 async function saved(target) {
-  const team = target.match(/^\/(?:\?us=|teams\/)([\w-]+)/);
+  const team = target.match(/^\/(?:\?us=|teams\/|antistrat\?\w+=)([\w-]+)/);
   const player = target.match(/^\/players\/([\w-]+)/);
   if (player) return (await savedPages(`players-${player[1].slice(-2)}.json`))[target];
   if (/^\/draw\b/.test(target)) return (await savedPages("draw.json"))[target];

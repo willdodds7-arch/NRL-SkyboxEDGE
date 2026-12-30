@@ -28,6 +28,9 @@
     {% if met %}<p>You last played them in {{ met.date[:4] }}: <a href="{{ url_for('match', match_id=met.match_id) }}">{{ {'Won': 'won', 'Lost': 'lost', 'Drew': 'drew'}[met.result] }} {{ met.scored }}–{{ met.conceded }}</a>.</p>{% endif %}
     <p class="swap"><a href="{{ url_for('home', us=us.team_id) }}">Pick another opponent</a> <a href="{{ url_for('home', us=them.team_id, them=us.team_id) }}">See how they'd beat you</a></p>
   </section>
+  {% if enough and not has_looks() %}
+  <section class="panel read"><a href="{{ url_for('antistrat', them=them.team_id) }}"><b>Read the {{ them.name }}</b><small>Their habits, who kicks and when their bench comes on</small></a><a href="{{ url_for('antistrat', us=us.team_id) }}"><b>What you give away</b><small>The same, as they'll see you</small></a></section>
+  {% endif %}
   {% if not enough %}
   <section class="panel" id="plan"><p>It's too early to say. Both teams need at least {{ fewest }} games in {{ filters.season }}.</p></section></div></div>
   {% else %}

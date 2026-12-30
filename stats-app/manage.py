@@ -9,7 +9,7 @@ from pathlib import Path
 from nrlstats import create_site
 from nrlstats.brief import check
 from nrlstats.importer import ImportFailed, import_folder
-from nrlstats import nrlcom, prediction, weekly
+from nrlstats import habits, nrlcom, prediction, weekly
 from nrlstats.preview import write_preview
 from nrlstats.sample import write_sample
 from nrlstats.sample_plays import write_play_sample
@@ -49,6 +49,7 @@ def main():
     commands.add_parser("save-findings", help="work out the main play explorer pages now, so they open quickly."
                                                " Run it after each import")
     commands.add_parser("check-brief", help="count how often what the home page says was still true later in the season")
+    commands.add_parser("check-habits", help="count how often what the Anti-strat page says was still true later")
     commands.add_parser("check-prediction", help="count how often the win prediction and the likely sides were right")
     commands.add_parser("week", help="bring every season held up to date after a round: results, sides, injuries, squads and the draw")
     tracking = commands.add_parser("add-tracks", help="copy a folder of CSV files, adding what its tracks folder shows")
@@ -129,6 +130,12 @@ def main():
             for words, next_season in (("later in the season", False), ("in the next season", True)):
                 for kind, (held, said) in check(db, next_season).items():
                     print(f"{kind}: still true {words} {held} times out of {said}")
+    elif args.command == "check-habits":
+        with closing(sqlite3.connect(DATABASE)) as db:
+            db.row_factory = sqlite3.Row
+            for words, held in habits.check(db):
+                for what, (still, said) in held.items():
+                    print(f"{what}: still true {words} {still} times out of {said}")
     elif args.command == "check-prediction":
         with closing(sqlite3.connect(DATABASE)) as db:
             for line in prediction.report(db):

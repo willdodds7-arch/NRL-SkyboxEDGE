@@ -1,0 +1,72 @@
+{% extends "base.html" %}
+{% from "_parts.html" import jersey with context %}
+{% from "_brief.html" import evidence with context %}
+{% block title %}{{ "What the %s give away"|format(team.name) if own else "How to read the %s"|format(team.name) }}{% endblock %}
+{% block content %}
+{% set they, their = ("you", "your") if own else ("they", "their") %}
+<div class="simple habits{{ ' own' if own }}">
+  <header class="team-top">
+    {{ jersey(team) }}
+    <div>
+      <h1>{{ "What the %s give away"|format(team.name) if own else "How to read the %s"|format(team.name) }}</h1>
+      <p>{% if games >= fewest %}From {{ games }} games in {{ filters.season }}.{% endif %}</p>
+      <p class="swap">{% if own %}<a href="{{ url_for('antistrat', them=team.team_id) }}">See it as an opponent</a>{% else %}<a href="{{ url_for('antistrat', us=team.team_id) }}">This is my team</a>{% endif %} <a href="{{ url_for('antistrat') }}">Pick another team</a></p>
+    </div>
+  </header>
+  {% if games < fewest %}
+  <section class="panel"><p>The {{ team.name }} {{ "haven't played yet" if not games else "have only played %d game%s"|format(games, "" if games == 1 else "s") }}, so there are no habits to go on. This page needs at least {{ fewest }} games.</p></section>
+  {% else %}
+  <div class="columns"><div>
+  <section class="panel">
+    <h2>{{ "What opponents will notice" if own else "What they do" }}</h2>
+    {% if seen %}<ul class="calls">
+      {% for each in seen %}
+      <li class="call {{ 'do' if own else 'watch' }}">
+        <h3>{{ each.way.headline }}</h3>
+        <p>{{ each.reason }}</p>
+        {{ evidence(each) }}
+        <p class="try"><b>{{ "Mix it up" if own else "Try this" }}</b> {{ each.way.fix if own else each.way.answer }}</p>
+      </li>
+      {% endfor %}
+    </ul>
+    <p class="plain">Every mark is a team. Habits like these held up {{ rules.HOLDS }} times in 10. What to {{ "change" if own else "try" }} is a first idea from us, so use your own judgement.</p>
+    {% else %}<p>Nothing {{ they }} do is far enough from other teams to call a habit.{% if own %} That makes you hard to read.{% endif %}</p>{% endif %}
+  </section>
+  </div><div>
+  {% if jobs %}
+  <section class="panel">
+    <h2>Who does it</h2>
+    {% for job, players in jobs %}
+    <div class="job">
+      <h3>{{ job.label }}</h3>
+      <ul>{% for player_id, name, share in players %}{% set gone = here is not none and player_id not in here %}
+        <li{% if gone %} class="gone"{% endif %}><a href="{{ url_for('player', player_id=player_id, season=filters.season) }}">{{ name }}</a>{% if gone %} <small>gone or injured</small>{% endif %}<span class="track"><i style="width:{{ '%.0f'|format(100 * share) }}%"></i></span><b>{{ '%.0f'|format(100 * share) }}%</b></li>
+      {% endfor %}</ul>
+      {% if here is not none and players[0][0] not in here %}<p class="plain">{{ players[0][1] }} did this most and won't be there, so expect a change.</p>{% endif %}
+    </div>
+    {% endfor %}
+    <p class="plain">Each bar is a share of the team's total. When the main player was still at the club, they kept the job 7 times in 10, and 9 in 10 for dummy-half runs.</p>
+  </section>
+  {% endif %}
+  {% if bench %}
+  <section class="panel">
+    <h2>When {{ their }} bench comes on</h2>
+    <ul class="bench">
+      <li class="scale" aria-hidden="true"><span></span><span class="track"><small style="left:0">0'</small><small style="left:50%">Half-time</small><small style="left:100%">80'</small></span><b></b></li>
+      {% for player_id, name, times, usual, early, late in bench %}
+      <li><a href="{{ url_for('player', player_id=player_id, season=filters.season) }}">{{ name }}</a><span class="track" role="img" aria-label="Half the time between {{ '%.0f'|format(early) }} and {{ '%.0f'|format(late) }} minutes"><i style="left:{{ '%.1f'|format(early / 0.8) }}%;width:{{ '%.1f'|format([(late - early) / 0.8, 1]|max) }}%"></i></span><b>{{ '%.0f'|format(usual) }}'</b></li>
+      {% endfor %}
+    </ul>
+    <p class="plain">Only players who come on at much the same time each game. The number is their usual minute, and the bar is where half of their games fall. It was within {{ rules.CLOSE }} minutes {{ rules.BENCH_HOLDS }} times in 10.</p>
+  </section>
+  {% endif %}
+  <section class="panel">
+    <h2>What this can't tell you</h2>
+    <p>NRL.com doesn't say where players stand or which way each play goes. So there's nothing here about left or right, set plays, or signs you could spot before the ball moves.</p>
+    {% if real_matches %}<p>To find those, <a href="{{ real_matches }}">tag a match from video</a>.</p>{% endif %}
+  </section>
+  </div></div>
+  <section class="next"><button type="button" class="link" data-print hidden>Print this page</button></section>
+  {% endif %}
+</div>
+{% endblock %}
