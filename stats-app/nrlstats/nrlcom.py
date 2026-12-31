@@ -93,6 +93,7 @@ HOURS = 2  # of weather from kick-off
 NOTE = "Check: "  # starts a line about something that is missing
 SETTLED = timedelta(days=4)  # after kick-off. Statistics are corrected for a few days, so a match read sooner is read again
 NAMED_WITHIN = timedelta(days=8)  # sides are named a few days before a match
+TRIALS_DONE = timedelta(days=14)  # after the last pre-season match that is listed
 WEATHER = "https://archive-api.open-meteo.com/v1/archive"
 
 
@@ -266,8 +267,9 @@ def fetch_trials(season, kept, get=ask, pause=PAUSE, now=None):
     now = now or datetime.now(timezone.utc)
     folder = Path(kept) / "trials"
     folder.mkdir(parents=True, exist_ok=True)
-    before = set(folder.glob(f"{season}-*.json"))
-    if before and all(_load(path)["settled"] for path in before) and now.year > season:
+    before = {path: _load(path) for path in folder.glob(f"{season}-*.json")}
+    since = now - max((_when(doc["startTime"]) for doc in before.values()), default=now)
+    if since > TRIALS_DONE and all(doc["settled"] for doc in before.values()) or since > 4 * TRIALS_DONE:  # one that was called off never settles
         return
     listed = set()
     for number in range(1, MOST_ROUNDS + 1):
@@ -280,14 +282,19 @@ def fetch_trials(season, kept, get=ask, pause=PAUSE, now=None):
                 continue
             path = folder / f"{season}-r{number:02}-{each['matchCentreUrl'].strip('/').split('/')[-1]}.json"
             listed.add(path)
-            if path.exists() and _load(path)["settled"]:
+            if path in before and before[path]["settled"]:
                 continue
-            doc = json.loads(get(f"{SITE}{each['matchCentreUrl']}data"))
-            time.sleep(pause)
+            start = each["clock"]["kickOffTimeLong"]
+            if _when(start) - now > NAMED_WITHIN:  # its own page has nothing to add yet
+                doc = {"matchState": each["matchState"], "roundNumber": number, "startTime": start, "venue": each.get("venue"),
+                       "venueCity": each.get("venueCity"), **{side: {"teamId": each[side].get("teamId")} for side in ("homeTeam", "awayTeam")}}
+            else:
+                doc = json.loads(get(f"{SITE}{each['matchCentreUrl']}data"))
+                time.sleep(pause)
             settled = _is_whole(doc) and now - _when(doc["startTime"]) >= SETTLED
             _save(path, json.dumps({**doc, "settled": settled}))
     if listed:
-        for path in before - listed:
+        for path in before.keys() - listed:
             path.unlink()  # called off, or moved to another round
 
 
@@ -393,7 +400,7 @@ def write_season(seasons, kept, folder, known=()):
             tables["byes"] += [{"season": season, "round": number, "team_id": team} for team in sorted(everyone - teams)]
     profiles = _profiles(_load(Path(kept) / "profiles.json"), names, clubs)
     _add_news(tables, kept, seasons, names, clubs)
-    _add_trials(tables, kept, names)
+    _add_trials(tables, kept)
     tables["players"] = [{"player_id": key, "name": name, **profiles.get(key, {})} for key, name in names.items()]
 
     folder = Path(folder)
@@ -575,7 +582,7 @@ def _add_news(tables, kept, seasons, names, clubs):
                         "side": doc[side]["nickName"], "minutes": line["minutesPlayed"]})
 
 
-def _add_trials(tables, kept, names):
+def _add_trials(tables, kept):
     for path in sorted((Path(kept) / "trials").glob("*.json")):
         doc = _load(path)
         season, sides = int(path.stem[:4]), {side: TEAMS.get(doc[side].get("teamId")) for side in ("homeTeam", "awayTeam")}
@@ -592,9 +599,8 @@ def _add_trials(tables, kept, names):
             minutes = {line["playerId"]: line.get("minutesPlayed") or 0 for line in played.get(side) or []}
             for person in {each["playerId"]: each for each in doc[side].get("players") or []}.values():
                 tables["trial_players"].append({
-                    "trial_id": trial_id, "team_id": team, "source_id": person["playerId"], "jersey": person.get("number"),
+                    "trial_id": trial_id, "team_id": team, "player_id": person["playerId"], "jersey": person.get("number"),
                     "name": f"{person['firstName'].strip()} {person['lastName'].strip()}", "position": person.get("position"),
-                    "player_id": str(person["playerId"]) if str(person["playerId"]) in names else None,
                     "minutes": minutes.get(person["playerId"], 0) if over and minutes else None})
 
 

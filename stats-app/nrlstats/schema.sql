@@ -202,13 +202,12 @@ CREATE TABLE trials (
 CREATE TABLE trial_players (
     trial_id TEXT NOT NULL REFERENCES trials,
     team_id TEXT NOT NULL REFERENCES teams,
-    source_id INTEGER NOT NULL, -- the source's own number for the player
+    player_id TEXT NOT NULL, -- not in the players table until they have played a match that counts
     name TEXT NOT NULL,
-    player_id TEXT REFERENCES players, -- blank for a player with no matches in this data
     jersey INTEGER,
     position TEXT,
     minutes INTEGER, -- blank until it has been played, 0 for a player who was named and not used
-    PRIMARY KEY (trial_id, source_id)
+    PRIMARY KEY (trial_id, player_id)
 );
 
 -- What happened and when, without where on the field. The team is the one that did it, so

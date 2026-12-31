@@ -41,7 +41,9 @@ class Season(Web):
             if "season=2027&round=1" not in address or not self.trials:
                 raise urllib.error.HTTPError(address, 404, "Not found", {}, None)
             return json.dumps({"selectedRoundId": 1, "selectedSeasonId": 2027, "fixtures": [
-                {"type": "Match", "matchCentreUrl": f"/draw/pre-season-trials/20272/round-1/{key}/"} for key in self.trials]})
+                {"type": "Match", "matchState": "FullTime" if self.is_over(doc) else "Upcoming", "venue": doc["venue"], "venueCity": doc["venueCity"],
+                 "matchCentreUrl": f"/draw/pre-season-trials/20272/round-1/{key}/", "clock": {"kickOffTimeLong": doc["startTime"]},
+                 **{side: {"teamId": doc[side]["teamId"]} for side in ("homeTeam", "awayTeam")}} for key, doc in self.trials.items()]})
         if "/pre-season-trials/" in address:
             doc = self.trials[address.split("/")[-2]]
             return json.dumps(doc if self.is_over(doc) else {**doc, "matchState": "Upcoming", "stats": None})
@@ -182,7 +184,10 @@ def test_each_page_of_the_draw_is_asked_for_once(week):
 
 
 def test_trials_are_shown_until_the_season_starts_and_count_for_nothing(week):
-    week(-30)
+    week(-60)
+    assert not [address for address in week.web.asked if "/pre-season-trials/" in address], "the draw says enough until sides are named"
+    assert rows(week, "SELECT trial_id, venue FROM trials") == [("2027-trial1-mel-pen", "Suncorp Stadium")]
+    week(-22)
     assert rows(week, "SELECT trial_id, date, home_score FROM trials") == [("2027-trial1-mel-pen", "2027-02-12", None)]
     assert {row[0] for row in rows(week, "SELECT minutes FROM trial_players")} == {None}
     before = rows(week, "SELECT * FROM player_strengths"), rows(week, "SELECT * FROM club_strengths"), rows(week, "SELECT * FROM player_match_stats")

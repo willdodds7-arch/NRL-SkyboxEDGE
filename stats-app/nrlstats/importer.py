@@ -139,7 +139,7 @@ FILES = {
         "home_score": _optional_integer, "away_score": _optional_integer,
     },
     "trial_players": {
-        "trial_id": _text, "team_id": _text, "source_id": _integer, "name": _text, "player_id": _optional(_text),
+        "trial_id": _text, "team_id": _text, "player_id": _text, "name": _text,
         "jersey": _optional_integer, "position": _optional(_text), "minutes": _optional_integer,
     },
     "rep_games": {"player_id": _text, "date": _date, "game": _text, "side": _text, "minutes": _integer},
@@ -189,7 +189,7 @@ KEYS = {
     "team_match_stats": ["match_id", "team_id"], "match_events": ["match_id", "number"],
     "fixtures": ["season", "round", "home_team_id"], "injuries": ["team_id", "name"], "squads": ["team_id", "name"],
     "rep_games": ["player_id", "date"], "named_sides": ["season", "round", "team_id", "jersey"],
-    "trials": ["trial_id"], "trial_players": ["trial_id", "source_id"],
+    "trials": ["trial_id"], "trial_players": ["trial_id", "player_id"],
     "plays": ["play_id"], "play_actions": ["play_id", "number"],
     "spells": ["match_id", "player_id", "seconds_on"],
     "formations": ["play_id"],
@@ -303,7 +303,7 @@ def _check_references(data, errors, warnings):
             errors += [f"{row['_where']}: unknown {key} {row[key]!r}" for key in keys if row[key] not in teams]
     trials = {row["trial_id"] for row in data["trials"]}
     errors += [f"{row['_where']}: unknown trial_id {row['trial_id']!r}" for row in data["trial_players"] if row["trial_id"] not in trials]
-    for name in ("injuries", "squads", "named_sides", "rep_games", "trial_players"):
+    for name in ("injuries", "squads", "named_sides", "rep_games"):
         errors += [f"{row['_where']}: unknown player_id {row['player_id']!r}" for row in data[name]
                    if row.get("player_id") is not None and row["player_id"] not in players]
 
@@ -390,13 +390,17 @@ def _merge_existing(db_path, source, data, errors):
         replaced = {name: {row["match_id"] for row in data[name]} for name in ("player_match_stats", "team_match_stats", "match_events", "plays", "spells")}
         old_matches = dict(db.execute("SELECT play_id, match_id FROM plays"))
         new_plays = {row["play_id"] for row in data["plays"]}
+        seasons = {row["season"] for row in data["trials"]}  # a trial that is no longer listed was called off
+        old_trials = {row["trial_id"] for row in db.execute("SELECT trial_id, season FROM trials") if row["season"] in seasons}
         merged = {}
         for name, columns in FILES.items():
             rows = {}
-            if name in ("fixtures", "injuries", "squads", "named_sides", "trials", "trial_players") and data[name]:
+            if name in ("fixtures", "injuries", "squads", "named_sides") and data[name]:
                 merged[name] = data[name]  # as things stand now, so an older list says nothing
                 continue
             for old in db.execute(f"SELECT {', '.join(columns)} FROM {name}"):
+                if name in ("trials", "trial_players") and old["trial_id"] in old_trials:
+                    continue
                 if name in replaced and old["match_id"] in replaced[name]:
                     continue
                 if name in ("play_actions", "formations") and (
