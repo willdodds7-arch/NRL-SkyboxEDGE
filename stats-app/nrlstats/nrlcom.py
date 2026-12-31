@@ -86,6 +86,9 @@ PLACES_ON_MAP = {
 }
 WET_WORDS = ("rain", "shower", "storm", "drizzle")
 WET_GROUND = ("slippery", "wet", "heavy", "muddy")
+FEWEST_METRES = 6  # a run, by both sides together. No whole match is under 7, and three that stop part way are under 5.5
+FEWEST_ACTIONS = 0.1  # runs and tackles for each minute a player is on. A whole match has about 0.5
+LAST_EVENT = 70 * 60  # match seconds. Something always happens in the last ten minutes, so a timeline that ends sooner was cut off
 HOURS = 2  # of weather from kick-off
 NOTE = "Check: "  # starts a line about something that is missing
 SETTLED = timedelta(days=4)  # after kick-off. Statistics are corrected for a few days, so a match read sooner is read again
@@ -459,10 +462,12 @@ def _add_side(tables, doc, side, team, match_id, attempts, names, clubs):
     if row["interchanges"] is not None:
         row["interchanges"] = round(row["interchanges"])
     coach = next(iter(doc[f"{side}Team"].get("coaches") or []), None)
+    if _cut_short(doc):
+        row["set_distance"] = None  # it is worked out from the same metres
     row["coach"] = coach and f"{coach['firstName'].strip()} {coach['lastName'].strip()}"
     tables["team_match_stats"].append(row)
     on_field = set()
-    for line in doc["stats"]["players"][f"{side}Team"] if _players_add_up(doc) else []:
+    for line in doc["stats"]["players"][f"{side}Team"] if _players_add_up(doc) and not _cut_short(doc) else []:
         person = listed.get(line["playerId"])
         if not person or not line["minutesPlayed"]:
             continue  # named, but never took the field
@@ -496,7 +501,16 @@ def _players_add_up(doc):
                <= CLOSE_ENOUGH * totals[f"{side}Value"]["value"] for side in ("home", "away"))
 
 
+def _cut_short(doc):
+    """Whether the figures themselves stop part of the way through, for the players and the team alike."""
+    lines = [line for side in ("homeTeam", "awayTeam") for line in doc["stats"]["players"][side]]
+    runs, metres, tackles, minutes = (sum(line.get(name) or 0 for line in lines) for name in ("allRuns", "allRunMetres", "tacklesMade", "minutesPlayed"))
+    return metres < FEWEST_METRES * runs or runs + tackles < FEWEST_ACTIONS * minutes
+
+
 def _add_events(tables, doc, match_id, on_field):
+    if max((event["gameSeconds"] for event in doc.get("timeline") or [] if event["type"] in EVENTS), default=0) < LAST_EVENT:
+        return
     before = len(tables["match_events"])
     for event in doc.get("timeline") or []:
         kind, team = EVENTS.get(event["type"]), TEAMS.get(event.get("teamId"))

@@ -381,3 +381,24 @@ def test_the_day_shown_is_when_it_was_fetched_and_not_imported(loaded, tmp_path)
         with closing(sqlite3.connect(tmp_path / "nrl.db")) as db:
             assert news.fetched_on(db).isoformat() == day
     assert source["fetched_at"] and json.loads((folder / "kept" / "ahead.json").read_text())["fetched"] == "2027-03-02T00:00:00+00:00"
+
+
+@pytest.mark.parametrize("figures", [{"allRunMetres": 45}, {"allRuns": 1, "allRunMetres": 10, "tacklesMade": 0}])
+def test_figures_that_stop_part_way_are_left_out(tmp_path, figures):
+    doc = copy.deepcopy(answer(1, 500011, 500021))
+    doc["stats"]["groups"][0]["stats"].append({"title": "Average Set Distance", "homeValue": {"value": 4.2}, "awayValue": {"value": 4.0}})
+    for lines in doc["stats"]["players"].values():
+        for each in lines:
+            each.update(figures)
+    with closing(write_and_read(tmp_path, doc)) as db:
+        assert db.execute("SELECT COUNT(*) FROM player_match_stats").fetchone()[0] == 0
+        assert [tuple(row) for row in db.execute("SELECT set_distance, possession FROM team_match_stats ORDER BY possession")] == [(None, 45.0), (None, 55.0)]
+        assert db.execute("SELECT COUNT(*) FROM match_events").fetchone()[0] > 0
+
+
+def test_a_timeline_that_stops_part_way_is_left_out(tmp_path):
+    doc = copy.deepcopy(answer(1, 500011, 500021))
+    doc["timeline"] = [event for event in doc["timeline"] if event["gameSeconds"] < 2400] + [{"type": "GameTime", "title": "FULL TIME", "gameSeconds": 4800}]
+    with closing(write_and_read(tmp_path, doc)) as db:
+        assert db.execute("SELECT COUNT(*) FROM match_events").fetchone()[0] == 0
+        assert db.execute("SELECT COUNT(*) FROM player_match_stats").fetchone()[0] == 6
