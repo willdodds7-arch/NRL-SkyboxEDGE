@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="name">NRL match prep</string>
+    <!-- Goes before "www.nrl.com/...". Only a test build changes it, to a stand-in on the same computer. -->
+    <string name="sources">https://</string>
     <!-- The same as "page" and "raise" in style.css. -->
     <color name="page">#111112</color>
     <color name="raise">#222225</color>

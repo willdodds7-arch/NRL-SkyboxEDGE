@@ -198,7 +198,7 @@ public class MainActivity extends Activity {
     }
 
     /** What a source answers. phone.py decides what to ask, and whether to ask again later. */
-    private static WebResourceResponse ask(String address) {
+    private WebResourceResponse ask(String address) {
         Uri asked = Uri.parse("https://" + address);
         if (!SOURCES.contains(asked.getHost())) return empty(404, "Not found");
         HttpURLConnection connection = null;
@@ -208,7 +208,7 @@ public class MainActivity extends Activity {
                 if (lastAsked > 0 && wait > 0) Thread.sleep(wait);
                 lastAsked = SystemClock.elapsedRealtime();
             }
-            connection = (HttpURLConnection) new URL(asked.toString()).openConnection();
+            connection = (HttpURLConnection) new URL(getString(R.string.sources) + address).openConnection();
             connection.setRequestProperty("User-Agent", WHO);
             connection.setConnectTimeout(PATIENCE);
             connection.setReadTimeout(PATIENCE);

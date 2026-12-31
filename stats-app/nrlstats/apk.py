@@ -42,10 +42,12 @@ class BuildFailed(Exception):
     pass
 
 
-def write_apk(preview, db_path, kept, tools, key, target):
+def write_apk(preview, db_path, kept, tools, key, target, stand_in=None):
     """`preview` is the folder from write_preview, `kept` the folder of NRL.com's answers that the database was made from, `tools` a folder that keeps the downloads, and `key` the file to
     sign with, which is made if there is none. A phone only updates an app when the new APK has the same
-    key as the old one, so keep that file, and keep it private. Returns the size in bytes."""
+    key as the old one, so keep that file, and keep it private.
+    `stand_in` is for tests only: an http address that answers in place of NRL.com. Such a build can also be driven from a computer.
+    Returns the size in bytes."""
     preview, tools, key, target = Path(preview), Path(tools), Path(key), Path(target)
     missing = sorted({package for program, package in PROGRAMS.items() if not shutil.which(program)})
     if missing:
@@ -71,7 +73,15 @@ def write_apk(preview, db_path, kept, tools, key, target):
         (site / "index.html").write_text(front.replace("<head>", '<head>\n  <script src="app_start.js"></script>', 1), encoding="utf-8")
 
         _run("aapt2", "compile", "--dir", ANDROID / "res", "-o", work / "res.zip")
-        _run("aapt2", "link", "-I", android, "--manifest", ANDROID / "AndroidManifest.xml", "-A", work / "assets", "--java", work / "java",
+        manifest, changes = (ANDROID / "AndroidManifest.xml").read_text(encoding="utf-8"), []
+        if stand_in:
+            manifest = manifest.replace("<application ", '<application android:usesCleartextTraffic="true" ')
+            (work / "test" / "values").mkdir(parents=True)
+            (work / "test" / "values" / "values.xml").write_text(f'<resources><string name="sources">{stand_in}</string></resources>', encoding="utf-8")
+            _run("aapt2", "compile", "--dir", work / "test", "-o", work / "test.zip")
+            changes = ["--debug-mode", "-R", work / "test.zip"]
+        (work / "AndroidManifest.xml").write_text(manifest, encoding="utf-8")
+        _run("aapt2", "link", *changes, "-I", android, "--manifest", work / "AndroidManifest.xml", "-A", work / "assets", "--java", work / "java",
              "--min-sdk-version", OLDEST, "--target-sdk-version", TARGET,
              "--version-code", version, "--version-name", _data_date(db_path), "-o", work / "app.apk", work / "res.zip")
         sources = [*(ANDROID / "java").rglob("*.java"), *(work / "java").rglob("*.java")]
