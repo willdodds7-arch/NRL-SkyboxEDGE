@@ -1,9 +1,6 @@
 # Tries the Android app on emulators, with made-up data. Nothing here asks NRL.com or holds its data.
 name: Android app
 on:
-  push:
-    branches: ["claude/project-thread-r8z3xo"]
-    paths: ["stats-app/**", ".github/workflows/android.yml"]
   pull_request:
     paths: ["stats-app/**", ".github/workflows/android.yml"]
   workflow_dispatch:

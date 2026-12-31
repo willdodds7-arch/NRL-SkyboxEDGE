@@ -25,14 +25,14 @@ async function until(what, test, patience = 60000) {
 }
 
 // Runs a script in the app's page. The test build lets a computer do this, and the real one does not.
-async function inPage(script) {
+async function inPage(script, patience = 10000) {
   const process = shell("pidof", APP).split(" ")[0];
   adb("forward", "tcp:9222", `localabstract:webview_devtools_remote_${process}`);
   const pages = await (await fetch("http://127.0.0.1:9222/json")).json();
   const socket = new WebSocket(pages.find((page) => page.type === "page").webSocketDebuggerUrl);
   try {
     return await new Promise((done, failed) => {
-      setTimeout(() => failed(new Error("no answer")), 10000);
+      setTimeout(() => failed(new Error("no answer")), patience);
       socket.onerror = failed;
       socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: script, awaitPromise: true, returnByValue: true } }));
       socket.onmessage = ({ data }) => {
@@ -69,7 +69,9 @@ try {
     picture("team");
     await until("the update finds the match that was played", () => says("1 new or corrected result"), 180000);
     picture("found");
-    await until("the button shows it", () => press("1 new or corrected result"));
+    await inPage("window.before = true");
+    await until("the button is pressed", () => press("1 new or corrected result"));
+    await until("the page loads again", () => inPage("!window.before && document.readyState === 'complete'"));
     await until("the app says when it checked", () => says("Last checked with NRL.com"));
     await inPage(`document.querySelector('a[href^="/season"], a[href^="/draw"]').click()`);
     await until("a page made by Python opens", async () => {
@@ -106,6 +108,9 @@ try {
   console.log("All well");
 } catch (problem) {
   console.log(String(problem));
-  console.log(shell("logcat", "-d", "-t", "400", "AndroidRuntime:E", "chromium:I", "cr_:W", "*:S"));
+  console.log("page", await inPage(`JSON.stringify({ title: document.title, at: location.hash, says: [...document.querySelectorAll("[role=status]")].map((each) => each.innerText), start: document.body.innerText.slice(0, 300) })`).catch(String));
+  console.log("Python", await inPage(`new Promise((done) => { const heard = []; const worker = new Worker(window.phone.worker, { type: "module" });
+    worker.onerror = (error) => heard.push("error " + error.message); worker.onmessage = ({ data }) => { heard.push(JSON.stringify(data).slice(0, 900)); if (data.ready || data.failed) done(heard.slice(-3)); }; setTimeout(() => done(heard.slice(-3)), 60000); })`, 70000).then(JSON.stringify, String));
+  console.log(shell("logcat", "-d", "AndroidRuntime:E", "chromium:I", "lowmemorykiller:I", "ActivityManager:W", "DEBUG:I", "*:S").split("\n").slice(-60).join("\n"));
   process.exitCode = 1;
 }
