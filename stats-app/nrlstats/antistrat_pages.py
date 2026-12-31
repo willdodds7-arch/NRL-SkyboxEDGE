@@ -5,7 +5,7 @@ from random import Random
 
 from flask import abort, g, render_template, request, url_for
 
-from . import practice_pages, tells
+from . import brief, habits, news, practice_pages, tells
 from .looks import CALLS, CUES, MEN, UNITS, WHOLE, plain, unpack, who_moves
 from .tells import QUESTIONS, SITUATIONS
 
@@ -79,6 +79,8 @@ def add_to(app, read_filters, filter_context, read_choice):
         def view():
             filters = read_filters(team=False, position=False)
             if not has_looks():
+                if build is antistrat_page and g.has_stats and not g.get("store"):
+                    return habits_page(read_choice, filter_context, filters)
                 return render_template("no_plays.html", filters=filters)
             us, them = sides()
             return build(filters, us, them, filter_context(filters))
@@ -91,6 +93,23 @@ def add_to(app, read_filters, filter_context, read_choice):
     app.add_url_rule("/antistrat/practice", "practice", page(practice_pages.ten_page))
     app.add_url_rule("/plays/<play_id>/practice", "practice_play", practice_pages.one_page)
     app.jinja_env.globals.update(antistrat_link=antistrat_link, choice_words=choice_words, has_looks=has_looks, has_places=has_places)
+
+
+def habits_page(read_choice, filter_context, filters):
+    """How a team plays, from match statistics alone. `them` is an opponent to read, `us` is your own team seen from outside."""
+    them, us = (read_choice(name, g.teams, None) for name in ("them", "us"))
+    team = them or us
+    ahead = "season" not in request.args  # about the next match, so on the latest full season and today's squads
+    if ahead and team:
+        filters = brief.latest(g.db, g.seasons, team)
+    if not team:
+        return render_template("habits_pick.html", **filter_context(filters))
+    found = habits.Habits(g.db, filters)
+    squad = news.available(g.db, team) if ahead else None
+    return render_template(
+        "habits.html", team=g.teams[team], own=not them, seen=found.of(team), jobs=found.players(team),
+        bench=[row for row in found.bench(team) if squad is None or row[0] in squad], here=squad,
+        games=len(found.games.get(team, {})), fewest=brief.FEWEST_GAMES, rules=habits, **filter_context(filters))
 
 
 def has_looks():

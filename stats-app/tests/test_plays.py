@@ -219,7 +219,8 @@ def test_an_error_page_calls_reasons_guesses(plays, site):
 
 
 def test_without_plays_the_page_says_what_to_do(client):
-    assert "manage.py sample-plays" in client.get("/plays").text
+    page = client.get("/plays").text
+    assert "does not record plays" in page and "sample-plays" not in page
 
 
 # --- the findings ------------------------------------------------------------

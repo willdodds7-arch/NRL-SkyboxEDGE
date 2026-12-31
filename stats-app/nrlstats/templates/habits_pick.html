@@ -1,0 +1,9 @@
+{% extends "base.html" %}
+{% from "_parts.html" import jersey with context %}
+{% block title %}Anti-strat{% endblock %}
+{% block content %}
+<div class="simple">
+  <header class="ask"><h1>Who do you want to read?</h1><p>Pick a team to see how they like to play, who does it and what to try against it. Pick your own to see what you give away.</p></header>
+  <ul class="clubs">{% for team in g.teams.values() %}<li><a href="{{ url_for('antistrat', them=team.team_id) }}">{{ jersey(team) }}{{ team.name }}</a></li>{% endfor %}</ul>
+</div>
+{% endblock %}

@@ -201,3 +201,30 @@ main:has(> .all[open]) { max-width: none; }
 @media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }
 .in-preview [data-print] { display: none; } /* the preview's viewer refuses to print */
 .panel.wide-calls { margin: 0; padding: .2rem 1rem; }
+
+/* Anti-strat from match statistics: habits, who does them, and when the bench comes on */
+.habits .call .try { margin-top: .5rem; padding: .55rem .7rem; background: var(--raise); }
+.try b { display: block; color: var(--side); font-size: .8125rem; }
+.habits .team-top .swap { margin-top: .2rem; }
+.job { padding: .7rem 0; border-top: 1px solid var(--line); }
+.job h3 { margin: 0 0 .3rem; font-size: 1rem; }
+.job ul, .bench { list-style: none; margin: 0; padding: 0; }
+.simple :is(.job, .bench) li { display: grid; grid-template-columns: 9.5rem 1fr 2.6rem; gap: .7rem; align-items: center; }
+.simple .job li { row-gap: 0; }
+.job li small { grid-row: 2; min-width: 0; color: var(--soft); font-size: .8125rem; }
+:is(.job, .bench) b { font: 600 1rem/1 var(--number); text-align: right; }
+.job .plain { margin-top: .3rem; }
+.gone :is(a, b) { color: var(--soft); }
+.habits .gone .track i { background: var(--usual); }
+.own .track i { background: var(--ours); }
+.bench .track { background: linear-gradient(var(--axis), var(--axis)) 50% / 1px 100% no-repeat, linear-gradient(var(--line), var(--line)) 0 50% / 100% 1px no-repeat; }
+.bench .track i { inset: 0 auto; }
+.bench .scale { height: 1.6rem; }
+.bench .scale .track { background: none; }
+.scale small { position: absolute; min-width: 0; color: var(--soft); font-size: .75rem; line-height: 10px; white-space: nowrap; translate: -50%; }
+.scale small:first-child { translate: 0; } .scale small:last-child { translate: -100%; }
+.read { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; padding: 0; background: var(--page); }
+.simple .read a { display: block; padding: .8rem 1rem; background: var(--surface); text-decoration: none; }
+.read a:hover { background: var(--well); }
+.read b { display: block; font-weight: 600; text-decoration: underline; text-underline-offset: .15em; }
+.read small { display: block; min-width: 0; color: var(--soft); font-size: .8125rem; }
