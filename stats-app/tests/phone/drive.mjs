@@ -42,8 +42,33 @@ async function inPage(script, patience = 10000) {
     });
   } finally { socket.close(); }
 }
+// What each of the page's workers has loaded so far, to see where one is stuck.
+async function workers() {
+  const pages = await (await fetch("http://127.0.0.1:9222/json")).json();
+  const socket = new WebSocket(pages.find((page) => page.type === "page").webSocketDebuggerUrl);
+  const heard = [], look = `JSON.stringify([Math.round(performance.now()), ...performance.getEntriesByType("resource").map((each) => each.name.split("/").at(-1) + " " + Math.round(each.startTime) + "-" + Math.round(each.responseEnd))])`;
+  socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Target.setAutoAttach", params: { autoAttach: true, waitForDebuggerOnStart: false, flatten: true } }));
+  socket.onmessage = ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.method === "Target.attachedToTarget") {
+      const { sessionId, targetInfo } = message.params;
+      heard.push(`${targetInfo.type} ${targetInfo.url}`);
+      socket.send(JSON.stringify({ id: 2, sessionId, method: "Runtime.enable" }));
+      socket.send(JSON.stringify({ id: 3, sessionId, method: "Runtime.evaluate", params: { expression: look } }));
+    } else if (message.id === 3) heard.push(message.result?.result?.value ?? data);
+    else if (/consoleAPICalled|exceptionThrown/.test(message.method)) heard.push(data.slice(0, 1500));
+  };
+  await wait(10000);
+  socket.close();
+  return `workers\n${heard.join("\n")}`;
+}
 const says = (words) => inPage(`document.body.innerText.includes(${JSON.stringify(words)})`);
 const press = (words) => inPage(`(() => { const found = [...document.querySelectorAll("a, button")].find((each) => each.offsetParent !== null || getComputedStyle(each).position === "fixed" ? each.textContent.includes(${JSON.stringify(words)}) : false); found?.click(); return Boolean(found); })()`);
+const go = (address) => inPage(`(() => { const link = document.createElement("a"); link.href = ${JSON.stringify(address)}; document.body.append(link); link.click(); link.remove(); })()`);
+async function python(when) {
+  await go("/leaderboards?season=2026&by=teams");
+  await until(`a page made by Python opens, ${when}`, () => inPage(`document.title.includes("leaderboard")`), 120000);
+}
 const open = () => shell("am", "start", "-W", "-n", `${APP}/.MainActivity`);
 const close = () => shell("am", "force-stop", APP);
 const internet = (on) => { for (const kind of ["wifi", "data"]) shell("svc", kind, on ? "enable" : "disable"); };
@@ -67,17 +92,15 @@ try {
     await until("a team can be picked", () => press("Storm"));
     await until("its page opens", () => inPage(`location.hash.includes("MEL")`));
     picture("team");
+    await python("before the update");
+    await inPage("history.back()");
     await until("the update finds the match that was played", () => says("1 new or corrected result"), 180000);
     picture("found");
     await inPage("window.before = true");
     await until("the button is pressed", () => press("1 new or corrected result"));
     await until("the page loads again", () => inPage("!window.before && document.readyState === 'complete'"));
     await until("the app says when it checked", () => says("Last checked with NRL.com"));
-    await inPage(`document.querySelector('a[href^="/season"], a[href^="/draw"]').click()`);
-    await until("a page made by Python opens", async () => {
-      await inPage(`(() => { if (!window.asked) { window.asked = true; const link = document.createElement("a"); link.href = "/leaderboards?season=2026&by=teams"; document.body.append(link); link.click(); link.remove(); } })()`);
-      return inPage(`document.title.includes("leaderboard")`);
-    }, 120000);
+    await python("after the update");
     picture("python");
     shell("input", "keyevent", "KEYCODE_BACK");
     await until("the back button goes back", () => inPage(`!document.title.includes("leaderboard")`));
@@ -108,9 +131,9 @@ try {
   console.log("All well");
 } catch (problem) {
   console.log(String(problem));
-  console.log("page", await inPage(`JSON.stringify({ title: document.title, at: location.hash, says: [...document.querySelectorAll("[role=status]")].map((each) => each.innerText), start: document.body.innerText.slice(0, 300) })`).catch(String));
-  console.log("Python", await inPage(`new Promise((done) => { const heard = []; const worker = new Worker(window.phone.worker, { type: "module" });
-    worker.onerror = (error) => heard.push("error " + error.message); worker.onmessage = ({ data }) => { heard.push(JSON.stringify(data).slice(0, 900)); if (data.ready || data.failed) done(heard.slice(-3)); }; setTimeout(() => done(heard.slice(-3)), 60000); })`, 70000).then(JSON.stringify, String));
+  console.log("page", await inPage(`JSON.stringify({ title: document.title, at: location.hash, says: [...document.querySelectorAll("[role=status]")].map((each) => each.innerText) })`).catch(String));
+  console.log(await workers().catch(String));
+  console.log(shell("dumpsys", "meminfo", APP).split("\n").filter((line) => /TOTAL|Native Heap|GL mtrack/.test(line)).join("\n"), shell("cat", "/proc/meminfo").split("\n").slice(0, 3).join(" "));
   console.log(shell("logcat", "-d", "AndroidRuntime:E", "chromium:I", "lowmemorykiller:I", "ActivityManager:W", "DEBUG:I", "*:S").split("\n").slice(-60).join("\n"));
   process.exitCode = 1;
 }
