@@ -33,16 +33,22 @@ async function unpacked(name) {
   return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 }
 
+// The Android app names one more script in this one's address, which has newer data than the files here. See android/phone_data.js.
+const extra = new URL(self.location.href).searchParams.get("with");
+
 async function start() {
+  const phone = extra ? await import(`./${extra}`) : null;
+  const newer = await phone?.database();
   const sizes = await (await plainFetch(`${base}sizes.json`)).json();
   total = Object.values(sizes).reduce((sum, size) => sum + size, 0);
-  const rest = Promise.all([unpacked("app.json"), unpacked("data.json"), unpacked("motion.json")]);
+  const rest = Promise.all([unpacked("app.json"), newer ?? unpacked("data.json"), unpacked("motion.json")]);
   const library = URL.createObjectURL(new Blob([await unpacked("library.json")]));
   const python = await loadPyodide({ indexURL: base, stdLibURL: library });
   URL.revokeObjectURL(library);
   const [app, data, motion] = await rest;
   python.unpackArchive(app, "zip", { extractDir: "/app" });
   python.FS.writeFile("/app/nrl.db", new Uint8Array(data));
+  python.globals.set("is_finished", Boolean(newer));
   if (motion) python.FS.writeFile("/app/nrl-motion.db", new Uint8Array(motion));
   python.runPython(`
 import json, sys
@@ -54,7 +60,8 @@ from jinja2 import FileSystemBytecodeCache
 from nrlstats import create_site
 from nrlstats.packing import TEMPLATES, finish
 
-finish("/app/nrl.db", Path("/app/nrlstats/schema.sql").read_text(encoding="utf-8"))
+if not is_finished:
+    finish("/app/nrl.db", Path("/app/nrlstats/schema.sql").read_text(encoding="utf-8"))
 templates = Path("/app", TEMPLATES)
 site = create_site("/app/nrl.db", "/app/real")
 real = site.extensions["tagged"]
@@ -95,7 +102,7 @@ def visit(address, form=None, kind="application/x-www-form-urlencoded"):
         return json.dumps({**answer, "refused": None if page.status_code == 200 else (page.json or {}).get("problem", "it was refused")})
     return json.dumps({**answer, "html": page.text, "moved": page.request.root_path + page.request.full_path.rstrip("?")})
 `);
-  return { visit: python.globals.get("visit"), bringBack: python.globals.get("bring_back") };
+  return { visit: python.globals.get("visit"), bringBack: python.globals.get("bring_back"), refresh: ({ team, pressed }) => phone.refresh(python, team, pressed) };
 }
 
 const app = start();
@@ -103,9 +110,13 @@ app.then(() => postMessage({ ready: true }), (error) => postMessage({ failed: St
 
 let broughtBack;
 const brought = new Promise((done) => { broughtBack = done; });
-self.onmessage = async ({ data: { turn, address, form, kind, docs, lasting } }) => {
+self.onmessage = async ({ data: { turn, address, form, kind, docs, lasting, refresh } }) => {
   try {
-    const { visit, bringBack } = await app;
+    const { visit, bringBack, refresh: ask } = await app;
+    if (refresh) {
+      postMessage({ refreshed: await ask(refresh) });
+      return;
+    }
     if (docs) {
       bringBack(docs, lasting);
       broughtBack();

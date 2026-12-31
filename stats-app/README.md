@@ -97,6 +97,27 @@ python manage.py preview package     # writes data/preview
 The folder holds the whole database, so the command refuses real data unless `source.json` has `"may_share": true`. Add `--private` to make one anyway, for a page that only you can open. It does include `data/real/fixtures.csv` if there is one.
 Matches tagged in a preview are kept only where its host gives the page a database, as Claude artifacts do. Elsewhere the page warns that they will be lost.
 
+## Make the Android app
+
+```sh
+sudo apt install aapt zipalign apksigner openjdk-21-jdk-headless   # once, on Ubuntu 24.04
+python manage.py preview package --private
+python manage.py apk --key path/to/apk-key.p12                     # writes data/nrl-match-prep.apk
+```
+
+The APK shows `data/preview` in Android's web viewer, so it has the same pages and works without the internet. It needs Android 10
+or newer, and `data/nrlcom` as `season` and `week` leave it. The first build downloads about 190 MB of build tools to `data/android-tools`.
+
+- **It holds the whole database.** Anyone who gets the file has the data, so the source's terms decide who may have it.
+- **It keeps itself up to date.** When it is opened, and at most every 15 minutes, it asks NRL.com for new results, sides, injuries, squads and
+  the draw, and adds them to its own copy of the data. It does this only while it is open. `nrlstats/phone.py` decides what to ask, and
+  goes easy on the site: one question every 0.6 seconds, no season before the current one, and nothing for a day if NRL.com refuses.
+  Every phone with the app asks NRL.com itself.
+- **A new APK is only needed when the app itself changes.** Install it over the old one. The team you picked and the matches you
+  tagged stay on the phone. The data starts again from the APK's and then catches up.
+- **Keep the key file, and never commit it.** A phone refuses an update signed with another key, so losing it means
+  uninstalling the app first. The command makes a new key if the file is not there.
+
 Run the tests with `pip install -r requirements-dev.txt` and then `pytest`.
 
 ## How far to trust the win prediction
@@ -196,6 +217,8 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/static/style.css` | The shared look. Every colour is set once at the top, for light and dark |
 | `nrlstats/templates/_field.html` | Draws the field that the pages share |
 | `nrlstats/preview.py` | Saves the site as files that run in a browser, with `preview.js` and `preview_worker.js` |
+| `nrlstats/phone.py` | Updates the Android app's data on the phone, with `android/phone_data.js` |
+| `nrlstats/apk.py` | Wraps that folder in an Android app, with the screen in `android/` |
 | `nrlstats/packing.py` | Makes the database and code small for the preview, and gets the database ready in the browser |
 | `nrlstats/preview_compile.mjs` | Compiles the preview's Python ahead of time, so that it starts about three times faster |
 

@@ -8,6 +8,9 @@ import zipfile
 from contextlib import closing
 from pathlib import Path
 
+# Pages that are saved as they are, so that they open before Python has loaded: the menu, and everything on
+# the way from picking a team to beating another. Others wait for Python.
+SAVED = r"/draw(\?(round|team)=[\w-]+)?|/antistrat(\?(us|them)=[\w-]+)?|/season|/matchup|/\?us=[\w-]+(&them=[\w-]+)?|/teams/[\w-]+|/(teams|players|season|insights|matchup|leaderboards|conditions|teams/[\w-]+|players/[\w-]+)\?season={}"
 TEMPLATES = ".templates"  # the folder for the pages' compiled templates
 
 
