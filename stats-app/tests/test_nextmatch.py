@@ -1,0 +1,37 @@
+"""What a team is likely to do in its next match."""
+
+import pytest
+
+from nrlstats.nextmatch import Outlook
+
+
+def season(high="A", games=20):
+    """Four teams, one of which does the thing far more often than the others."""
+    return [(team, other, (8 if team == high else 4) + number % 2, 10) for number in range(games)
+            for team, other in (("A", "B"), ("B", "A"), ("C", "D"), ("D", "C"))]
+
+
+def test_a_team_that_does_it_more_is_likely_to_again():
+    outlook = Outlook(season(), [])
+    assert outlook.chance("A") > 0.8 > 0.5 > outlook.chance("C")
+
+
+def test_last_season_counts_for_less_as_this_one_goes_on():
+    before, early, late = (Outlook(season("C", games), season("A")).chance("A") for games in (0, 3, 20))
+    assert before > early > late and before > 0.5 > late
+
+
+def test_the_opponent_matters():
+    outlook = Outlook(season(), [])
+    assert outlook.chance("C", "B") > outlook.chance("C", "D")  # B lets A do it a lot
+
+
+@pytest.mark.parametrize("now, last", [([], []), ([("A", "B", None, 10)], []), ([("A", "B", 0, 0)], [])])
+def test_nothing_to_go_on_gives_a_half(now, last):
+    assert Outlook(now, last).chance("A", "B") == 0.5
+
+
+def test_a_new_club_counts_as_average():
+    outlook = Outlook([], season())
+    assert outlook.chance("Bears") == 0.5
+    assert outlook.chance("A", "Bears") == outlook.chance("A") > 0.5 and outlook.chance("Bears", "B") > 0.5
