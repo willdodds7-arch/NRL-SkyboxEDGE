@@ -258,6 +258,36 @@ def fetch_origin(season, kept, get=ask, pause=PAUSE):
             time.sleep(pause)
 
 
+def fetch_trials(season, kept, get=ask, pause=PAUSE, now=None):
+    """The pre-season matches of a season, one file each, whether played or not. They are kept apart from the season's own matches."""
+    now = now or datetime.now(timezone.utc)
+    folder = Path(kept) / "trials"
+    folder.mkdir(parents=True, exist_ok=True)
+    before = set(folder.glob(f"{season}-*.json"))
+    if before and all(_load(path)["settled"] for path in before) and now.year > season:
+        return
+    listed = set()
+    for number in range(1, MOST_ROUNDS + 1):
+        draw = _not_out_yet(get, f"{SITE}/draw/data?competition=119&season={season}&round={number}")
+        time.sleep(pause)
+        if draw is None or draw.get("selectedRoundId") != number or draw.get("selectedSeasonId") != season:
+            break
+        for each in draw["fixtures"]:
+            if each.get("type") != "Match" or not each.get("matchCentreUrl"):
+                continue
+            path = folder / f"{season}-r{number:02}-{each['matchCentreUrl'].strip('/').split('/')[-1]}.json"
+            listed.add(path)
+            if path.exists() and _load(path)["settled"]:
+                continue
+            doc = json.loads(get(f"{SITE}{each['matchCentreUrl']}data"))
+            time.sleep(pause)
+            settled = _is_whole(doc) and now - _when(doc["startTime"]) >= SETTLED
+            _save(path, json.dumps({**doc, "settled": settled}))
+    if listed:
+        for path in before - listed:
+            path.unlink()  # called off, or moved to another round
+
+
 def read_profile(page):
     text = re.sub(r"<(script|style).*?</\1>", "", page, flags=re.S)
     text = re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", text)))
@@ -314,7 +344,7 @@ def _read_matches(kept, seasons=None):
 def write_season(seasons, kept, folder):
     """Writes the files that `import_folder` reads, for one or more seasons. Returns the number of matches."""
     tables = {name: [] for name in ("players", "matches", "byes", "player_match_stats", "team_match_stats", "match_events",
-                                   "fixtures", "injuries", "squads", "named_sides", "rep_games")}
+                                   "fixtures", "injuries", "squads", "named_sides", "rep_games", "trials", "trial_players")}
     weather = _load(Path(kept) / "weather.json")
     names, played, finals, clubs, draws = {}, {}, {}, {}, {}
     for doc in _read_matches(kept, seasons):
@@ -357,6 +387,7 @@ def write_season(seasons, kept, folder):
             tables["byes"] += [{"season": season, "round": number, "team_id": team} for team in sorted(everyone - teams)]
     profiles = _profiles(_load(Path(kept) / "profiles.json"), names, clubs)
     _add_news(tables, kept, seasons, names, clubs)
+    _add_trials(tables, kept, names)
     tables["players"] = [{"player_id": key, "name": name, **profiles.get(key, {})} for key, name in names.items()]
 
     folder = Path(folder)
@@ -525,6 +556,29 @@ def _add_news(tables, kept, seasons, names, clubs):
                     tables["rep_games"].append({
                         "player_id": str(line["playerId"]), "date": local_day(doc), "game": f"State of Origin {doc['roundTitle']}",
                         "side": doc[side]["nickName"], "minutes": line["minutesPlayed"]})
+
+
+def _add_trials(tables, kept, names):
+    for path in sorted((Path(kept) / "trials").glob("*.json")):
+        doc = _load(path)
+        season, sides = int(path.stem[:4]), {side: TEAMS.get(doc[side].get("teamId")) for side in ("homeTeam", "awayTeam")}
+        if None in sides.values():
+            continue  # against a side from outside the NRL, or not settled yet
+        over = doc.get("matchState") == FULL_TIME
+        trial_id = f"{season}-trial{doc['roundNumber']}-{sides['homeTeam']}-{sides['awayTeam']}".lower()
+        tables["trials"].append({
+            "trial_id": trial_id, "season": season, "round": doc["roundNumber"], "home_team_id": sides["homeTeam"], "away_team_id": sides["awayTeam"],
+            "date": local_day(doc), "kick_off": doc["startTime"], "venue": doc.get("venue"), "city": doc.get("venueCity"),
+            "home_score": doc["homeTeam"].get("score") if over else None, "away_score": doc["awayTeam"].get("score") if over else None})
+        played = (doc.get("stats") or {}).get("players") or {}
+        for side, team in sides.items():
+            minutes = {line["playerId"]: line.get("minutesPlayed") or 0 for line in played.get(side) or []}
+            for person in {each["playerId"]: each for each in doc[side].get("players") or []}.values():
+                tables["trial_players"].append({
+                    "trial_id": trial_id, "team_id": team, "source_id": person["playerId"], "jersey": person.get("number"),
+                    "name": f"{person['firstName'].strip()} {person['lastName'].strip()}", "position": person.get("position"),
+                    "player_id": str(person["playerId"]) if str(person["playerId"]) in names else None,
+                    "minutes": minutes.get(person["playerId"], 0) if over and minutes else None})
 
 
 def _plain(name):

@@ -422,7 +422,7 @@ def team(team_id):
             for conceded in (False, True)],
         position_keys=BY_POSITION,
         totals=queries.summary(g.db, filters.only_rounds(), TEAM_TILES, team_id=team_id),
-        coming_up=news.coming_up(g.db, team_id), injuries=news.injuries(g.db, team_id), moves=news.moves(g.db, team_id),
+        coming_up=news.coming_up(g.db, team_id), trials=news.trials(g.db, team_id), injuries=news.injuries(g.db, team_id), moves=news.moves(g.db, team_id),
         coaches=news.coaches(g.db, team_id), latest_season=news.latest_season(g.db), fetched_on=news.fetched_on(g.db),
         **filter_context(filters))
 

@@ -147,6 +147,17 @@
 {% endif %}
   </div>
   <div>
+{% if trials %}
+<section class="card">
+  <h2>Pre-season trials</h2>
+  <div class="scroll bare"><table>
+    <thead><tr><th>Opponent</th><th>Day</th><th class="n">Score</th></tr></thead>
+    <tbody>{% for each in trials %}<tr><td>{{ 'v' if each.at_home else 'at' }} {{ chip(g.teams[each.opponent]) }}<br><small>{{ each.row.venue or 'Ground not named' }}</small></td><td>{% if each.start %}{{ each.start.strftime('%a') }} {{ each.start.day }} {{ each.start.strftime('%b %Y') }}{% else %}Not set{% endif %}</td><td class="n">{% if each.row.home_score is not none %}{% if each.at_home %}{{ each.row.home_score }}–{{ each.row.away_score }}{% else %}{{ each.row.away_score }}–{{ each.row.home_score }}{% endif %}{% else %}–{% endif %}</td></tr>
+    {% if each.players %}<tr><td colspan="3"><small>{{ 'Named' if each.players[0].minutes is none else 'Minutes' }}: {% for one in each.players %}{{ one.name }}{% if one.minutes is not none %} {{ one.minutes }}{% endif %}{% if not loop.last %}, {% endif %}{% endfor %}</small></td></tr>{% endif %}{% endfor %}</tbody>
+  </table></div>
+  <p class="note">Clubs rest and try out players in trials, so none of our averages or tips count them.</p>
+</section>
+{% endif %}
 {% if coming_up %}
 <section class="card">
   <h2>Coming up</h2>

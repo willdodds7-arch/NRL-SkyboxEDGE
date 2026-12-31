@@ -29,6 +29,8 @@ def update(kept, folder, db_path, get=nrlcom.ask, pause=nrlcom.PAUSE, now=None):
     for season in sorted({seasons[-1], current}):  # the last one too, in case its final rounds were never fetched
         nrlcom.fetch_season(season, kept, get, pause, said.append, now)
         nrlcom.fetch_origin(season, kept, get, pause)
+    for season in sorted({seasons[-1], current, current + 1}):
+        nrlcom.fetch_trials(season, kept, get, pause, now)
     nrlcom.fetch_ahead(current, kept, get, pause, now)
     nrlcom.fetch_profiles(kept, get, pause, said.append)
     nrlcom.fetch_weather(kept, get, pause, now)
@@ -101,6 +103,7 @@ def _draw_changes(before, after):
 
 def _now(db_path):
     with closing(sqlite3.connect(db_path)) as db:
-        for words, table in (("Matches still to play", "fixtures"), ("Injured players", "injuries"), ("Players in squads", "squads")):
+        for words, table in (("Matches still to play", "fixtures"), ("Injured players", "injuries"), ("Players in squads", "squads"),
+                             ("Pre-season trials", "trials WHERE season = (SELECT MAX(season) FROM trials)")):
             yield f"{words}: {db.execute(f'SELECT COUNT(*) FROM {table}').fetchone()[0]}"
         yield f"Sides named: {db.execute('SELECT COUNT(DISTINCT team_id) FROM named_sides').fetchone()[0]}"

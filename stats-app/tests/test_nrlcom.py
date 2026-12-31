@@ -77,6 +77,8 @@ class Web:
 
     def __call__(self, address):
         self.asked.append(address)
+        if "competition=119" in address:
+            raise urllib.error.HTTPError(address, 404, "Not found", {}, None)
         if "competition=116" in address:
             return json.dumps({"fixtures": [
                 {"type": "Match", "matchState": "FullTime", "matchCentreUrl": f"/draw/state-of-origin/2026/game-{number}/a/"} for number in (1, 2, 3)]})

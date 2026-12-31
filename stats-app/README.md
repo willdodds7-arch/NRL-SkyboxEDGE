@@ -235,6 +235,7 @@ More optional files are for a source that has them:
 - `fixtures.csv`: `season, round, home_team_id, away_team_id, date, kick_off, venue, city`, for matches still to be played
 - `injuries.csv`: `team_id, name, player_id, injury, expected_return`, and `squads.csv`: `team_id, name, player_id`, as they stand today
 - `rep_games.csv`: `player_id, date, game, side, minutes`, for State of Origin
+- `trials.csv` and `trial_players.csv`: pre-season matches and who played in them. No average, rating or tip counts them. The columns are in `schema.sql`
 
 Three more fill the play explorer:
 
