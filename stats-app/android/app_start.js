@@ -116,7 +116,20 @@
     checking.postMessage({ refresh: { team: localStorage.team, pressed: pressed === true } });
   }
 
+  // preview.js follows the links, and it runs last. One that is touched before then waits for it, because Android knows no such page.
+  let touched = null;
+  const hold = (event) => {
+    const target = event.type === "click" ? event.target.closest?.("a")?.getAttribute("href") : "a form";
+    if (!target || target.startsWith("#") || /^\w+:/.test(target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    touched = event.type === "click" ? () => go(target.startsWith("?") ? address().split("?")[0] + target : target) : () => event.target.requestSubmit();
+  };
+  for (const kind of ["click", "submit"]) document.addEventListener(kind, hold, true);
+
   document.addEventListener("DOMContentLoaded", () => {
+    for (const kind of ["click", "submit"]) document.removeEventListener(kind, hold, true);
+    touched?.();
     document.body.append(note, news);
     rest();
     setTimeout(check, SETTLE);

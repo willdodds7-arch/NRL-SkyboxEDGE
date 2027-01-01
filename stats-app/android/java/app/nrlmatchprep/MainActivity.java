@@ -32,7 +32,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -174,12 +173,7 @@ public class MainActivity extends Activity {
 
         @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-            if (HOST.equals(request.getUrl().getHost())) {
-                String page = page(request.getUrl());
-                if (page.equals("/")) return false;
-                view.loadUrl(HOME + "#" + spell(page));
-                return true;
-            }
+            if (HOST.equals(request.getUrl().getHost())) return false;
             try {
                 startActivity(new Intent(Intent.ACTION_VIEW, request.getUrl()));
             } catch (ActivityNotFoundException nothingOpensIt) {
@@ -197,24 +191,6 @@ public class MainActivity extends Activity {
             recreate();
             return true;
         }
-    }
-
-    /** The app's own name for a page. A link that is touched before preview.js is there to follow it arrives here. */
-    private static String page(Uri address) {
-        String path = address.getEncodedPath();
-        if (path == null || path.isEmpty() || path.equals("/index.html")) path = "/";
-        return address.getEncodedQuery() == null ? path : path + "?" + address.getEncodedQuery();
-    }
-
-    /** The same as encode() in preview.js. */
-    private static String spell(String page) {
-        StringBuilder spelled = new StringBuilder();
-        for (byte each : page.getBytes(StandardCharsets.UTF_8)) {
-            char letter = (char) (each & 0xff);
-            boolean plain = letter >= 'A' && letter <= 'Z' || letter >= 'a' && letter <= 'z' || letter >= '0' && letter <= '9';
-            spelled.append(plain ? String.valueOf(letter) : String.format("-%02x", each & 0xff));
-        }
-        return spelled.toString();
     }
 
     private static WebResourceResponse empty(int code, String reason) {

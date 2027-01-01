@@ -152,7 +152,7 @@ try {
   console.log("All well");
 } catch (problem) {
   console.log(String(problem));
-  console.log("page", await inPage(`JSON.stringify({ title: document.title, at: location.hash, says: [...document.querySelectorAll("[role=status]")].map((each) => each.innerText) })`).catch(String));
+  console.log("page", await inPage(`JSON.stringify({ title: document.title, state: document.readyState, loaded: performance.getEntriesByType("resource").map((each) => each.name.split("/").at(-1) + " " + Math.round(each.responseEnd)).join(", "), at: location.hash, says: [...document.querySelectorAll("[role=status]")].map((each) => each.innerText) })`).catch(String));
   console.log(await workers().catch(String));
   console.log("in front:", shell("dumpsys", "activity", "activities").match(/topResumedActivity=.*/)?.[0], "app:", shell("pidof", APP));
   console.log(shell("dumpsys", "window").match(/mCurrentFocus=.*/g)?.join(" "), "history:", await inPage("history.length").catch(String));
