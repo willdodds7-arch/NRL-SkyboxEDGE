@@ -130,8 +130,10 @@ try {
     shell("settings", "put", "system", "user_rotation", "0");
 
     const startAsNew = () => { close(); shell("pm", "clear", APP); open(); };
+    if (times > 1) { adb("root"); await wait(3000); adb("wait-for-device"); }
     for (let time = 2; time <= times; time += 1) {
-      shell("sync; echo 3 | su 0 tee /proc/sys/vm/drop_caches");
+      close();
+      shell("sync; echo 3 > /proc/sys/vm/drop_caches"); // so that it is as slow as the first time
       startAsNew();
       await until(`a new app opens, time ${time}`, () => press("Storm"));
       await update();
