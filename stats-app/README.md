@@ -118,7 +118,7 @@ or newer, and `data/nrlcom` as `season` and `week` leave it. The first build dow
 - **Keep the key file, and never commit it.** A phone refuses an update signed with another key, so losing it means
   uninstalling the app first. The command makes a new key if the file is not there.
 
-Run the tests with `pip install -r requirements-dev.txt` and then `pytest`.
+Run the tests with `pip install -r requirements-dev.txt` and then `pytest`. GitHub also uses the Android app on emulators for every pull request, on made-up data: see `.github/workflows/android.yml` and `tests/phone/`.
 
 ## How far to trust the win prediction
 

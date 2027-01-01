@@ -52,7 +52,7 @@ jobs:
           emulator-build: ${{ matrix.android > 34 && '13823996' || '' }} # 36.1.9, because 37.3.10 often crashes on Android 15 and 16
           disable-animations: true
           working-directory: stats-app
-          script: (python tests/phone/build.py data/phone > data/answers.log 2>&1 &) ; sleep 2 ; node tests/phone/drive.mjs data/phone 7
+          script: (python tests/phone/build.py data/phone > data/answers.log 2>&1 &) ; sleep 2 ; node tests/phone/drive.mjs data/phone
       - name: Say why the emulator stopped, if it did
         if: failure()
         run: free -m; df -h / /tmp; sudo dmesg | tail -30; ls -la /tmp/android-*/ ~/.android/avd/test.avd 2>/dev/null | tail -40
