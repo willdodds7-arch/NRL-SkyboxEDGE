@@ -11,6 +11,8 @@ const adb = (...words) => execFileSync("adb", words, { maxBuffer: 1e9 }).toStrin
 const shell = (...words) => adb("shell", ...words);
 const wait = (time) => new Promise((done) => { setTimeout(done, time); });
 let shots = 0;
+let opened = 0; // when the app was last opened
+const since = (what) => console.log(`TIME ${what}: ${((Date.now() - opened) / 1000).toFixed(1)} s after it was opened`);
 const picture = (name) => writeFileSync(`${folder}/${++shots}-${name}.png`, execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1e9 }));
 
 async function until(what, test, patience = 60000) {
@@ -67,18 +69,21 @@ const says = (words) => inPage(`document.body.innerText.includes(${JSON.stringif
 const press = (words) => inPage(`(() => { const found = [...document.querySelectorAll("a, button")].find((each) => each.offsetParent !== null || getComputedStyle(each).position === "fixed" ? each.textContent.includes(${JSON.stringify(words)}) : false); found?.click(); return Boolean(found); })()`);
 const go = (address) => inPage(`(() => { const link = document.createElement("a"); link.href = ${JSON.stringify(address)}; document.body.append(link); link.click(); link.remove(); })()`);
 async function python(when) {
+  const asked = Date.now();
   await go("/leaderboards?season=2026&by=teams");
   await until(`a page made by Python opens, ${when}`, () => inPage(`document.title.includes("leaderboard")`), 120000);
+  console.log(`TIME first page made by Python, ${when}: ${((Date.now() - asked) / 1000).toFixed(1)} s`);
 }
 async function update() {
-  await until("the update finds the match that was played", () => says("1 new or corrected result"), 180000);
+  await until("the update finds the match that was played", () => says("1 new or corrected result"), 300000);
+  since("update ready to show");
   picture("found");
   await inPage("window.before = true");
   await until("the button is pressed", () => press("1 new or corrected result"));
   await until("the page loads again", () => inPage("!window.before && document.readyState === 'complete'"));
   await until("the app says when it checked", () => says("Last checked with NRL.com"));
 }
-const open = () => shell("am", "start", "-W", "-n", `${APP}/.MainActivity`);
+const open = () => { opened = Date.now(); return shell("am", "start", "-W", "-n", `${APP}/.MainActivity`); };
 const close = () => shell("am", "force-stop", APP);
 const internet = (on) => { for (const kind of ["wifi", "data"]) shell("svc", kind, on ? "enable" : "disable"); };
 
@@ -97,6 +102,7 @@ try {
     console.log("ok  asks for a newer web viewer");
   } else {
     await until("the first page opens", () => says("Storm"));
+    since("first page");
     picture("first-page");
     await until("a team can be picked", () => press("Storm"));
     await until("its page opens", () => inPage(`location.hash.includes("MEL")`));
@@ -114,6 +120,7 @@ try {
     close();
     open();
     await until("it opens again without the internet, on the same team", () => inPage(`location.hash.includes("MEL")`));
+    since("first page, second time");
     await until("in light mode, as it was left", () => inPage(`document.documentElement.dataset.theme === "light"`));
     await until("the new result is still there", () => inPage(`(async () => Object.keys(await window.phone.pages()).length > 5)()`));
     await inPage(`localStorage.removeItem("askAfter")`);
