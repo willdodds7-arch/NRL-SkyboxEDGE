@@ -8,13 +8,27 @@ const store = () => new Promise((done, failed) => {
   request.onerror = () => failed(request.error);
 });
 
-async function read(name) {
+// The same as in app_start.js, which says why.
+const AGAIN_AFTER = [0, 2000, 6000, 14000, 30000];
+const persist = (ask) => {
+  let answered = false;
+  return Promise.race(AGAIN_AFTER.map((wait) => new Promise((done, failed) => {
+    setTimeout(() => {
+      if (answered) return;
+      if (wait) console.warn(`The phone's storage has not answered in ${wait} ms, so asking again`);
+      ask().finally(() => { answered = true; }).then(done, failed);
+    }, wait);
+  })));
+};
+
+const read = (name) => persist(() => readOnce(name));
+async function readOnce(name) {
   const db = await store();
   try {
     return await new Promise((done, failed) => {
       const request = db.transaction("kept").objectStore("kept").get(name);
       request.onsuccess = () => done(request.result);
-      request.onerror = () => failed(request.error);
+      request.onerror = request.transaction.onabort = () => failed(request.error ?? request.transaction.error);
     });
   } finally { db.close(); }
 }
