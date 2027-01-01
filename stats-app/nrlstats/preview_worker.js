@@ -40,7 +40,7 @@ async function unpacked(name) {
 // The Android app names one more script in this one's address, which has newer data than the files here. See android/phone_data.js.
 const extra = new URL(self.location.href).searchParams.get("with");
 
-const marks = [];
+const marks = self.marks = []; // how far the start has come, for the phone tests
 const mark = (what) => { marks.push(`${what} ${Math.round(performance.now())}`); };
 for (const name of ["compile", "compileStreaming", "instantiate", "instantiateStreaming"]) {
   const real = WebAssembly[name];
@@ -71,8 +71,10 @@ async function start() {
   const rest = Promise.all([unpacked("app.json"), newer ?? unpacked("data.json"), unpacked("motion.json")]);
   library = await unpacked("library.json");
   const python = await loadPython();
+  mark("python");
   library = null;
   const [app, data, motion] = await rest;
+  mark("files");
   python.unpackArchive(app, "zip", { extractDir: "/app" });
   python.FS.writeFile("/app/nrl.db", new Uint8Array(data));
   python.globals.set("is_finished", Boolean(newer));
@@ -133,11 +135,12 @@ def visit(address, form=None, kind="application/x-www-form-urlencoded"):
 }
 
 const app = start();
-app.then(() => postMessage({ ready: true }), (error) => postMessage({ failed: String(error) }));
+app.then(() => { mark("ready"); postMessage({ ready: true }); }, (error) => postMessage({ failed: String(error) }));
 
 let broughtBack;
 const brought = new Promise((done) => { broughtBack = done; });
 self.onmessage = async ({ data: { turn, address, form, kind, docs, lasting, refresh } }) => {
+  mark(`told ${turn ?? (docs ? "docs" : "refresh")}`);
   try {
     const { visit, bringBack, refresh: ask } = await app;
     if (refresh) {
