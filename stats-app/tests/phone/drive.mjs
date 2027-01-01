@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 
 const APP = "app.nrlmatchprep";
 const OLDEST_WEBVIEW = 123; // as in MainActivity.java
-const folder = process.argv[2];
+const [folder, times = 1] = process.argv.slice(2); // times: how often to start as new and update, to catch what only goes wrong now and then
 const adb = (...words) => execFileSync("adb", words, { maxBuffer: 1e9 }).toString().trim();
 const shell = (...words) => adb("shell", ...words);
 const wait = (time) => new Promise((done) => { setTimeout(done, time); });
@@ -129,10 +129,17 @@ try {
     await until("turning the phone keeps the page", () => inPage(`location.hash.includes("MEL")`));
     shell("settings", "put", "system", "user_rotation", "0");
 
-    // As new again, and this time a page made by Python is opened while the app is still updating.
-    close();
-    shell("pm", "clear", APP);
-    open();
+    const startAsNew = () => { close(); shell("pm", "clear", APP); open(); };
+    for (let time = 2; time <= times; time += 1) {
+      shell("sync; echo 3 | su 0 tee /proc/sys/vm/drop_caches");
+      startAsNew();
+      await until(`a new app opens, time ${time}`, () => press("Storm"));
+      await update();
+      await python(`for the first time, after the update, time ${time}`);
+    }
+
+    // And once where a page made by Python is opened at once, while the app is still starting.
+    startAsNew();
     await until("a new app opens", () => press("Storm"));
     await python("before the update");
     await inPage("history.back()");
