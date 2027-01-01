@@ -101,10 +101,8 @@ try {
     await until("a team can be picked", () => press("Storm"));
     await until("its page opens", () => inPage(`location.hash.includes("MEL")`));
     picture("team");
-    await python("before the update");
-    await inPage("history.back()");
     await update();
-    await python("after the update");
+    await python("for the first time, after the update");
     picture("python");
     shell("input", "keyevent", "KEYCODE_BACK");
     await until("the back button goes back", () => inPage(`!document.title.includes("leaderboard")`));
@@ -131,13 +129,15 @@ try {
     await until("turning the phone keeps the page", () => inPage(`location.hash.includes("MEL")`));
     shell("settings", "put", "system", "user_rotation", "0");
 
-    // As new again, and this time straight to the update, so that the first page made by Python comes after it.
+    // As new again, and this time a page made by Python is opened while the app is still updating.
     close();
     shell("pm", "clear", APP);
     open();
     await until("a new app opens", () => press("Storm"));
+    await python("before the update");
+    await inPage("history.back()");
     await update();
-    await python("for the first time, after the update");
+    await python("after the update");
   }
   if (shell("logcat", "-d", "-b", "crash").includes(APP)) throw new Error("The app crashed");
   console.log("All well");
