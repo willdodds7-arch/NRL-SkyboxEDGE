@@ -8,7 +8,10 @@ let total = 0;
 
 // Counts the bytes as they arrive, for the progress bar.
 const plainFetch = self.fetch.bind(self);
+const LIBRARY = `${base}library.zip`; // Python's standard library, which Pyodide fetches from here once it is unpacked
+let library;
 self.fetch = async (...request) => {
+  if (String(request[0]?.url ?? request[0]) === LIBRARY) return new Response(library);
   const response = await plainFetch(...request);
   if (!response.ok || !response.body) return response;
   const counted = response.body.pipeThrough(new TransformStream({
@@ -30,7 +33,8 @@ async function unpacked(name) {
   const raw = atob(text);
   const bytes = new Uint8Array(raw.length);
   for (let at = 0; at < raw.length; at += 1) bytes[at] = raw.charCodeAt(at);
-  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  // Without a Blob: on Android the browser can stop answering for those, and the app then waited for good.
+  return new Response(new Response(bytes).body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 }
 
 // The Android app names one more script in this one's address, which has newer data than the files here. See android/phone_data.js.
@@ -42,9 +46,9 @@ async function start() {
   const sizes = await (await plainFetch(`${base}sizes.json`)).json();
   total = Object.values(sizes).reduce((sum, size) => sum + size, 0);
   const rest = Promise.all([unpacked("app.json"), newer ?? unpacked("data.json"), unpacked("motion.json")]);
-  const library = URL.createObjectURL(new Blob([await unpacked("library.json")]));
-  const python = await loadPyodide({ indexURL: base, stdLibURL: library });
-  URL.revokeObjectURL(library);
+  library = await unpacked("library.json");
+  const python = await loadPyodide({ indexURL: base, stdLibURL: LIBRARY });
+  library = null;
   const [app, data, motion] = await rest;
   python.unpackArchive(app, "zip", { extractDir: "/app" });
   python.FS.writeFile("/app/nrl.db", new Uint8Array(data));
