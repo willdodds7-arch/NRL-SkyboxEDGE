@@ -49,7 +49,7 @@ jobs:
           target: google_apis
           arch: x86_64
           profile: pixel_6
-          emulator-build: ${{ matrix.android == 36 && '13823996' || '' }} # 36.1.9, because 37.3.10 crashed in about half of the runs on Android 16
+          emulator-build: ${{ matrix.android > 34 && '13823996' || '' }} # 36.1.9, because 37.3.10 often crashes on Android 15 and 16
           disable-animations: true
           working-directory: stats-app
           script: (python tests/phone/build.py data/phone > data/answers.log 2>&1 &) ; sleep 2 ; node tests/phone/drive.mjs data/phone 7
