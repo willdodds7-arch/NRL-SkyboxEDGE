@@ -1,45 +1,39 @@
 """The few things worth knowing before a match, in plain words.
 
-The home page is built from these. Everything on it has to pass a limit first, and the limits
-come from asking the data itself: `manage.py check-brief` finds what this module would have said
-in the first half of each season, and counts how often it was still true in the second half.
-In 2016 to 2026 that was:
+The home page is built from these. Each tip says how often tips like it are true in the very next match, counted on 2017 to 2023 (see
+research/README.md):
 
-- a team's strengths and weaknesses, at STANDS_OUT or more: 8 times in 10
-- who scores against a team, or for it, at STANDS_OUT or more: 7 times in 10
-- a mismatch between two players: 9 times in 10
-- which ten minutes of a match a team concedes in: 5 times in 10, no better than a coin, so it is left out
+- what a team is good and bad at: each has its own chance, from nextmatch.py, and is shown at nextmatch.SURE or more
+- a mismatch between two players, and who scores more tries than usual: the figures in HOLDS
 
-It also counts how often what it says about a whole season is still true in the next one, for the
-weeks before a new season starts. That was 8, 6 and 9 times in 10, so one set of numbers does for both.
+Who scores was hardly better than luck, so it is never one of the main tips, and says nothing in the first weeks of a season. Which ten
+minutes of a match a team concedes in was no better than luck, so it is left out. No tip has been shown to win matches.
 """
 
 from collections import Counter
 from dataclasses import dataclass, field
 from functools import cached_property
 from math import sqrt
-from statistics import fmean as mean, stdev
+from statistics import fmean as mean
 
-from . import insights, lineups, matchup, news, queries
+from . import insights, lineups, matchup, news, nextmatch, queries
 from .queries import Filters
 from .stats import STATS, format_value
 
-STANDS_OUT = 2.0  # how many times the size that luck usually makes a gap
+STANDS_OUT = 2.0  # how many times the size that luck usually makes a gap in tries
+OWN = 0.55  # the smallest chance of it against an average opponent
 FEWEST_GAMES = 6  # before anything is said about a team
 SHOWN = 3
 REGULAR = 10  # games in a season before a player coming or going is news
 GOOD_RUNNER, POOR_TACKLER = 60, 40  # ratings out of 100 that both halves of a mismatch need
-HOLDS = {"side": 8, "tries": 6, "duel": 9}  # times in 10, the lower of the two checks above
+# Times in 10 in the next match: read from the season so far, and from last season. Luck is 5 for a mismatch and 3 for tries.
+HOLDS = {"duel": (7, 6), "tries": (4, None)}
+WEAK = {"errors"}  # statistics that say too little about the next match to be a tip. They were right less than 6 times in 10
 
-GROUPS = {  # who scores: (positions, jerseys, what we do, what to watch for)
-    "fullback": (["Fullback"], [1], "Bring your fullback into the attack", "Keep track of their fullback"),
-    "wingers": (["Winger"], [2, 5], "Get the ball out to your wingers", "Shut down their wingers"),
-    "centres": (["Centre"], [3, 4], "Get the ball to your centres", "Shut down their centres"),
-    "halves": (["Five-eighth", "Halfback"], [6, 7], "Let your halves run at the line", "Stay on their halves close to your line"),
-    "second-rowers": (["Second row"], [11, 12], "Run your second-rowers at the line", "Watch their second-rowers near your line"),
-    "props and lock": (["Prop", "Lock"], [8, 10, 13], "Send your props and lock at the line", "Stop their props and lock close in"),
-    "hooker": (["Hooker"], [9], "Let your hooker run close to the line", "Watch their hooker close to your line"),
-    "bench players": (["Interchange"], [14, 15, 16, 17], "Attack hard when your bench comes on", "Be ready when their bench comes on"),
+GROUPS = {  # who scores: (positions, jerseys)
+    "fullback": (["Fullback"], [1]), "wingers": (["Winger"], [2, 5]), "centres": (["Centre"], [3, 4]),
+    "halves": (["Five-eighth", "Halfback"], [6, 7]), "second-rowers": (["Second row"], [11, 12]),
+    "props and lock": (["Prop", "Lock"], [8, 10, 13]), "hooker": (["Hooker"], [9]), "bench players": (["Interchange"], [14, 15, 16, 17]),
 }
 
 
@@ -140,7 +134,7 @@ class Point:
     kind: str  # tries, duel, side or change
     headline: str
     reason: str
-    holds: int | None  # times in 10 that points like this were still true later in the season
+    holds: int | None  # times in 10 that points like this are true in the next match
     strength: float
     picture: dict = field(default_factory=dict)
     good: bool = False  # for the team it is about
@@ -222,7 +216,7 @@ class Brief:
 
     @cached_property
     def _standings(self):
-        """{topic: {team: (average, league average, place, strength)}}, where a strength above zero is good."""
+        """{topic: {team: (average, league average, place)}}"""
         found = {}
         for topic in self.season.topics():
             if (topic.key, topic.against) not in SIDES:
@@ -233,13 +227,7 @@ class Brief:
                 continue
             averages = {team: mean(value for _, value, _ in values) for team, values in points.items()}
             usual, sign = mean(averages.values()), 1 if topic.high_is_good else -1
-            fair_usual = mean(fair for values in points.values() for _, _, fair in values)
-            found[topic] = {}
-            for team, values in points.items():
-                fair = [value for _, _, value in values]
-                error = stdev(fair) / sqrt(len(fair))
-                place = 1 + sum(sign * other > sign * averages[team] for other in averages.values())
-                found[topic][team] = averages[team], usual, place, sign * (mean(fair) - fair_usual) / error if error else 0
+            found[topic] = {team: (average, usual, 1 + sum(sign * other > sign * average for other in averages.values())) for team, average in averages.items()}
         return found
 
     @cached_property
@@ -254,20 +242,38 @@ class Brief:
                                     spots({team: row[0] for team, row in teams.items()}, topic.high_is_good), {team: row[2] for team, row in teams.items()}))
         return found
 
-    def sides(self, team_id, strong, advise=True):
-        """What a team is clearly good at, or clearly bad at, surest first. The headline is what to do
+    @cached_property
+    def _outlooks(self):
+        """{statistic: how likely each team is to be above the average in its next match}"""
+        keys = sorted({topic.key for topic in self._standings})
+        now, last = ([] if span is None else queries.team_games(self.db, span, keys) for span in nextmatch.spans(self.db, self.filters))
+        return {key: nextmatch.Outlook(*([(row["team_id"], row["opponent_id"], row[key], 1) for row in rows] for rows in (now, last))) for key in keys}
+
+    def chance(self, topic, team_id, opponent=None):
+        """The chance that a topic is above the average in the team's next match, against an opponent if one is given."""
+        does, lets = (opponent, team_id) if topic.against else (team_id, opponent)
+        return self._outlooks[topic.key].chance(does, lets)
+
+    def _holds(self, kind):
+        return HOLDS[kind][nextmatch.from_last_season(self.db, self.filters)]
+
+    def sides(self, team_id, strong, advise=True, opponent=None):
+        """What a team is likely to be good at, or bad at, in its next match, surest first. The headline is what to do
         about it, or with `advise` off, what it is."""
         found, families = [], set()
         for topic, teams in self._standings.items():
-            if team_id not in teams or topic.key == "points":
+            if team_id not in teams or topic.key == "points" or topic.key in WEAK:
                 continue
-            value, usual, place, strength = teams[team_id]
-            # Being clearly different is not enough: "a lot" should mean near the end of the table too.
+            value, usual, place = teams[team_id]
+            chance, alone = (each if topic.high_is_good == strong else 1 - each
+                             for each in (self.chance(topic, team_id, opponent), self.chance(topic, team_id)))
+            # Being likely is not enough: it must come from this team and not only from its opponent, and "a lot" should mean
+            # near the end of the table too.
             near_end = place <= len(teams) / 3 if strong else place > 2 * len(teams) / 3
-            if strength * (1 if strong else -1) >= STANDS_OUT and near_end:
-                found.append((abs(strength), topic, value, usual, place, len(teams)))
+            if chance >= nextmatch.SURE and alone >= OWN and near_end:
+                found.append((chance, topic, value, usual, place, len(teams)))
         points = []
-        for strength, topic, value, usual, place, teams in sorted(found, key=lambda each: -each[0]):
+        for chance, topic, value, usual, place, teams in sorted(found, key=lambda each: -each[0]):
             side = SIDES[topic.key, topic.against]
             if side.family in families:
                 continue
@@ -276,7 +282,7 @@ class Brief:
             reason = f"{side.fact.format(figure(topic, value))}. The average is {figure(topic, usual)}."
             points.append(Point(
                 "side", action if advise else what, reason,
-                HOLDS["side"], strength, {"kind": "place", "spots": self._spots(topic), "spot": self._spots(topic)[team_id], "place": place, "teams": teams, "words": place_words(place, teams)}, strong))
+                nextmatch.in_ten(chance), chance, {"kind": "place", "spots": self._spots(topic), "spot": self._spots(topic)[team_id], "place": place, "teams": teams, "words": place_words(place, teams)}, strong))
         return points
 
     def _spots(self, topic):
@@ -324,26 +330,26 @@ class Brief:
         return [(f"{group[0].upper()}{group[1:]}", own, usual)
                 for _, group, own, usual in sorted(self.tries(team_id, allowed=True), key=lambda each: -each[2])]
 
-    def try_point(self, team_id, allowed, advise=True):
-        """Who gets more tries against a team than usual, or for it. None when nobody clearly does."""
-        found = self.tries(team_id, allowed)
-        if not found or found[0][0] < STANDS_OUT or len(self.season.games.get(team_id, [])) < FEWEST_GAMES:
+    def try_point(self, team_id, allowed):
+        """Who gets more tries against a team than usual, or for it. None when nobody clearly does, or when it is all from last season."""
+        found, holds = self.tries(team_id, allowed), self._holds("tries")
+        if not holds or not found or found[0][0] < STANDS_OUT or len(self.season.games.get(team_id, [])) < FEWEST_GAMES:
             return None
         strength, group, own, usual = found[0]
-        _, jerseys, attack, watch = GROUPS[group]
+        _, jerseys = GROUPS[group]
         one = len(jerseys) == 1
         if allowed:
-            headline = attack if advise else f"They let {group if not one else f'the other {group}'} score"
+            headline = f"They let {group if not one else f'the other {group}'} score"
             reason = f"They've let in {own} tries by {group if not one else f'the other {group}'}. An average team lets in {usual:.0f}."
         else:
-            headline = watch if advise else f"Their {group} score{'s' if one else ''} a lot"
+            headline = f"Their {group} score{'s' if one else ''} a lot"
             gone = self._gone(team_id, group)
             squad = self.squad(team_id)
             (_, best), most = next(each for each in self._tries[2][team_id, group].most_common() if squad is None or each[0][0] in squad)
             by = f", {most} of them by {best}" if most > 1 and most < own else ""
             but = f", not counting {gone} by players who are injured or have left" if gone else ""
             reason = f"Their {group} {'has' if one else 'have'} scored {own} tries{by}{but}. An average team's {'has' if one else 'have'} {usual:.0f}."
-        return Point("tries", headline, reason, HOLDS["tries"], strength, {"kind": "team", "lit": jerseys, "own": own, "usual": usual, "for": team_id, "words": f"{own} tries, average {usual:.0f}"}, not allowed)
+        return Point("tries", headline, reason, holds, strength, {"kind": "team", "lit": jerseys, "own": own, "usual": usual, "for": team_id, "words": f"{own} tries, average {usual:.0f}"}, not allowed)
 
     # --- one player against another ---
 
@@ -378,7 +384,7 @@ class Brief:
         others = self._tacklers(pair.defender.position)
         if self.ahead:
             reason += self._news(attacker, us if mine else them) + self._news(defender, them if mine else us)
-        return Point("duel", headline, reason, HOLDS["duel"], pair.score, {
+        return Point("duel", headline, reason, self._holds("duel"), pair.score, {
             "kind": "duel", "runner": attacker.name, "tackler": defender.name, "runs_for": us if mine else them, "made": made,
             "spots": others, "spot": others[defender.player_id],
             "tackles_for": them if mine else us, "words": f"{attacker.position} against {position}"}, mine)
@@ -406,12 +412,13 @@ class Brief:
     # --- a match-up ---
 
     def match_up(self, us, them):
-        """(what to do, what to watch), at most SHOWN of each: who scores, a mismatch, then what kind of team they are.
-        A second mismatch only fills a gap."""
+        """(what to do, what to watch), at most SHOWN of each and surest first: a mismatch, and what kind of team they are
+        likely to be against us. A second mismatch only fills a gap."""
         lists = []
         for duels, strong in zip(self.duels(us, them), (False, True)):
-            points = [self.try_point(them, allowed=not strong), *duels[:1], *self.sides(them, strong), *duels[1:]]
-            lists.append([point for point in points if point][:SHOWN])
+            first = [*duels[:1], *self.sides(them, strong, opponent=us)]
+            points = sorted(first, key=lambda point: -point.holds)[:SHOWN]
+            lists.append([*points, *duels[1:]][:SHOWN])
         return lists
 
 
@@ -485,52 +492,3 @@ def match_points(season, match_id, winner, loser):
             points.append((doer, DID[topic.key].format(value), figure(topic, item["normal"]), topic.against))
     return points[:SHOWN]
 
-
-# --- the check that the limits above come from ---
-
-def _halves(db):
-    """(first half, second half) of each season."""
-    for season in queries.seasons(db):
-        year, low, high = season["season"], season["first_round"], season["last_round"]
-        middle = (low + high) // 2 - 1
-        yield Brief(db, Filters(year, low, middle)), Brief(db, Filters(year, middle + 1, high))
-
-
-def _years(db):
-    """(season, the one after) for each season that has one."""
-    whole = {row["season"]: Brief(db, Filters(row["season"], row["first_round"], row["last_round"])) for row in queries.seasons(db)}
-    return [(whole[year], whole[year + 1]) for year in sorted(whole) if year + 1 in whole]
-
-
-def check(db, next_season=False):
-    """{kind: (times it was still true, times it was said)}, from the first half of every season to the second,
-    or from every season to the next."""
-    held = {kind: [0, 0] for kind in HOLDS}
-
-    def count(kind, still):
-        held[kind][0] += bool(still)
-        held[kind][1] += 1
-    for early, late in _years(db) if next_season else _halves(db):
-        for topic, teams in early._standings.items():
-            for team, (*_, strength) in teams.items():
-                later = late._standings.get(topic, {}).get(team)
-                if abs(strength) >= STANDS_OUT and later:
-                    count("side", (later[3] > 0) == (strength > 0))
-        for allowed in (True, False):
-            for team in early.season.games:
-                later = {group: strength for strength, group, *_ in late.tries(team, allowed)}
-                for strength, group, *_ in early.tries(team, allowed):
-                    if strength >= STANDS_OUT and group in later:
-                        count("tries", later[group] > 0)
-        ratings = [{position: queries.position_ratings(db, half.filters, position, [*matchup.ATTACK, matchup.DEFENCE], insights.MIN_GAMES)
-                    for position in matchup.STARTERS} for half in (early, late)]
-        line_ups = {team: matchup.usual_side(db, early.filters, team, ratings[0]) for team in early.season.games}
-        for us in line_ups:
-            for them in line_ups:
-                pairs = [] if us == them else _each_once(matchup.mismatches(line_ups[us], line_ups[them]))
-                for pair in pairs[:1]:
-                    runner, tackler = (ratings[1][pair.attacker.position].get(player.player_id, {}) for player in (pair.attacker, pair.defender))
-                    if matchup.DEFENCE in tackler and all(key in runner for key in matchup.ATTACK):
-                        attack = mean(runner[key][1] for key in matchup.ATTACK)
-                        count("duel", attack + 100 - tackler[matchup.DEFENCE][1] > 100)
-    return {kind: tuple(numbers) for kind, numbers in held.items()}

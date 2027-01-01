@@ -75,13 +75,14 @@
   {% if let_in %}{% set top = let_in|map(attribute=1)|max %}{% set widest = [top, let_in|map(attribute=2)|max]|max %}
   <section class="panel" id="tries">
     <h2>Where they let in tries</h2>
-    <p>They let in {{ let_in|sum(attribute=1) }} tries. An average team lets in {{ '%.0f'|format(let_in|sum(attribute=2)) }}. {% if leak %}One spot stands out, and it's the first tip.{% else %}No one spot stands out, so don't chase one player or position.{% endif %}</p>
+    <p>They let in {{ let_in|sum(attribute=1) }} tries. An average team lets in {{ '%.0f'|format(let_in|sum(attribute=2)) }}. {% if not leak %}No one spot stands out enough to plan around.{% endif %}</p>
     <ul class="let-in">
       {% for name, own, usual in let_in %}
       <li><span>{{ name }}</span><span class="track"><i style="width:{{ '%.1f'|format(100 * own / widest) }}%"></i><b style="left:{{ '%.1f'|format(100 * usual / widest) }}%"></b></span><strong>{{ own }}</strong><small>average {{ '%.0f'|format(usual) }}</small></li>
       {% endfor %}
     </ul>
-    <p class="plain">Tries they let in during {{ filters.season }}, by who scored them. The mark on each bar is an average team. We left out which side of the field, left or right, because that changed too much from one half of a season to the next to trust.</p>
+    {% if leak or scorer %}{{ calls([leak, scorer]|select|list, 'news') }}{% endif %}
+    <p class="plain">Who scores changes a lot from match to match, so don't build a plan on this alone. These are tries they let in during {{ filters.season }}, by who scored them. The mark on each bar is an average team. We left out which side of the field, left or right, because that changed too much from one half of a season to the next to trust.</p>
   </section>
   {% endif %}
   {% if line_ups[0] and line_ups[1] %}

@@ -25,12 +25,14 @@
         <h3>{{ each.way.headline }}</h3>
         <p>{{ each.reason }}</p>
         {{ evidence(each) }}
+        <p class="odds">True in the next match about {{ each.holds }} times in 10</p>
         <p class="try"><b>{{ "Mix it up" if own else "Try this" }}</b> {{ each.way.fix if own else each.way.answer }}</p>
       </li>
       {% endfor %}
     </ul>
-    <p class="plain">Every mark is a team. Habits like these held up {{ rules.HOLDS }} times in 10. What to {{ "change" if own else "try" }} is a first idea from us, so use your own judgement.</p>
-    {% else %}<p>Nothing {{ they }} do is far enough from other teams to call a habit.{% if own %} That makes you hard to read.{% endif %}</p>{% endif %}
+    <p class="plain">Every mark is a team. We checked these chances on the 2017 to 2023 seasons, and a coin toss would be 5 in 10. What to {{ "change" if own else "try" }} is an idea from us. We found no proof that it wins matches.</p>
+    {% else %}<p>Nothing {{ they }} do is likely enough in the next match to call a habit.{% if own %} That makes you hard to read.{% endif %}</p>{% endif %}
+    {% if late %}<p class="plain">This is from last season, and teams change over summer. More habits show up once a few rounds are played.</p>{% endif %}
   </section>
   </div><div>
   {% if jobs %}
@@ -45,7 +47,7 @@
       {% if here is not none and players[0][0] not in here %}<p class="plain">{{ players[0][1] }} did this most and won't be there, so expect a change.</p>{% endif %}
     </div>
     {% endfor %}
-    <p class="plain">Each bar is a share of the team's total. When the main player was still at the club, they kept the job 7 times in 10, and 9 in 10 for dummy-half runs.</p>
+    <p class="plain">Each bar is a share of the team's total. In past seasons, when the main player played the next match, they did it most again{% for job, _ in jobs %} {{ job.holds[late] }} times in 10 for {{ job.label|lower }}{{ '.' if loop.last else ',' }}{% endfor %}</p>
   </section>
   {% endif %}
   {% if bench %}
@@ -57,7 +59,7 @@
       <li><a href="{{ url_for('player', player_id=player_id, season=filters.season) }}">{{ name }}</a><span class="track" role="img" aria-label="Half the time between {{ '%.0f'|format(early) }} and {{ '%.0f'|format(late) }} minutes"><i style="left:{{ '%.1f'|format(early / 0.8) }}%;width:{{ '%.1f'|format([(late - early) / 0.8, 1]|max) }}%"></i></span><b>{{ '%.0f'|format(usual) }}'</b></li>
       {% endfor %}
     </ul>
-    <p class="plain">Only players who come on at much the same time each game. The number is their usual minute, and the bar is where half of their games fall. It was within {{ rules.CLOSE }} minutes {{ rules.BENCH_HOLDS }} times in 10.</p>
+    <p class="plain">Only players who come on at much the same time each game. The number is their usual minute, and the bar is where half of their games fall. In past seasons the next match was within {{ rules.CLOSE }} minutes of it {{ rules.BENCH_HOLDS[late] }} times in 10. Guessing the same minute for every player would get 5.</p>
   </section>
   {% endif %}
   <section class="panel">

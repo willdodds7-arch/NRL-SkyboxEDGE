@@ -39,6 +39,7 @@ def test_a_team_that_bombs_far_more_has_that_habit(found):
     seen = {each.habit.key: each for each in found.of("ash")}
     assert seen["bombs"].way.headline == "They bomb a lot"
     assert seen["bombs"].picture["spot"] == 100 and seen["bombs"].picture["words"] == "Highest of 17"
+    assert seen["bombs"].high and 6 <= seen["bombs"].holds <= 9
     for team in found.games:
         shown = [each.habit.family for each in found.of(team)]
         assert len(shown) == len(set(shown))  # one of each family

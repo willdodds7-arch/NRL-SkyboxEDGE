@@ -9,10 +9,37 @@ No numpy here: the preview runs this in the browser.
 
 from math import erf, sqrt
 
+from . import queries
+from .queries import Filters
+
+SURE = 0.6  # the smallest chance worth a tip. Every tip also shows its own
 PRIOR = 8  # matches that the starting point counts for
-LAST = 0.8  # of a team's gap from the average that is left from last season
+LAST = 0.6  # of a team's gap from the average that is left from last season
 HALF_LIFE = 12  # matches after which one counts for half as much
 OPENING = 3  # matches a team that last season's league average counts for
+
+
+def spans(db, filters):
+    """(matches so far in the season of the next match, all of the season before), as Filters, where either may be None.
+
+    The next match is the one after the chosen rounds. That is in the following season when they end a season and the draw for
+    the following one is out, and then any rounds of it already played count too, even while a page still shows last season."""
+    seasons = {row["season"]: Filters(row["season"], row["first_round"], row["last_round"]) for row in queries.seasons(db)}
+    chosen = seasons.get(filters.season)
+    if chosen and filters.last_round >= chosen.last_round:
+        if db.execute("SELECT 1 FROM fixtures WHERE season = ? LIMIT 1", [filters.season + 1]).fetchone():
+            return seasons.get(filters.season + 1), filters
+    return filters, seasons.get(filters.season - 1)
+
+
+def from_last_season(db, filters):
+    """Whether what a page shows from these rounds is about last season, seen from the next match."""
+    return spans(db, filters)[1] == filters
+
+
+def in_ten(chance):
+    """Times in 10. Never 10, because nothing is certain in one match."""
+    return min(9, round(10 * chance))
 
 
 class Outlook:

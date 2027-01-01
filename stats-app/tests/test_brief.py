@@ -5,7 +5,7 @@ from contextlib import closing
 
 import pytest
 
-from nrlstats import brief, create_app, news
+from nrlstats import brief, create_app, news, nextmatch
 from nrlstats.queries import Filters, seasons
 
 
@@ -34,11 +34,13 @@ def test_every_tip_passes_its_limit_and_has_words_and_a_picture(found):
             assert len(points) <= brief.SHOWN
             for point in points:
                 assert point.headline and point.reason.endswith(".") and point.picture["words"]
-                assert point.holds == brief.HOLDS[point.kind]
-                assert point.kind == "duel" or point.strength >= brief.STANDS_OUT
+                assert point.kind in ("side", "duel")  # never who scores, which is too close to luck
+                assert point.holds in brief.HOLDS["duel"] if point.kind == "duel" else point.strength >= nextmatch.SURE
                 assert "{" not in point.reason
                 if point.kind == "side":
                     assert point.good == dangerous
+            first = [point.holds for point in points]
+            assert first == sorted(first, reverse=True) or points[-1].kind == "duel"
 
 
 def test_tries_are_compared_with_the_other_teams(found):
@@ -68,9 +70,13 @@ def test_places_are_counted_from_the_nearer_end(place, words):
     assert brief.place_words(place, 17) == words
 
 
-def test_the_check_counts_what_was_said_and_what_held(found):
-    for held, said in brief.check(found.db).values():
-        assert 0 <= held <= said
+def test_who_scores_is_left_out_when_it_is_all_from_last_season(found):
+    teams = list(found.season.games)
+    seen = [team for team in teams for allowed in (True, False) if found.try_point(team, allowed)]
+    assert all(found.try_point(team, allowed).holds == 4 for team in seen for allowed in (True, False) if found.try_point(team, allowed))
+    found.db.execute("INSERT INTO fixtures (season, round, home_team_id, away_team_id) VALUES (?, 1, ?, ?)", [found.filters.season + 1, *teams[:2]])
+    assert seen and not any(found.try_point(team, allowed) for team in teams for allowed in (True, False))
+    found.db.rollback()
 
 
 def test_a_new_season_with_few_games_uses_the_one_before(tmp_path):

@@ -243,7 +243,7 @@ def home():
         joined=[row for row in joined if (row["games"] or 0) >= brief.REGULAR], left=[row for row in left if row["games"] >= brief.REGULAR],
         numbers=found.numbers, standing=standing(table), let_in=found.tries_let_in(them) if enough else [], coming=coming, lean=lean, is_next=is_next,
         line_ups=[found.line_up(us), found.line_up(them)], named=lean is not None and lean.is_named,
-        lately=found.changes(them) if enough else [], leak=any(point.kind == "tries" for point in plan),
+        lately=found.changes(them) if enough else [], leak=found.try_point(them, allowed=True) if enough else None, scorer=found.try_point(them, allowed=False) if enough else None,
         place=next((brief.nth(n) for n, row in enumerate(table, start=1) if row["team_id"] == them), None), games=games,
         over=len(queries.finals_rounds(g.db, filters.season)) == FINALS_WEEKS,
         met=next((team_result(row, us) for row in queries.meetings(g.db, us, them)), None), **filter_context(filters))
@@ -411,8 +411,8 @@ def team(team_id):
     found = brief.Brief(g.db, short_filters)
     return render_template(
         "team.html", club=club, numbers=[number for number in found.numbers if team_id in number.places] if g.has_stats else [], short_season=short_filters.season, short={
-            "good": [point for point in (found.try_point(team_id, allowed=False, advise=False), *found.sides(team_id, True, advise=False)) if point][:brief.SHOWN],
-            "poor": [point for point in (found.try_point(team_id, allowed=True, advise=False), *found.sides(team_id, False, advise=False)) if point][:brief.SHOWN],
+            "good": [point for point in (*found.sides(team_id, True, advise=False), found.try_point(team_id, allowed=False)) if point][:brief.SHOWN],
+            "poor": [point for point in (*found.sides(team_id, False, advise=False), found.try_point(team_id, allowed=True)) if point][:brief.SHOWN],
             "lately": found.changes(team_id)} if g.has_stats else None, map=play_pages.field_map(filters, play_pages.team_sides(team_id)), results=results, margins=margins, top=top, place=place,
         record=table[place - 1] if place else None, squad=squad, tiles=TEAM_TILES, form=form.Form(g.db, filters.only_rounds()),
         team_figures=queries.team_averages(g.db, filters, team_id), **moments_of(filters, team_id),
