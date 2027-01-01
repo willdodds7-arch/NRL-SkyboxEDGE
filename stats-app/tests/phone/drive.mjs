@@ -24,17 +24,18 @@ async function until(what, test, patience = 60000) {
   throw new Error(`Not so after ${patience / 1000} s: ${what}`);
 }
 
-// Runs a script in the app's page. The test build lets a computer do this, and the real one does not.
+// Runs a script in the app's page, as if the person had just touched it: the back button passes over pages that opened without a touch.
+// The test build lets a computer do this, and the real one does not.
 async function inPage(script, patience = 10000) {
   const process = shell("pidof", APP).split(" ")[0];
   adb("forward", "tcp:9222", `localabstract:webview_devtools_remote_${process}`);
-  const pages = await (await fetch("http://127.0.0.1:9222/json")).json();
+  const pages = await (await fetch("http://127.0.0.1:9222/json", { signal: AbortSignal.timeout(10000) })).json();
   const socket = new WebSocket(pages.find((page) => page.type === "page").webSocketDebuggerUrl);
   try {
     return await new Promise((done, failed) => {
       setTimeout(() => failed(new Error("no answer")), patience);
       socket.onerror = failed;
-      socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: script, awaitPromise: true, returnByValue: true } }));
+      socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Runtime.evaluate", params: { expression: script, awaitPromise: true, returnByValue: true, userGesture: true } }));
       socket.onmessage = ({ data }) => {
         const answer = JSON.parse(data);
         if (answer.id === 1) answer.result.exceptionDetails ? failed(new Error(answer.result.exceptionDetails.text)) : done(answer.result.result.value);
@@ -44,7 +45,7 @@ async function inPage(script, patience = 10000) {
 }
 // What each of the page's workers has loaded so far, to see where one is stuck.
 async function workers() {
-  const pages = await (await fetch("http://127.0.0.1:9222/json")).json();
+  const pages = await (await fetch("http://127.0.0.1:9222/json", { signal: AbortSignal.timeout(10000) })).json();
   const socket = new WebSocket(pages.find((page) => page.type === "page").webSocketDebuggerUrl);
   const heard = [], look = `JSON.stringify([Math.round(performance.now()), ...performance.getEntriesByType("resource").map((each) => each.name.split("/").at(-1) + " " + Math.round(each.startTime) + "-" + Math.round(each.responseEnd))])`;
   socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Target.setAutoAttach", params: { autoAttach: true, waitForDebuggerOnStart: false, flatten: true } }));
@@ -68,6 +69,14 @@ const go = (address) => inPage(`(() => { const link = document.createElement("a"
 async function python(when) {
   await go("/leaderboards?season=2026&by=teams");
   await until(`a page made by Python opens, ${when}`, () => inPage(`document.title.includes("leaderboard")`), 120000);
+}
+async function update() {
+  await until("the update finds the match that was played", () => says("1 new or corrected result"), 180000);
+  picture("found");
+  await inPage("window.before = true");
+  await until("the button is pressed", () => press("1 new or corrected result"));
+  await until("the page loads again", () => inPage("!window.before && document.readyState === 'complete'"));
+  await until("the app says when it checked", () => says("Last checked with NRL.com"));
 }
 const open = () => shell("am", "start", "-W", "-n", `${APP}/.MainActivity`);
 const close = () => shell("am", "force-stop", APP);
@@ -94,12 +103,7 @@ try {
     picture("team");
     await python("before the update");
     await inPage("history.back()");
-    await until("the update finds the match that was played", () => says("1 new or corrected result"), 180000);
-    picture("found");
-    await inPage("window.before = true");
-    await until("the button is pressed", () => press("1 new or corrected result"));
-    await until("the page loads again", () => inPage("!window.before && document.readyState === 'complete'"));
-    await until("the app says when it checked", () => says("Last checked with NRL.com"));
+    await update();
     await python("after the update");
     picture("python");
     shell("input", "keyevent", "KEYCODE_BACK");
@@ -126,6 +130,14 @@ try {
     picture("sideways");
     await until("turning the phone keeps the page", () => inPage(`location.hash.includes("MEL")`));
     shell("settings", "put", "system", "user_rotation", "0");
+
+    // As new again, and this time straight to the update, so that the first page made by Python comes after it.
+    close();
+    shell("pm", "clear", APP);
+    open();
+    await until("a new app opens", () => press("Storm"));
+    await update();
+    await python("for the first time, after the update");
   }
   if (shell("logcat", "-d", "-b", "crash").includes(APP)) throw new Error("The app crashed");
   console.log("All well");
@@ -133,6 +145,7 @@ try {
   console.log(String(problem));
   console.log("page", await inPage(`JSON.stringify({ title: document.title, at: location.hash, says: [...document.querySelectorAll("[role=status]")].map((each) => each.innerText) })`).catch(String));
   console.log(await workers().catch(String));
+  console.log("in front:", shell("dumpsys", "activity", "activities").match(/topResumedActivity=.*/)?.[0], "app:", shell("pidof", APP));
   console.log(shell("dumpsys", "meminfo", APP).split("\n").filter((line) => /TOTAL|Native Heap|GL mtrack/.test(line)).join("\n"), shell("cat", "/proc/meminfo").split("\n").slice(0, 3).join(" "));
   console.log(shell("logcat", "-d", "AndroidRuntime:E", "chromium:I", "lowmemorykiller:I", "ActivityManager:W", "DEBUG:I", "*:S").split("\n").slice(-60).join("\n"));
   process.exitCode = 1;
