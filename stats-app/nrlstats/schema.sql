@@ -184,6 +184,32 @@ CREATE TABLE rep_games (
     PRIMARY KEY (player_id, date)
 );
 
+-- Pre-season matches. They are kept out of every average, rating and tip, because clubs rest and try out players.
+CREATE TABLE trials (
+    trial_id TEXT PRIMARY KEY,
+    season INTEGER NOT NULL,
+    round INTEGER NOT NULL,
+    home_team_id TEXT NOT NULL REFERENCES teams,
+    away_team_id TEXT NOT NULL REFERENCES teams,
+    date TEXT,
+    kick_off TEXT, -- in UTC
+    venue TEXT,
+    city TEXT,
+    home_score INTEGER, -- blank until it has been played
+    away_score INTEGER
+);
+
+CREATE TABLE trial_players (
+    trial_id TEXT NOT NULL REFERENCES trials,
+    team_id TEXT NOT NULL REFERENCES teams,
+    player_id TEXT NOT NULL, -- not in the players table until they have played a match that counts
+    name TEXT NOT NULL,
+    jersey INTEGER,
+    position TEXT,
+    minutes INTEGER, -- blank until it has been played, 0 for a player who was named and not used
+    PRIMARY KEY (trial_id, player_id)
+);
+
 -- What happened and when, without where on the field. The team is the one that did it, so
 -- an error or a penalty is against that team.
 CREATE TABLE match_events (

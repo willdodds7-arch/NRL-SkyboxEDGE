@@ -6,7 +6,7 @@ These are not tied to the season chosen on a page. Injuries and squads are as th
 from collections import namedtuple
 from datetime import date, datetime, timezone
 
-from .draw import sydney
+from .draw import start, sydney
 
 # Days between Origin and the next club match. These bands are a first guess.
 BACK_UP_DAYS = [("Up to 3 days", 0, 3), ("4 or 5 days", 4, 5), ("6 to 9 days", 6, 9)]
@@ -15,6 +15,7 @@ FEWEST_OTHERS = 5  # other matches that season before a player has a usual
 
 Next = namedtuple("Next", "fixture at_home opponent day rest")
 Spell = namedtuple("Spell", "coach first last games won drawn lost points")
+Trial = namedtuple("Trial", "row at_home opponent start timed players")
 BackUp = namedtuple("BackUp", "label players sat_out figures")
 
 
@@ -37,6 +38,20 @@ def coming_up(db, team_id, limit=6):
         at_home = row["home_team_id"] == team_id
         found.append(Next(row, at_home, row["away_team_id" if at_home else "home_team_id"], day and date.fromisoformat(day), rest))
         before, season = day, row["season"]
+    return found
+
+
+def trials(db, team_id):
+    """A team's pre-season matches, until its season starts. `players` has its side, those who played longest first."""
+    season = db.execute("SELECT MAX(season) FROM trials").fetchone()[0]
+    if season is None or season <= (latest_season(db, team_id) or 0):
+        return []
+    found = []
+    for row in db.execute("SELECT * FROM trials WHERE season = ? AND ? IN (home_team_id, away_team_id) ORDER BY date IS NULL, date, round", (season, team_id)).fetchall():
+        at_home = row["home_team_id"] == team_id
+        side = db.execute("SELECT * FROM trial_players WHERE trial_id = ? AND team_id = ? AND (minutes IS NULL OR minutes > 0)"
+                          " ORDER BY minutes DESC, jersey IS NULL, jersey", (row["trial_id"], team_id)).fetchall()
+        found.append(Trial(row, at_home, row["away_team_id" if at_home else "home_team_id"], *start(row), side))
     return found
 
 

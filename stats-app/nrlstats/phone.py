@@ -65,6 +65,8 @@ class Answers:
     def _usually_good_for(self, address, text):
         if "/draw/data?competition=111" in address:
             return self._draw_good_for(text)
+        if "competition=119" in address or "/pre-season-trials/" in address:
+            return self._trials_good_for(text)
         return next((limit for words, limit in GOOD_FOR if words in address), MATCH_PAGE)
 
     def _draw_good_for(self, text):
@@ -76,6 +78,12 @@ class Answers:
         near = any(self.now - NEAR < start < self.now + NEAR for start in starts)
         left_over = not over and any(start < self.now for start in starts)  # postponed, or its result is late
         return timedelta(0) if near or left_over else QUIET_DRAW
+
+    def _trials_good_for(self, text):
+        """The draw of the trials or one trial's page. Once a day will do, except around a match."""
+        doc = json.loads(text) if text else {}
+        starts = [doc.get("startTime"), *((each.get("clock") or {}).get("kickOffTimeLong") for each in doc.get("fixtures", []))]
+        return MATCH_PAGE if any(start and abs(self.now - nrlcom._when(start)) < timedelta(days=1) for start in starts) else QUIET_DRAW
 
     def save(self):
         nrlcom._save(self.path, json.dumps({address: kept for address, kept in self.kept.items()
@@ -105,7 +113,7 @@ def bundle(kept, db_path):
     kept, held = Path(kept), io.BytesIO()
     season = next_season(kept, db_path)
     with zipfile.ZipFile(held, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted([*kept.glob("*.json"), *kept.glob(f"{season}/*.json"), *kept.glob(f"origin/{season}-*.json")]):
+        for path in sorted([*kept.glob("*.json"), *kept.glob(f"{season}/*.json"), *kept.glob(f"origin/{season}-*.json"), *kept.glob(f"trials/{season}-*.json")]):
             if path.name != "weather.json":  # the seasons before have their weather in the database
                 archive.write(path, path.relative_to(kept).as_posix())
         archive.writestr(SEASON, json.dumps({"season": season}))
@@ -123,6 +131,8 @@ def fetch(step, kept, get, now=None, pressed=False):
         if step == "season" and is_out:
             nrlcom.fetch_season(season, kept, answers, 0, quiet, now)
             nrlcom.fetch_origin(season, kept, answers, 0)
+        if step == "season":
+            nrlcom.fetch_trials(season, kept, answers, 0, now)
         elif step == "ahead":
             nrlcom.fetch_ahead(season if is_out else season - 1, kept, answers, 0, now)
             if not is_out:  # nothing is left of the season before, though its matches are not in this folder

@@ -9,7 +9,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from test_nrlcom import Web, answer
 
-from nrlstats import news, nrlcom, weekly
+from nrlstats import create_app, news, nrlcom, weekly
 
 START = datetime(2027, 3, 5, 9, tzinfo=timezone.utc)
 STORM, BRONCOS, PANTHERS, ROOSTERS = 500021, 500011, 500014, 500001
@@ -26,6 +26,7 @@ class Season(Web):
         super().__init__()
         self.now, self.fails_after, self.late = START, None, set()
         self.old = answer(1, STORM, BRONCOS)
+        self.trials = {"t": answer(1, STORM, PANTHERS, start=at(-21))}
         self.new = {(1, "a"): answer(1, STORM, BRONCOS, start=at(0)), (1, "b"): answer(1, PANTHERS, ROOSTERS, start=at(6)),
                     (2, "c"): answer(2, BRONCOS, PANTHERS, start=at(13)), (2, "d"): answer(2, ROOSTERS, STORM, start=at(14))}
 
@@ -36,6 +37,16 @@ class Season(Web):
         self.asked.append(address)
         if self.fails_after is not None and len(self.asked) > self.fails_after:
             raise TimeoutError
+        if "competition=119" in address:
+            if "season=2027&round=1" not in address or not self.trials:
+                raise urllib.error.HTTPError(address, 404, "Not found", {}, None)
+            return json.dumps({"selectedRoundId": 1, "selectedSeasonId": 2027, "fixtures": [
+                {"type": "Match", "matchState": "FullTime" if self.is_over(doc) else "Upcoming", "venue": doc["venue"], "venueCity": doc["venueCity"],
+                 "matchCentreUrl": f"/draw/pre-season-trials/20272/round-1/{key}/", "clock": {"kickOffTimeLong": doc["startTime"]},
+                 **{side: {"teamId": doc[side]["teamId"]} for side in ("homeTeam", "awayTeam")}} for key, doc in self.trials.items()]})
+        if "/pre-season-trials/" in address:
+            doc = self.trials[address.split("/")[-2]]
+            return json.dumps(doc if self.is_over(doc) else {**doc, "matchState": "Upcoming", "stats": None})
         if "competition=111&season" in address:
             season, number = int(address.split("season=")[1][:4]), int(address.split("round=")[1])
             shown = {("x"): self.old} if (season, number) == (2026, 1) else {
@@ -170,3 +181,40 @@ def test_each_page_of_the_draw_is_asked_for_once(week):
     week(1)
     draws = [address for address in week.web.asked if "/draw/data" in address]
     assert draws and len(draws) == len(set(draws))
+
+
+def test_trials_are_shown_until_the_season_starts_and_count_for_nothing(week):
+    week(-60)
+    assert not [address for address in week.web.asked if "/pre-season-trials/" in address], "the draw says enough until sides are named"
+    assert rows(week, "SELECT trial_id, venue FROM trials") == [("2027-trial1-mel-pen", "Suncorp Stadium")]
+    week(-22)
+    assert rows(week, "SELECT trial_id, date, home_score FROM trials") == [("2027-trial1-mel-pen", "2027-02-12", None)]
+    assert {row[0] for row in rows(week, "SELECT minutes FROM trial_players")} == {None}
+    before = rows(week, "SELECT * FROM player_strengths"), rows(week, "SELECT * FROM club_strengths"), rows(week, "SELECT * FROM player_match_stats")
+    week(-20)
+    assert rows(week, "SELECT home_score, away_score FROM trials") == [(10, 4)]
+    assert (rows(week, "SELECT * FROM player_strengths"), rows(week, "SELECT * FROM club_strengths"), rows(week, "SELECT * FROM player_match_stats")) == before
+    with closing(sqlite3.connect(week.db)) as db:
+        db.row_factory = sqlite3.Row
+        (trial,) = news.trials(db, "PEN")
+        assert (trial.at_home, trial.opponent) == (False, "MEL")
+        assert [player["minutes"] for player in trial.players] == sorted((player["minutes"] for player in trial.players), reverse=True)
+        assert trial.players and all(player["minutes"] > 0 for player in trial.players)
+        assert news.trials(db, "SYD") == []
+    page = create_app(week.db).test_client().get("/teams/PEN").text
+    assert "Pre-season trials" in page and "4–10" in page
+    week(1)
+    with closing(sqlite3.connect(week.db)) as db:
+        db.row_factory = sqlite3.Row
+        assert news.trials(db, "MEL") == [], "its season has started"
+        assert news.trials(db, "PEN"), "its season has not"
+
+
+def test_a_settled_trial_is_not_read_again_and_a_cancelled_one_goes(week):
+    week(-20)
+    week(-10)
+    week(-9)
+    assert not [address for address in week.web.asked if "/pre-season-trials/" in address]
+    week.web.trials = {"u": answer(1, STORM, BRONCOS, start=at(-8))}
+    week(-9)
+    assert rows(week, "SELECT trial_id FROM trials") == [("2027-trial1-mel-bri",)]

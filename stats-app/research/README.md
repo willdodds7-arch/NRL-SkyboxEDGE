@@ -6,6 +6,7 @@ Tests on real NRL.com matches. The scripts are not part of the app and need `num
 | --- | --- |
 | `next_match.py` | When the app says a team has a habit, does the team do it in its very next match? |
 | `forecast.py` | How well can the next match be forecast, and can we do better than the app does now? |
+| `settings.py` | Which settings should the app's own forecast, `nrlstats/nextmatch.py`, use, and can its chances be believed? |
 | `advice_pays.py` | Do teams get better results when they do what a tip says, against the teams it is meant for? |
 
 Settings are chosen on 2017 to 2023. **2024 to 2026 are kept for one final test, which has not been run yet**, so every figure below is from the
@@ -27,6 +28,9 @@ seasons the settings were chosen on. The app's own rules, and which habits it sh
 **Forecasting the next match** (`forecast.py`). Raw season averages, as the app uses now, are often further from the next match than simply guessing the
 league average. Pulling a team towards the average, keeping about half of last season, and counting recent matches more fixes that for almost every
 statistic. Adding what the opponent usually lets teams do helps most for metres, line breaks, missed tackles and play-the-ball speed.
+
+**The app's own forecast** (`settings.py`). `nrlstats/nextmatch.py` does this with one group of settings for every statistic and gives a chance. Its chances
+can be believed: when it said 65% to 70% it was right 67% of the time, and when it said 70% to 80%, 75%. No page uses it yet.
 
 **Whether the advice pays** (`advice_pays.py`). 20 tips, each tested two ways on 1,387 matches. No tip was shown to win extra points.
 

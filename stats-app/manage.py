@@ -82,6 +82,8 @@ def main():
             for year in args.years:
                 nrlcom.fetch_season(year, folder)
                 nrlcom.fetch_origin(year, folder)
+            for year in (max(args.years), max(args.years) + 1):
+                nrlcom.fetch_trials(year, folder)
             nrlcom.fetch_ahead(max(args.years), folder)
             nrlcom.fetch_profiles(folder)
             nrlcom.fetch_weather(folder)

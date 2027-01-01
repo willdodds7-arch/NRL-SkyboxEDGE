@@ -114,3 +114,32 @@ def test_the_main_pages_are_the_menu_and_the_readers_own_team(both):
     pages = phone.main_pages(create_app(both.db).test_client(), both.db, "MEL")
     assert {"/", "/?us=MEL"} <= set(pages)
     assert not [address for address in pages if address.startswith("/?us=") and not address.startswith("/?us=MEL")]
+
+
+def test_the_phone_follows_the_trials_and_asks_little_about_them(tmp_path):
+    web, kept, mine, folder = Season(), tmp_path / "kept", tmp_path / "phone.db", tmp_path / "phone"
+    nrlcom.fetch_season(2026, kept, web, 0, lambda _words: None, START)
+    full = tmp_path / "full.db"
+    web.now = START - timedelta(days=60)
+    weekly.update(kept, tmp_path / "csv", full, web, 0, web.now)
+    mine.write_bytes(full.read_bytes())
+    with zipfile.ZipFile(io.BytesIO(phone.bundle(kept, full))) as archive:
+        archive.extractall(folder)
+    phone.mark_seen(folder, mine, tmp_path / "work")
+
+    def update(days):
+        web.now, web.asked = START + timedelta(days=days), []
+        for step in phone.STEPS:
+            phone.fetch(step, folder, web, web.now)
+        phone.apply(folder, mine, tmp_path / "work")
+        return len([address for address in web.asked if "competition=119" in address or "/pre-season-trials/" in address])
+    assert 0 < update(-40) <= 2
+    assert update(-39.9) == 0
+    assert update(-22) > 0
+    assert update(-20.9) > 0
+    weekly.update(kept, tmp_path / "csv", full, web, 0, web.now)
+    with closing(sqlite3.connect(mine)) as db:
+        assert db.execute("SELECT home_score, away_score FROM trials").fetchall() == [(10, 4)]
+    assert contents(mine) == contents(full)
+    update(-10)
+    assert update(-3) == 0, "every trial has settled"
