@@ -378,6 +378,8 @@ def _merge_existing(db_path, source, data, errors):
     A new row replaces the old one with the same key. When a match has new
     player rows they replace all its old ones, so a corrected line-up leaves
     nobody behind. Its plays and spells work the same way.
+
+    Match events are left to _keep_events, because most of the rows are theirs.
     """
     with closing(sqlite3.connect(db_path)) as db:
         db.row_factory = sqlite3.Row
@@ -395,7 +397,7 @@ def _merge_existing(db_path, source, data, errors):
         merged = {}
         for name, columns in FILES.items():
             rows = {}
-            if name in ("fixtures", "injuries", "squads", "named_sides") and data[name]:
+            if name in ("fixtures", "injuries", "squads", "named_sides") and data[name] or name == "match_events":
                 merged[name] = data[name]  # as things stand now, so an older list says nothing
                 continue
             for old in db.execute(f"SELECT {', '.join(columns)} FROM {name}"):
@@ -411,6 +413,13 @@ def _merge_existing(db_path, source, data, errors):
                 rows[tuple(new[key] for key in KEYS[name])] = new
             merged[name] = list(rows.values())
     return merged
+
+
+def _keep_events(db):
+    """Copies the events of the matches that have no new ones from the database that is being added to."""
+    columns = ", ".join(FILES["match_events"])
+    db.execute(f"INSERT INTO match_events ({columns}) SELECT {columns} FROM old.match_events"
+               " WHERE match_id NOT IN (SELECT match_id FROM main.match_events)")
 
 
 def _add_context(db):
@@ -514,6 +523,8 @@ def import_folder(folder, db_path, add=False):
     try:
         with closing(sqlite3.connect(temporary)) as db, db:
             db.execute("PRAGMA foreign_keys = ON")
+            if add:
+                db.execute("ATTACH ? AS old", (str(db_path),))
             db.executescript(SCHEMA.read_text(encoding="utf-8"))
             db.execute(
                 "INSERT INTO source VALUES (1, ?, ?, ?, ?, ?, ?)",
@@ -524,6 +535,8 @@ def import_folder(folder, db_path, add=False):
                 names = ", ".join(columns)
                 values = ", ".join(f":{column}" for column in columns)
                 db.executemany(f"INSERT INTO {name} ({names}) VALUES ({values})", data[name])
+            if add:
+                _keep_events(db)
             _add_context(db)
             add_values(db)
             add_looks(db)

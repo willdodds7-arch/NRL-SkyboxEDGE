@@ -2,6 +2,7 @@ import csv
 import json
 import shutil
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -116,6 +117,23 @@ def test_a_corrected_match_replaces_its_old_line_up(sample, tmp_path):
     after = tables(tmp_path / "nrl.db")["player_match_stats"]
     gone = set(before) - set(after)
     assert [row[:2] for row in gone] == [(removed["match_id"], removed["player_id"])]
+
+
+def test_new_events_replace_only_those_of_their_own_match(sample, tmp_path):
+    folders = [only_rounds(sample, tmp_path / name, {1}) for name in ("first", "second")]
+    with (folders[0] / "matches.csv").open(newline="", encoding="utf-8") as handle:
+        one, other = list(csv.DictReader(handle))[:2]
+
+    def events(folder, rows):
+        lines = [f"{match['match_id']},{number},{clock},Error,,{match['home_team_id']},," for match, number, clock in rows]
+        (folder / "match_events.csv").write_text("\n".join(["match_id,number,clock,type,detail,team_id,player_id,other_player_id", *lines]), encoding="utf-8")
+    events(folders[0], [(one, 1, 10), (one, 2, 20), (other, 1, 30)])
+    events(folders[1], [(one, 1, 15)])
+    import_folder(folders[0], tmp_path / "nrl.db")
+    import_folder(folders[1], tmp_path / "nrl.db", add=True)
+    with closing(sqlite3.connect(tmp_path / "nrl.db")) as db:
+        found = set(db.execute("SELECT match_id, number, clock FROM match_events"))
+    assert found == {(one["match_id"], 1, 15), (other["match_id"], 1, 30)}
 
 
 def test_real_data_is_never_added_to_sample_data(folder, tmp_path):
