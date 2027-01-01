@@ -14,7 +14,9 @@ from nrlstats.brief import GROUPS  # noqa: E402
 
 CHOOSE = range(2017, 2024)  # settings are chosen on these seasons
 FINAL = range(2024, 2027)  # and tested once on these
-FEWEST_RUNS = 80  # NRL.com stopped counting early in Newcastle v St George Illawarra, round 19 of 2020, and has no player figures for a few others
+# Matches NRL.com has only part of. The importer leaves them out too, but a database made before January 2027 still holds them.
+NO_FIGURES = {"2016-r18-cbr-nql", "2019-r16-new-nzl", "2020-r19-new-sgi"}
+NO_TIMELINE = {"2017-r02-man-sou", "2018-r09-new-sou", "2019-r16-new-nzl", "2021-r18-nzl-pen"}
 
 SUMS = ["kicks", "bombs", "grubbers", "kick_metres", "runs", "dummy_half_runs", "offloads", "passes", "hit_ups", "tackles", "missed_tackles",
         "ruck_infringements", "run_metres", "post_contact_metres", "line_breaks", "errors", "penalties_conceded", "tries", "forced_dropouts",
@@ -42,7 +44,7 @@ def load(path):
                 "match": match["match_id"], "season": match["season"], "round": match["round"], "date": match["date"], "team": team, "against": other,
                 "margin": margin, "home": home, "rain": match["rain"], "points": match["home_score"] if home else match["away_score"]} | dict.fromkeys(SUMS + TEAM + ["coach"])
     for each in db.execute(f"SELECT match_id, team_id, {', '.join(f'SUM({name}) AS {name}' for name in SUMS)} FROM player_match_stats GROUP BY 1, 2"):
-        if (each["runs"] or 0) >= FEWEST_RUNS:
+        if each["match_id"] not in NO_FIGURES:
             rows[each["match_id"], each["team_id"]].update({name: each[name] for name in SUMS})
     for each in db.execute(f"SELECT match_id, team_id, coach, {', '.join(TEAM)} FROM team_match_stats"):
         rows[each["match_id"], each["team_id"]].update({name: each[name] for name in TEAM + ["coach"]})
@@ -57,6 +59,11 @@ def load(path):
             rows[match, team]["other"]["penalties_won"] += 1
         elif detail.startswith("Penalty"):
             rows[match, team]["two_points"] += 1
+    for (match, _), row in rows.items():
+        if match in NO_TIMELINE:
+            row.update({"two_points": None, "penalties_won": None})
+        if match in NO_FIGURES:
+            row["set_distance"] = None
     return sorted(rows.values(), key=lambda row: (row["date"], row["match"], row["home"]))
 
 
