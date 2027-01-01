@@ -11,7 +11,7 @@ const plainFetch = self.fetch.bind(self);
 const LIBRARY = `${base}library.zip`; // Python's standard library, which Pyodide fetches from here once it is unpacked
 let library;
 self.fetch = async (...request) => {
-  if (String(request[0]?.url ?? request[0]) === LIBRARY) return new Response(library);
+  if (String(request[0]?.url ?? request[0]) === LIBRARY) { mark("library asked"); return new Response(library); }
   const response = await plainFetch(...request);
   if (!response.ok || !response.body) return response;
   const counted = response.body.pipeThrough(new TransformStream({
@@ -40,6 +40,29 @@ async function unpacked(name) {
 // The Android app names one more script in this one's address, which has newer data than the files here. See android/phone_data.js.
 const extra = new URL(self.location.href).searchParams.get("with");
 
+const marks = [];
+const mark = (what) => { marks.push(`${what} ${Math.round(performance.now())}`); };
+for (const name of ["compile", "compileStreaming", "instantiate", "instantiateStreaming"]) {
+  const real = WebAssembly[name];
+  WebAssembly[name] = (...given) => {
+    mark(`${name} begins`);
+    const answer = real.apply(WebAssembly, given);
+    answer.then(() => mark(`${name} ends`), (problem) => mark(`${name} fails ${problem}`));
+    return answer;
+  };
+}
+
+// On Android the browser sometimes never finishes starting Python right after a reload, though a second try works.
+const LATE = 20000;
+async function loadPython() {
+  const load = () => loadPyodide({ indexURL: base, stdLibURL: LIBRARY });
+  const first = load();
+  const late = await Promise.race([first.then(() => false), new Promise((done) => { setTimeout(done, LATE, true); })]);
+  if (!late) return first;
+  console.warn(`Python has not started in ${LATE} ms, so starting it again. ${marks.join(", ")}`);
+  return Promise.race([first, load()]);
+}
+
 async function start() {
   const phone = extra ? await import(`./${extra}`) : null;
   const newer = await phone?.database();
@@ -47,7 +70,7 @@ async function start() {
   total = Object.values(sizes).reduce((sum, size) => sum + size, 0);
   const rest = Promise.all([unpacked("app.json"), newer ?? unpacked("data.json"), unpacked("motion.json")]);
   library = await unpacked("library.json");
-  const python = await loadPyodide({ indexURL: base, stdLibURL: LIBRARY });
+  const python = await loadPython();
   library = null;
   const [app, data, motion] = await rest;
   python.unpackArchive(app, "zip", { extractDir: "/app" });

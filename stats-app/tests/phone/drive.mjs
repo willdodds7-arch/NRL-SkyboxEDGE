@@ -149,7 +149,7 @@ try {
     await python("after the update");
   }
   if (shell("logcat", "-d", "-b", "crash").includes(APP)) throw new Error("The app crashed");
-  console.log(`The phone's storage had to be asked again ${shell("logcat", "-d", "chromium:I", "*:S").split("storage has not answered").length - 1} times`);
+  console.log(["Had to ask again:", ...shell("logcat", "-d", "chromium:I", "*:S").split("\n").filter((line) => /has not (answered|started)/.test(line))].join("\n"));
   console.log("All well");
 } catch (problem) {
   console.log(String(problem));
