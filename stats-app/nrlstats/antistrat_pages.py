@@ -109,7 +109,7 @@ def habits_page(read_choice, filter_context, filters):
     return render_template(
         "habits.html", team=g.teams[team], own=not them, seen=found.of(team), jobs=found.players(team),
         bench=[row for row in found.bench(team) if squad is None or row[0] in squad], here=squad,
-        games=len(found.games.get(team, {})), fewest=brief.FEWEST_GAMES, rules=habits, **filter_context(filters))
+        games=len(found.games.get(team, {})), fewest=brief.FEWEST_GAMES, rules=habits, late=found.late, **filter_context(filters))
 
 
 def has_looks():
