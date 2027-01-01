@@ -286,7 +286,7 @@ def fetch_trials(season, kept, get=ask, pause=PAUSE, now=None):
                 continue
             start = each["clock"]["kickOffTimeLong"]
             if _when(start) - now > NAMED_WITHIN:  # its own page has nothing to add yet
-                doc = {"matchState": each["matchState"], "roundNumber": number, "startTime": start, "venue": each.get("venue"),
+                doc = {"matchState": each["matchState"], "url": each["matchCentreUrl"], "roundNumber": number, "startTime": start, "venue": each.get("venue"),
                        "venueCity": each.get("venueCity"), **{side: {"teamId": each[side].get("teamId")} for side in ("homeTeam", "awayTeam")}}
             else:
                 doc = json.loads(get(f"{SITE}{each['matchCentreUrl']}data"))
@@ -518,29 +518,36 @@ def _cut_short(doc):
     return metres < FEWEST_METRES * runs or runs + tackles < FEWEST_ACTIONS * minutes
 
 
+def event_words(event):
+    """(our name for an event, its detail or None), or None for one the app does not use."""
+    kind, detail = EVENTS.get(event["type"]), event.get("title") or ""
+    if not kind:
+        return None
+    if event["type"] == "Penalty":
+        if detail == "Sent Off":
+            kind, detail = "Sent off", ""
+        elif detail == "On Report":
+            kind, detail = "On report", ""
+        detail = re.sub(r"^Penalt(y|ies)( - |$)", "", detail)
+    elif kind not in ("Interchange", "Goal", "Missed goal", "Field goal", "Missed field goal") and detail != "Penalty Try":
+        detail = ""
+    return kind, detail or None
+
+
 def _add_events(tables, doc, match_id, on_field):
     if max((event["gameSeconds"] for event in doc.get("timeline") or [] if event["type"] in EVENTS), default=0) < LAST_EVENT:
         return
     before = len(tables["match_events"])
     for event in doc.get("timeline") or []:
-        kind, team = EVENTS.get(event["type"]), TEAMS.get(event.get("teamId"))
-        if not kind or not team:
+        words, team = event_words(event), TEAMS.get(event.get("teamId"))
+        if not words or not team:
             continue
-        detail = event.get("title") or ""
-        if event["type"] == "Penalty":
-            if detail == "Sent Off":
-                kind, detail = "Sent off", ""
-            elif detail == "On Report":
-                kind, detail = "On report", ""
-            detail = re.sub(r"^Penalt(y|ies)( - |$)", "", detail)
-        elif kind not in ("Interchange", "Goal", "Missed goal", "Field goal", "Missed field goal") and detail != "Penalty Try":
-            detail = ""
 
         def player(name):
             return str(event[name]) if event.get(name) in on_field else None  # noqa: B023
         tables["match_events"].append({
             "match_id": match_id, "number": len(tables["match_events"]) - before + 1,
-            "clock": event["gameSeconds"], "type": kind, "detail": detail or None, "team_id": team,
+            "clock": event["gameSeconds"], "type": words[0], "detail": words[1], "team_id": team,
             "player_id": player("playerId"), "other_player_id": player("offPlayerId")})
 
 
@@ -563,7 +570,8 @@ def _add_news(tables, kept, seasons, names, clubs):
         if each["home"] in TEAMS and each["away"] in TEAMS:  # finals have no teams until late in the season
             tables["fixtures"].append({
                 "season": each["season"], "round": each["round"], "home_team_id": TEAMS[each["home"]], "away_team_id": TEAMS[each["away"]],
-                "date": each["startTime"] and local_day(each), "kick_off": each["startTime"], "venue": each["venue"], "city": each["venueCity"]})
+                "date": each["startTime"] and local_day(each), "kick_off": each["startTime"], "venue": each["venue"], "city": each["venueCity"],
+                "page": each.get("page")})
     nicknames = {"Wests Tigers": "WST", **{row[1]: row[0] for row in CLUBS.values()}}
     tables["injuries"] = [{"team_id": team, "name": each["name"], "player_id": player(each["name"], team), "injury": each["injury"],
                            "expected_return": each["back"]} for each in ahead.get("injuries", []) if (team := nicknames.get(each["team"]))]
@@ -593,6 +601,7 @@ def _add_trials(tables, kept):
         tables["trials"].append({
             "trial_id": trial_id, "season": season, "round": doc["roundNumber"], "home_team_id": sides["homeTeam"], "away_team_id": sides["awayTeam"],
             "date": local_day(doc), "kick_off": doc["startTime"], "venue": doc.get("venue"), "city": doc.get("venueCity"),
+            "page": (doc.get("url") or "").removeprefix(SITE) or None,
             "home_score": doc["homeTeam"].get("score") if over else None, "away_score": doc["awayTeam"].get("score") if over else None})
         played = (doc.get("stats") or {}).get("players") or {}
         for side, team in sides.items():

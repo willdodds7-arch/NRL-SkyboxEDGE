@@ -10,7 +10,7 @@ from pathlib import Path
 from flask import Flask, abort, g, render_template, request, url_for
 from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
-from . import analysis_pages, antistrat_pages, brief, conditions, draw, form, insights, lineups, matchup, moments, news, play_pages, playbook_pages, prediction, queries, search_pages, tag_pages
+from . import analysis_pages, antistrat_pages, brief, conditions, draw, form, insights, lineups, live_pages, matchup, moments, news, play_pages, playbook_pages, prediction, queries, search_pages, tag_pages
 from .importer import ImportFailed
 from .queries import Filters
 from .stats import MODES, POSITIONS, STATS, TEAM_STATS, format_value
@@ -107,6 +107,7 @@ def create_app(db_path, store=None):
     analysis_pages.add_to(app, read_filters, filter_context)
     antistrat_pages.add_to(app, read_filters, filter_context, read_choice)
     search_pages.add_to(app, read_filters, filter_context, read_choice, read_page)
+    live_pages.add_to(app)
     playbook_pages.add_to(app, db_path.with_name("playbook.db"))
     app.register_error_handler(404, lambda _error: (render_template("not_found.html"), 404))
     return app

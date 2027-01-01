@@ -222,6 +222,31 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/packing.py` | Makes the database and code small for the preview, and gets the database ready in the browser |
 | `nrlstats/preview_compile.mjs` | Compiles the preview's Python ahead of time, so that it starts about three times faster |
 
+## Following a match while it's being played
+
+`/live` lists the matches that are on, about to be or just over. `/live/fixtures/2027/1/MEL` follows one: the kind
+(`fixtures` or `trials`), the season, the round and the home team. It answers in JSON:
+
+- `problem`: `null`, `"unavailable"` (no connection, or a page that makes no sense) or `"refused"` (NRL.com said no, so the app stops asking for a day)
+- `next`: seconds until it's worth asking again, or `null` for never. A screen should wait this long
+- `reading`: the latest that is known, or `null`. It stays when there is a problem
+
+A reading has:
+
+- `state`: `upcoming`, `live` or `over`. Also `half_time`, `golden_point`, `clock` (match seconds), `start` (UTC), `season`, `round`, `venue`, `updated` (when NRL.com changed it)
+- `home` and `away`: `team`, `score` (`null` before the match), `counts` of each type of event so far, `figures` for the team, and `players`
+  with `jersey`, `position`, `on_field` (`null` when it isn't known) and their own `figures`
+- `events`, oldest first: `clock`, `team`, `type`, `detail`, `player`, `player_id`, `off` and `off_id` (who came off, for an interchange), and
+  `score` as `[home, away]` when it changed. An error or a penalty is against the team named
+- `figures_as_of`: `"now"`, `"full time"`, or `null` when there are none
+- `replayed`: whether this is a past match
+
+`live.replay(page, clock)` gives the same for a past match at any moment. NRL.com only keeps the last statistics, so a replay has
+no `figures` until full time. The score, the events and the `counts` are right throughout.
+
+NRL.com is only asked while a screen asks, for one match, at most once a minute, and not at all more than two hours before kick-off.
+Whether its page gives statistics during a match, and how quickly, can't be known before the trials on 7 February 2027.
+
 ## Add a real data source
 
 First check the source's terms. The [NRL's terms](https://nrl.com/terms-of-use)
@@ -255,7 +280,7 @@ More optional files are for a source that has them:
 
 - `team_match_stats.csv`: `match_id, team_id`, then possession, completion and the other columns in `schema.sql`
 - `match_events.csv`: `match_id, number, clock, type, detail, team_id, player_id, other_player_id`, where `clock` is match seconds
-- `fixtures.csv`: `season, round, home_team_id, away_team_id, date, kick_off, venue, city`, for matches still to be played
+- `fixtures.csv`: `season, round, home_team_id, away_team_id, date, kick_off, venue, city, page`, for matches still to be played
 - `injuries.csv`: `team_id, name, player_id, injury, expected_return`, and `squads.csv`: `team_id, name, player_id`, as they stand today
 - `rep_games.csv`: `player_id, date, game, side, minutes`, for State of Origin
 - `trials.csv` and `trial_players.csv`: pre-season matches and who played in them. No average, rating or tip counts them. The columns are in `schema.sql`
