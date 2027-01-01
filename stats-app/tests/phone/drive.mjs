@@ -155,7 +155,10 @@ try {
   console.log("page", await inPage(`JSON.stringify({ title: document.title, at: location.hash, says: [...document.querySelectorAll("[role=status]")].map((each) => each.innerText) })`).catch(String));
   console.log(await workers().catch(String));
   console.log("in front:", shell("dumpsys", "activity", "activities").match(/topResumedActivity=.*/)?.[0], "app:", shell("pidof", APP));
+  console.log(shell("dumpsys", "window").match(/mCurrentFocus=.*/g)?.join(" "), "history:", await inPage("history.length").catch(String));
+  shell("uiautomator dump /sdcard/screen.xml || true");
+  console.log("on screen:", [...new Set([...shell("cat /sdcard/screen.xml || true").matchAll(/(?:text|content-desc)="([^"]+)"/g)].map((each) => each[1]))].slice(0, 25).join(" | "));
   console.log(shell("dumpsys", "meminfo", APP).split("\n").filter((line) => /TOTAL|Native Heap|GL mtrack/.test(line)).join("\n"), shell("cat", "/proc/meminfo").split("\n").slice(0, 3).join(" "));
-  console.log(shell("logcat", "-d", "AndroidRuntime:E", "chromium:I", "lowmemorykiller:I", "ActivityManager:W", "DEBUG:I", "*:S").split("\n").slice(-60).join("\n"));
+  console.log(shell("logcat", "-d", "AndroidRuntime:E", "chromium:I", "lowmemorykiller:I", "ActivityManager:E", "InputDispatcher:W", "WindowManager:W", "DEBUG:I", "*:S").split("\n").slice(-60).join("\n"));
   process.exitCode = 1;
 }
