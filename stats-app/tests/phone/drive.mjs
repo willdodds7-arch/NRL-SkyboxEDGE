@@ -47,7 +47,7 @@ async function inPage(script, patience = 10000) {
 async function workers() {
   const pages = await (await fetch("http://127.0.0.1:9222/json", { signal: AbortSignal.timeout(10000) })).json();
   const socket = new WebSocket(pages.find((page) => page.type === "page").webSocketDebuggerUrl);
-  const heard = [], look = `JSON.stringify([...(self.marks ?? []), Math.round(performance.now()), ...performance.getEntriesByType("resource").map((each) => each.name.split("/").at(-1) + " " + Math.round(each.startTime) + "-" + Math.round(each.responseEnd))])`;
+  const heard = [], look = `JSON.stringify([Math.round(performance.now()), ...performance.getEntriesByType("resource").map((each) => each.name.split("/").at(-1) + " " + Math.round(each.startTime) + "-" + Math.round(each.responseEnd))])`;
   socket.onopen = () => socket.send(JSON.stringify({ id: 1, method: "Target.setAutoAttach", params: { autoAttach: true, waitForDebuggerOnStart: false, flatten: true } }));
   socket.onmessage = ({ data }) => {
     const message = JSON.parse(data);
@@ -149,11 +149,10 @@ try {
     await python("after the update");
   }
   if (shell("logcat", "-d", "-b", "crash").includes(APP)) throw new Error("The app crashed");
-  console.log(["Had to ask again:", ...shell("logcat", "-d", "chromium:I", "*:S").split("\n").filter((line) => /has not (answered|started)/.test(line))].join("\n"));
   console.log("All well");
 } catch (problem) {
   console.log(String(problem));
-  console.log("page", await inPage(`JSON.stringify({ title: document.title, state: document.readyState, app: [ready, waiting, broken, turn, asked, shown], loaded: performance.getEntriesByType("resource").map((each) => each.name.split("/").at(-1) + " " + Math.round(each.responseEnd)).join(", "), at: location.hash, says: [...document.querySelectorAll("[role=status]")].map((each) => each.innerText) })`).catch(String));
+  console.log("page", await inPage(`(async () => JSON.stringify({ title: document.title, state: document.readyState, kept: await Promise.race([window.phone.pages().then((found) => found && Object.keys(found).length), new Promise((done) => { setTimeout(done, 2000, "no answer"); })]), app: [ready, waiting, broken, turn, asked, shown], loaded: performance.getEntriesByType("resource").map((each) => each.name.split("/").at(-1) + " " + Math.round(each.responseEnd)).join(", "), at: location.hash, says: [...document.querySelectorAll("[role=status]")].map((each) => each.innerText) }))()`).catch(String));
   console.log(await workers().catch(String));
   console.log("in front:", shell("dumpsys", "activity", "activities").match(/topResumedActivity=.*/)?.[0], "app:", shell("pidof", APP));
   console.log(shell("dumpsys", "window").match(/mCurrentFocus=.*/g)?.join(" "), "history:", await inPage("history.length").catch(String));

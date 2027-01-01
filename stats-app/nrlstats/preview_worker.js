@@ -8,10 +8,7 @@ let total = 0;
 
 // Counts the bytes as they arrive, for the progress bar.
 const plainFetch = self.fetch.bind(self);
-const LIBRARY = `${base}library.zip`; // Python's standard library, which Pyodide fetches from here once it is unpacked
-let library;
 self.fetch = async (...request) => {
-  if (String(request[0]?.url ?? request[0]) === LIBRARY) { mark("library asked"); return new Response(library); }
   const response = await plainFetch(...request);
   if (!response.ok || !response.body) return response;
   const counted = response.body.pipeThrough(new TransformStream({
@@ -33,35 +30,11 @@ async function unpacked(name) {
   const raw = atob(text);
   const bytes = new Uint8Array(raw.length);
   for (let at = 0; at < raw.length; at += 1) bytes[at] = raw.charCodeAt(at);
-  // Without a Blob: on Android the browser can stop answering for those, and the app then waited for good.
-  return new Response(new Response(bytes).body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
 }
 
 // The Android app names one more script in this one's address, which has newer data than the files here. See android/phone_data.js.
 const extra = new URL(self.location.href).searchParams.get("with");
-
-const marks = self.marks = []; // how far the start has come, for the phone tests
-const mark = (what) => { marks.push(`${what} ${Math.round(performance.now())}`); };
-for (const name of ["compile", "compileStreaming", "instantiate", "instantiateStreaming"]) {
-  const real = WebAssembly[name];
-  WebAssembly[name] = (...given) => {
-    mark(`${name} begins`);
-    const answer = real.apply(WebAssembly, given);
-    answer.then(() => mark(`${name} ends`), (problem) => mark(`${name} fails ${problem}`));
-    return answer;
-  };
-}
-
-// On Android the browser sometimes never finishes starting Python right after a reload, though a second try works.
-const LATE = 20000;
-async function loadPython() {
-  const load = () => loadPyodide({ indexURL: base, stdLibURL: LIBRARY });
-  const first = load();
-  const late = await Promise.race([first.then(() => false), new Promise((done) => { setTimeout(done, LATE, true); })]);
-  if (!late) return first;
-  console.warn(`Python has not started in ${LATE} ms, so starting it again. ${marks.join(", ")}`);
-  return Promise.race([first, load()]);
-}
 
 async function start() {
   const phone = extra ? await import(`./${extra}`) : null;
@@ -69,12 +42,10 @@ async function start() {
   const sizes = await (await plainFetch(`${base}sizes.json`)).json();
   total = Object.values(sizes).reduce((sum, size) => sum + size, 0);
   const rest = Promise.all([unpacked("app.json"), newer ?? unpacked("data.json"), unpacked("motion.json")]);
-  library = await unpacked("library.json");
-  const python = await loadPython();
-  mark("python");
-  library = null;
+  const library = URL.createObjectURL(new Blob([await unpacked("library.json")]));
+  const python = await loadPyodide({ indexURL: base, stdLibURL: library });
+  URL.revokeObjectURL(library);
   const [app, data, motion] = await rest;
-  mark("files");
   python.unpackArchive(app, "zip", { extractDir: "/app" });
   python.FS.writeFile("/app/nrl.db", new Uint8Array(data));
   python.globals.set("is_finished", Boolean(newer));
@@ -135,12 +106,11 @@ def visit(address, form=None, kind="application/x-www-form-urlencoded"):
 }
 
 const app = start();
-app.then(() => { mark("ready"); postMessage({ ready: true }); }, (error) => postMessage({ failed: String(error) }));
+app.then(() => postMessage({ ready: true }), (error) => postMessage({ failed: String(error) }));
 
 let broughtBack;
 const brought = new Promise((done) => { broughtBack = done; });
 self.onmessage = async ({ data: { turn, address, form, kind, docs, lasting, refresh } }) => {
-  mark(`told ${turn ?? (docs ? "docs" : "refresh")}`);
   try {
     const { visit, bringBack, refresh: ask } = await app;
     if (refresh) {

@@ -29,20 +29,7 @@
   const REFUSED = 24 * 60 * 60 * 1000; // and for this long once it says no
   const SETTLE = 5000; // lets the first page open before a check starts
 
-  // Android's web viewer sometimes never answers a read that comes right after a reload, though the same read a moment later
-  // works. So this asks again, and takes the first answer, good or bad.
-  const AGAIN_AFTER = [0, 2000, 6000, 14000, 30000];
-  const persist = (ask) => {
-    let answered = false;
-    return Promise.race(AGAIN_AFTER.map((wait) => new Promise((done, failed) => {
-      setTimeout(() => {
-        if (answered) return;
-        if (wait) console.warn(`The phone's storage has not answered in ${wait} ms, so asking again`);
-        ask().finally(() => { answered = true; }).then(done, failed);
-      }, wait);
-    })));
-  };
-  const read = (...names) => persist(() => new Promise((done, failed) => {
+  const read = (...names) => new Promise((done, failed) => {
     const request = indexedDB.open("nrl", 1);
     request.onupgradeneeded = () => request.result.createObjectStore("kept");
     request.onerror = () => failed(request.error);
@@ -50,9 +37,9 @@
       const kept = request.result.transaction("kept").objectStore("kept");
       const found = names.map((name) => kept.get(name));
       kept.transaction.oncomplete = () => { request.result.close(); done(found.map((each) => each.result)); };
-      kept.transaction.onerror = kept.transaction.onabort = () => failed(kept.transaction.error);
+      kept.transaction.onerror = () => failed(kept.transaction.error);
     };
-  }));
+  });
   const newer = Promise.all([read("state", "pages"), fetch("phone.json").then((found) => found.json())])
     .then(([[state, pages], { build }]) => (state?.build === build && state.updated ? pages : null))
     .catch((problem) => { console.error(problem); return null; });

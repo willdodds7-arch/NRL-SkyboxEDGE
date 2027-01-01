@@ -232,8 +232,10 @@ async function ask() {
 }
 
 function draw(html) {
-  // Fades from one page to the next where the browser can.
-  if (document.startViewTransition && !document.hidden) document.startViewTransition(() => put(html));
+  // Fades from one page to the next where the browser can. The fade starts a little later, and by then the visitor may have
+  // asked for another page. Drawing this one would end the wait for that one, and it would never come.
+  const mine = turn;
+  if (document.startViewTransition && !document.hidden) document.startViewTransition(() => { if (mine === turn) put(html); });
   else put(html);
 }
 
