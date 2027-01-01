@@ -54,6 +54,9 @@ const KEPT = "/phone/kept";
 
 /** `pressed` says that the reader asked for this check. Returns { lines, checked }. `lines` is the new results in words, or null when nothing has changed. */
 export async function refresh(python, team, pressed) {
+  const laps = [`Python ${Math.round(performance.now())}`]; // how long each part took, for the phone's log
+  let last = performance.now();
+  const lap = (what) => { laps.push(`${what} ${Math.round(performance.now() - last)}`); last = performance.now(); };
   const { build, kept } = await start;
   const state = await current() ?? { build };
   const folder = state.started ? await read("folder") : Uint8Array.from(atob(kept), (each) => each.charCodeAt(0));
@@ -105,21 +108,28 @@ def pages(team):
 `);
   const bytes = () => { const held = python.globals.get("folder_now")(); const copy = held.toJs(); held.destroy(); return copy; };
   const step = python.globals.get("step");
+  lap("folder");
   for (const name of python.runPython("list(phone.STEPS)").toJs()) {
     const refused = step(name);
+    lap(name);
     // Kept after each step, so that a check that is cut off carries on from there next time.
     await write({ folder: bytes(), state: { ...state, started: true } });
     if (refused !== undefined && refused !== null) return { refused };
   }
   const lines = JSON.parse(python.globals.get("add_to_database")() ?? "null");
   const checked = Date.now();
+  lap("database");
   if (!lines) {
     await write({ folder: bytes(), state: { ...state, started: true, checked } });
     return { lines, checked };
   }
+  const pages = JSON.parse(python.globals.get("pages")(team ?? null));
+  lap("pages");
   await write({
-    folder: bytes(), database: python.FS.readFile("/app/nrl.db"), pages: JSON.parse(python.globals.get("pages")(team ?? null)),
+    folder: bytes(), database: python.FS.readFile("/app/nrl.db"), pages,
     state: { build, started: true, updated: checked, checked },
   });
+  lap("saving");
+  console.info(`Update, in ms: ${laps.join(", ")}`);
   return { lines, checked };
 }

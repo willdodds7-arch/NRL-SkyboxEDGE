@@ -11,6 +11,7 @@ const adb = (...words) => execFileSync("adb", words, { maxBuffer: 1e9 }).toStrin
 const shell = (...words) => adb("shell", ...words);
 const wait = (time) => new Promise((done) => { setTimeout(done, time); });
 let shots = 0;
+const took = () => shell("logcat", "-d", "chromium:I", "*:S").split("\n").filter((line) => line.includes("Update, in ms")).map((line) => `TIME ${line.slice(line.indexOf("Update"), line.indexOf('", source'))}`).join("\n");
 let opened = 0; // when the app was last opened
 const since = (what) => console.log(`TIME ${what}: ${((Date.now() - opened) / 1000).toFixed(1)} s after it was opened`);
 const picture = (name) => writeFileSync(`${folder}/${++shots}-${name}.png`, execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1e9 }));
@@ -90,6 +91,7 @@ const internet = (on) => { for (const kind of ["wifi", "data"]) shell("svc", kin
 try {
   adb("install", "-r", `${folder}/test.apk`);
   shell("logcat", "-c");
+  shell("settings", "put", "global", "hide_error_dialogs", "1"); // such as "Pixel Launcher isn't responding", which takes the back button's press
   const version = Number(shell("dumpsys", "webviewupdate").match(/Current WebView package[^\n]*?, (\d+)\./)?.[1]);
   console.log(`Android ${shell("getprop", "ro.build.version.release")}, WebView ${version}`);
   console.log(open());
@@ -156,9 +158,16 @@ try {
     await python("after the update");
   }
   if (shell("logcat", "-d", "-b", "crash").includes(APP)) throw new Error("The app crashed");
+  console.log(took());
   console.log("All well");
 } catch (problem) {
   console.log(String(problem));
+  try { shell("true"); } catch {
+    console.log("The emulator itself has stopped");
+    writeFileSync(`${folder}/emulator-stopped`, "");
+    process.exit(1);
+  }
+  console.log(took());
   console.log("page", await inPage(`(async () => JSON.stringify({ title: document.title, state: document.readyState, kept: await Promise.race([window.phone.pages().then((found) => found && Object.keys(found).length), new Promise((done) => { setTimeout(done, 2000, "no answer"); })]), app: [ready, waiting, broken, turn, asked, shown], loaded: performance.getEntriesByType("resource").map((each) => each.name.split("/").at(-1) + " " + Math.round(each.responseEnd)).join(", "), at: location.hash, says: [...document.querySelectorAll("[role=status]")].map((each) => each.innerText) }))()`).catch(String));
   console.log(await workers().catch(String));
   console.log("in front:", shell("dumpsys", "activity", "activities").match(/topResumedActivity=.*/)?.[0], "app:", shell("pidof", APP));
