@@ -1,0 +1,6 @@
+{# A button that saves one play, or a run of plays in one set, to the playbook. #}
+{% macro save_button(play_ids, title) %}
+<form class="save" method="post" action="{{ url_for('playbook') }}">{% for play_id in play_ids %}<input type="hidden" name="play" value="{{ play_id }}">{% endfor %}<input type="hidden" name="title" value="{{ title }}"><button class="button">Save to playbook</button></form>
+{% endmacro %}
+
+{% macro forgets() %}{% if playbook_forgets() %}<p class="empty">This is a preview, so saved plays are lost when you close or reload the page.</p>{% endif %}{% endmacro %}

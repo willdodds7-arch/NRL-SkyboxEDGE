@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% from "_parts.html" import jersey with context %}
+{% block title %}{{ year }} draw{% endblock %}
+{% macro game_row(game) %}
+{% set home, away = g.teams[game.home], g.teams[game.away] %}
+{% set other = game.away if team and team.team_id == game.home else game.home %}
+<li><a class="game" href="{% if game.match %}{{ url_for('match', match_id=game.match.match_id) }}{% elif team %}{{ url_for('home', us=team.team_id, them=other) }}{% else %}{{ url_for('home', us=game.home, them=game.away) }}{% endif %}"{% if not game.match and not team %} data-home="{{ game.home }}" data-away="{{ game.away }}"{% endif %}>
+  {% set lean = leans.get((game.round, game.home)) %}{% set percent = (100 * lean.chance)|round|int if lean else none %}
+  <span class="when">{% if team %}<b>{{ game.round }}</b>{% elif not game.start %}Day not set{% endif %}{% if game.timed and not game.match and not team %}{{ clock(game.start) }}{% endif %}</span>
+  <span class="pair">
+    {% for club, score, chance in ((home, game.match.home_score if game.match else none, percent), (away, game.match.away_score if game.match else none, 100 - percent if lean else none)) %}
+    <span{% if (chance or 0) > 52 or (game.match and score == [game.match.home_score, game.match.away_score]|max) %} class="more-likely"{% endif %}>{{ jersey(club) }}{{ club.name }}<b>{{ score if score is not none else "%d%%"|format(chance) if lean else "" }}</b></span>
+    {% endfor %}
+    <small>{% if team and game.start %}{{ game.start.strftime('%a') }} {{ game.start.day }} {{ game.start.strftime('%b') }}{% if game.timed and not game.match %}, {{ clock(game.start) }}{% endif %}. {% endif %}{{ game.venue or 'Ground not set' }}{% if game.city and game.city not in (game.venue or '') %}, {{ game.city }}{% endif %}</small>
+  </span>
+</a></li>
+{% endmacro %}
+{% block content %}
+<div class="simple">
+  <header class="ask draw-top">
+    <h1>{% if team %}{{ possessive(team.name) }} {{ year }} draw{% else %}{{ year }} draw, round {{ round }}{% endif %}</h1>
+    <form class="filters draw-by" method="get" data-autosubmit>
+      <label><span class="hidden-words">Team</span>
+        <select name="team"><option value="">Every team</option>{% for each in g.teams.values() %}<option value="{{ each.team_id }}"{% if team and each.team_id == team.team_id %} selected{% endif %}>{{ each.name }}</option>{% endfor %}</select>
+      </label>
+      <button>Show</button>
+    </form>
+    <p>Tap a game to see how to win it. Times are Sydney time.{% if leans %} The percentages are each side's chance to win.{% endif %}</p>
+  </header>
+  <nav class="rounds" aria-label="Rounds">{% for number in rounds %}<a href="{{ url_for('draw', round=number) }}"{% if number == round and not team %} aria-current="page"{% endif %} aria-label="Round {{ number }}">{{ number }}</a>{% endfor %}</nav>
+  {% if team %}
+  <ul class="games">
+    {% for number, game in by_round %}
+    {% if game %}{{ game_row(game) }}{% else %}<li class="bye">Round {{ number }}: no game</li>{% endif %}
+    {% endfor %}
+  </ul>
+  {% else %}
+  {% for day, listed in days %}
+  <section>
+    <h2 class="day">{% if day %}{{ day.strftime('%A') }} {{ day.day }} {{ day.strftime('%B') }}{% else %}Day not set{% endif %}</h2>
+    <ul class="games">{% for game in listed %}{{ game_row(game) }}{% endfor %}</ul>
+  </section>
+  {% endfor %}
+  {% if resting %}<p class="plain">Not playing: {{ resting|map(attribute='name')|join(', ') }}.</p>{% endif %}
+  {% if leans %}<p class="plain">Who's more likely to win is only shown for each team's next game. {{ record_words(leans.values()|first) }}</p>{% endif %}
+  <p class="next">
+    {% if round > rounds|first %}<a class="button" href="{{ url_for('draw', round=round - 1) }}">Round {{ round - 1 }}</a>{% endif %}
+    {% if round < rounds|last %}<a class="button" href="{{ url_for('draw', round=round + 1) }}">Round {{ round + 1 }}</a>{% endif %}
+    <a href="{{ url_for('season') }}">See {{ g.seasons[0].season }} results</a>
+  </p>
+  {% endif %}
+</div>
+{% endblock %}

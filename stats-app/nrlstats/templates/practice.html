@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_parts.html" import filter_bar with context %}
+{% from "_field.html" import field with context %}
+{% from "_antistrat.html" import tabs, sides with context %}
+{% set who = them if ten else team %}
+{% block title %}Practice: defend {{ who.name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='antistrat.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='practice.css') }}">
+  <script src="{{ url_for('static', filename='practice.js') }}" defer></script><script src="{{ url_for('static', filename='practice_page.js') }}" defer></script>{% endblock %}
+{% block content %}
+<div class="stage"{% if play %} data-practice="{{ play|tojson|forceescape }}"{% endif %}>
+  <div>
+    <header class="top-line">
+      <h1>Practice: defend {{ who.name }}</h1>
+      {% if ten %}{{ tabs(filters, us, them) }}{% endif %}
+    </header>
+    {% if ten %}{% call filter_bar(filters, season_options, round_options) %}{{ sides(filters, us, them) }}{% endcall %}{% endif %}
+  </div>
+  <div class="middle">
+    {% if ten and not total %}
+    <p class="empty">Practice needs player positions, and there are none for {{ them.name }} in these rounds.</p>
+    {% elif ten and number > total %}
+    <section class="card done"><h2>You got there on {{ got }} of {{ tried }}</h2>
+      {% if real_known %}<p>The real defenders got there on {{ real_got }} of the {{ real_known }} plays where their movement was recorded.</p>{% endif %}
+      <p><a class="button" href="{{ again }}">Defend another {{ total }}</a></p><p><a href="{{ antistrat_link('antistrat', filters, us.team_id, them.team_id) }}">Study their tells</a></p></section>
+    {% elif play %}
+    <section class="card of-field">
+      <div class="heading"><h2>{% if play.tackle %}Tackle {{ play.tackle }}. {% endif %}{{ team.name }} have the ball.</h2></div>
+      <div class="window" data-field>{% call field('The play, with every player moving') %}<g data-paths></g><g data-people></g>{% endcall %}</div>
+      <p class="legend"><span class="side"><span class="key attack"></span>{{ team.name }}</span> <span class="side"><span class="key defence"></span>{{ opponent.name }}</span> <span class="side"><span class="key watch"></span>You</span> <span class="side"><span class="key ball"></span>Ball</span></p>
+      <div class="controls"><button class="button" type="button" data-start>Start</button> <button class="button" type="button" data-watch hidden>Watch what happened</button> <p role="status" data-status></p></div>
+      <p class="note">Run with the arrow keys or W, A, S and D, or hold the mouse or a finger on the field where you want to run to.</p>
+      <noscript><p class="empty">Practice needs JavaScript, which is turned off in this browser.</p></noscript>
+    </section>
+    {% else %}
+    <p class="empty">This play could not be run. <a href="{{ onward }}--">Go to the next one</a></p>
+    {% endif %}
+  </div>
+  <div>
+    {% if play %}
+    <section class="card">
+      {% if ten %}<p class="note count">Play {{ number }} of {{ total }}{% if tried %}. You got there on {{ got }} of {{ tried }} so far{% endif %}.</p>{% endif %}
+      <div data-before><h2>Read it, then get there</h2><p>Watch how they line up. Reach whoever ends up with the ball, or the place where a kick lands.</p></div>
+      <div data-after hidden>
+        <h2 data-verdict></h2>
+        <table class="marks"><thead><tr><td></td><th>You</th><th data-real>The real player</th></tr></thead><tbody data-marks></tbody></table>
+        <p data-more hidden></p>
+        <p>{% if call %}<strong>What they did:</strong> {{ call }}. {% endif %}{% if ten %}{% if shown %}A known tell was showing: {{ shown[0][0]|lower }}{{ shown[0][1:] }}.{% else %}There was no known tell on this one.{% endif %}{% endif %}</p>
+        <p class="legend"><span class="side"><span class="key path-you"></span>Your path</span>{% if play.recorded %} <span class="side"><span class="key path-real"></span>The real player's</span>{% endif %}</p>
+        {% if ten %}<p class="note">Only your first try at each play counts.</p>{% endif %}
+      </div>
+      {% if ten %}<p><a class="button" href="{{ onward }}--" data-onward="{{ onward }}">Skip this play</a></p>
+      {% else %}<p><a href="{{ more }}">Defend ten plays by {{ team.name }}</a></p>{% endif %}
+      <p><a href="{{ url_for('play', play_id=play.play_id) }}">Open the whole play</a></p>
+    </section>
+    <section class="card">
+      <h2>Your defender</h2>
+      <div class="read"><label>You are
+        <select data-you>{% for jersey, man in play.defence.items() %}<option value="{{ jersey }}"{% if jersey == play.you %} selected{% endif %}>{{ jersey }}. {{ man.name }}{% if man.position %}, {{ man.position|lower }}{% endif %}</option>{% endfor %}</select></label>
+      <label>Speed
+        <select data-speed><option value="1">Full speed</option><option value="0.5">Half speed</option></select></label></div>
+      <p class="note">You take over one second before the ball leaves dummy half. The attack does what it did on the day, so it will not react to you.</p>
+      {% if not play.recorded %}<p class="note">Nobody tracked this play, so everyone's movement is a rough guess from what was recorded, and the real defender is not compared.</p>{% endif %}
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_field.html" import pitch with context %}
+{% block title %}Tag {{ clubs.home.name }} v {{ clubs.away.name }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}"><link rel="stylesheet" href="{{ url_for('static', filename='tagging.css') }}">
+  <script src="{{ url_for('static', filename='tagging.js') }}" defer></script><script src="{{ url_for('static', filename='tagging_page.js') }}" defer></script>{% endblock %}
+{% block content %}
+<div class="tagger" data-tagger="{{ {'doc': doc, 'clubs': clubs, 'choices': choices, 'at': at, 'save': url_for('save_tagged', match_id=doc.id)}|tojson|forceescape }}">
+  <header class="tag-top">
+    <h1>{{ clubs.home.name }} v {{ clubs.away.name }}, round {{ doc.round }}</h1>
+    <p class="score" data-score></p>
+    <p data-saved role="status"></p>
+    <p><a href="{{ url_for('match', match_id=doc.id) }}">See it in the app</a></p>
+  </header>
+  {% if forgets %}<p class="empty tag-wide">This match can't be kept here right now, so your tags will be lost when you close or reload this page.</p>{% endif %}
+  <noscript><p class="empty tag-wide">Tagging needs JavaScript, which is turned off in this browser.</p></noscript>
+  <div class="tag-column">
+  <section class="card tag-video" aria-label="Video">
+    <div class="pick-video" data-pick>
+      <h2>Where is the video?</h2>
+      <p data-remember></p>
+      <label class="button file">Choose a video file<input type="file" accept="video/*" data-file></label>
+      {% if not no_youtube %}<form data-youtube><label>Or paste a YouTube link <input name="link" placeholder="https://www.youtube.com/watch?v=…"></label><button class="button">Open</button></form>{% endif %}
+      <p><button class="button quiet" type="button" data-elsewhere>It's playing on another screen</button></p>
+      <p class="note">A file stays on this device and is never uploaded. If the match is on a TV or another app, a clock here keeps time and you start and stop the two together.{% if no_youtube %} YouTube links only work in the full app on a computer, because this preview can't show other sites.{% endif %}</p>
+    </div>
+    <div class="screen" data-screen hidden></div>
+    <div class="deck" data-deck hidden>
+      <button type="button" data-do="play">Play</button>
+      <button type="button" data-do="back" title="Left arrow">−3 s</button><button type="button" data-do="on" title="Right arrow">+3 s</button>
+      <output data-time></output>
+      <label>Speed <select data-rate><option value="0.5">Half</option><option value="1" selected>Normal</option><option value="1.5">1.5 times</option><option value="2">Double</option></select></label>
+      <button type="button" data-do="video">Change video</button>
+    </div>
+  </section>
+  <section class="card tag-pad" aria-label="Tag what happens" data-pad></section>
+  </div>
+  <div class="tag-column">
+  <section class="card tag-field" aria-label="Field">
+    <p class="ask" data-ask></p>
+    <svg class="field" viewBox="-11 -1 122 70" role="img" aria-label="The field as the video shows it. Select a place on it to mark where something happened." data-field>{{ pitch() }}<g data-marks></g></svg>
+    <p class="ways"><span data-way="left"></span><button type="button" data-do="swap">Swap ends</button><span data-way="right"></span></p>
+  </section>
+  <section class="card tag-plays" aria-label="Tagged plays"><h2>Tagged plays</h2><ol data-plays reversed></ol></section>
+  </div>
+  <details class="card tag-setup"><summary>Match clock, players' names and interchanges</summary><div data-setup></div></details>
+</div>
+{% endblock %}

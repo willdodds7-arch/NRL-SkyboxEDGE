@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}Plays{% endblock %}
+{% block content %}
+<h1>There are no plays in this data yet</h1>
+<p>{{ g.source.name }} does not record plays.{% if real_matches %} To see plays from a real match, <a href="{{ real_matches }}">tag it from video</a>.{% endif %}</p>
+{% endblock %}

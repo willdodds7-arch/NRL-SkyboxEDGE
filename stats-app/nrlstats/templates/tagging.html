@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Tag real matches{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='tagging.css') }}">
+  <script src="{{ url_for('static', filename='tagging.js') }}" defer></script><script src="{{ url_for('static', filename='tagging_page.js') }}" defer></script>{% endblock %}
+{% block content %}
+<header class="top-line">
+  <h1>Tag real matches</h1>
+  <p class="lead">Watch a match and mark each tackle, kick, pass and error as it happens. Every page on this side of the app is then about real plays.</p>
+</header>
+{% if forgets %}<p class="empty">Your matches can't be kept here right now, so anything you tag will be lost when you close or reload this page. Reload to try again before you start.</p>{% endif %}
+<div class="tag-home">
+<section>
+  <h2>Your matches</h2>
+  {% if not matches %}<p class="empty">No matches yet. Add your first one with the form.</p>{% endif %}
+  <ul class="tag-list">{% for match in matches %}<li class="card">
+    <h3><a href="{{ url_for('tag_match', match_id=match.doc.id) }}">{{ match.home }} v {{ match.away }}</a></h3>
+    <p>Round {{ match.doc.round }}, {{ match.doc.season }}. {% if match.plays %}{{ match.plays }} plays tagged, {{ 'the whole match' if match.doc.done else 'up to ' ~ match.to|clock }}.{% else %}Nothing tagged yet.{% endif %}</p>
+    <p class="tag-links"><a class="button" href="{{ url_for('tag_match', match_id=match.doc.id) }}">{{ 'Carry on tagging' if match.plays else 'Start tagging' }}</a>
+    {% if match.plays %}<a href="{{ url_for('match', match_id=match.doc.id) }}">Match page</a> <a href="{{ url_for('plays', match=match.doc.id, season=match.doc.season) }}">Its plays</a>{% endif %}</p>
+    <details><summary>Delete this match</summary><form method="post" action="{{ url_for('remove_tagged', match_id=match.doc.id) }}"><p>This deletes everything you tagged in it, for good.</p><button class="button">Delete {{ match.home }} v {{ match.away }}</button></form></details>
+  </li>{% endfor %}</ul>
+</section>
+<section class="card">
+  <h2>Add a match</h2>
+  {% if problem %}<p class="problem" role="alert">{{ problem }}.</p>{% endif %}
+  {% if fixtures %}<label class="wide">Fill in from a real result
+    <select data-fixtures><option value="">Choose a match</option>{% for row in fixtures %}<option value="{{ row|tojson|forceescape }}">Round {{ row.round }}: {{ clubs[row.home][1] }} {{ row.home_score }}–{{ row.away_score }} {{ clubs[row.away][1] }}</option>{% endfor %}</select></label>
+  <p class="note">Results from <a href="https://www.thesportsdb.com">TheSportsDB.com</a>.</p>{% endif %}
+  <form class="tag-form" method="post" action="{{ url_for('tagging') }}" data-new-match>
+    {% for name, label in [('home', 'Home team'), ('away', 'Away team')] %}<label>{{ label }}<select name="{{ name }}" required><option value="">Choose</option>{% for key, club in clubs.items() %}<option value="{{ key }}"{% if form[name] == key %} selected{% endif %}>{{ club[1] }}</option>{% endfor %}</select></label>{% endfor %}
+    <label>Season<input name="season" inputmode="numeric" value="{{ form.season or this_year }}" required></label>
+    <label>Round<input name="round" inputmode="numeric" value="{{ form.round }}" required></label>
+    <label>Date<input name="date" type="date" value="{{ form.date }}" required></label>
+    <label>Weather<select name="weather"><option value="">Not sure</option><option>Dry</option><option>Wet</option></select></label>
+    <label>Home score<input name="home_score" inputmode="numeric" value="{{ form.home_score }}" placeholder="If you know it"></label>
+    <label>Away score<input name="away_score" inputmode="numeric" value="{{ form.away_score }}" placeholder="If you know it"></label>
+    <button class="button">Add this match</button>
+  </form>
+</section>
+</div>
+{% endblock %}

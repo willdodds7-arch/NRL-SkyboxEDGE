@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_parts.html" import chip, jersey, player_link, filter_bar, ladder_table with context %}
+{% from "_map.html" import map_card, kept with context %}
+{% block title %}Season {{ filters.season }}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{{ url_for('static', filename='plays.css') }}">{% endblock %}
+{% block content %}
+<div class="stage">
+  <div>
+<header class="top-line">
+  <h1>{{ filters.season }} results{% if filters.first_round != round_options[0] or filters.last_round != round_options[-1] %}, rounds {{ filters.first_round }} to {{ filters.last_round }}{% endif %}</h1>
+</header>
+{% call filter_bar(filters, season_options, round_options) %}{{ kept() }}{% endcall %}
+{% if has_looks() %}
+<section class="card read choices">
+  <h2>Read your next opponent</h2>
+  <p>See what gives away their next play before the ball moves, and what your own team gives away.</p>
+  <form action="{{ url_for('antistrat') }}">
+    <input type="hidden" name="season" value="{{ filters.season }}"><input type="hidden" name="from" value="{{ filters.first_round }}"><input type="hidden" name="to" value="{{ filters.last_round }}">
+    {% for name, label in [('us', 'Our team'), ('them', 'Opponent')] %}{% set turn = loop.index %}
+    <label>{{ label }}
+      <select name="{{ name }}">{% for team in g.teams.values() %}<option value="{{ team.team_id }}"{% if loop.index == turn %} selected{% endif %}>{{ team.name }}</option>{% endfor %}</select>
+    </label>{% endfor %}
+    <button class="button">Find their tells</button>
+  </form>
+</section>
+{% endif %}
+  </div>
+  <div class="middle">
+{% if map %}{{ map_card(map) }}{% endif %}
+  {% for name, games in rounds %}
+  {% if loop.index == 2 %}<details class="earlier"{% if not g.has_stats %} open{% endif %}><summary>Earlier rounds</summary>{% endif %}
+  <details class="card round"{% if loop.first or not g.has_stats %} open{% endif %}>
+    <summary><h2>{{ name }} result{{ "s" if games|length != 1 }}</h2></summary>
+    <ul class="results flat">
+      {% for row in games %}
+      {% set home, away = g.teams[row.home_team_id], g.teams[row.away_team_id] %}
+      <li><a href="{{ url_for('match', match_id=row.match_id) }}">
+        <span>{{ jersey(home) }} {{ home.name }}</span><strong>{{ row.home_score }}–{{ row.away_score }}</strong><span>{{ jersey(away) }} {{ away.name }}</span>
+      </a></li>
+      {% endfor %}
+    </ul>
+  </details>
+  {% if loop.last and rounds|length > 1 %}</details>{% endif %}
+  {% endfor %}
+<div class="boards">
+  {% for stat, mode, rows in boards %}
+  <section class="card">
+    <h2>{{ stat.label }}{% if mode == 'game' %} per game{% endif %}</h2>
+    <ol class="board">
+      {% for row in rows %}
+      <li><span class="rank">{{ row.rank }}</span>{% for team in team_rows(row.team_ids) %}{{ chip(team) }}{% endfor %}<span class="who">{{ player_link(row.id, row.name, filters.season) }}</span><strong>{{ show(stat.key, row.value, mode) }}</strong></li>
+      {% endfor %}
+    </ol>
+    <a class="more" href="{{ url_for('leaderboards', season=filters.season, stat=stat.key, mode=mode, min=1, **{'from': filters.first_round, 'to': filters.last_round}) }}">Full leaderboard</a>
+  </section>
+  {% endfor %}
+</div>
+  </div>
+  <div>
+  <section class="card">
+    <h2>Ladder</h2>
+    {{ ladder_table(ladder, filters.season, short=true) }}
+    <a class="more" href="{{ url_for('teams', season=filters.season, **{'from': filters.first_round, 'to': filters.last_round}) }}">All teams</a>
+  </section>
+  </div>
+</div>
+{% endblock %}
