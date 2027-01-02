@@ -172,8 +172,9 @@ It also needs logins, each club's data kept separate, a production web server an
 | `nrlstats/prediction.py` | The chance of winning the next match, why, and how often such chances have been right |
 | `nrlstats/moments.py` | When tries come and what led to them, from the minute of each event |
 | `nrlstats/conditions.py` | How matches differ with the weather, the crowd and the referee |
-| `nrlstats/habits.py` | The Anti-strat page from match statistics alone: how a team plays, who does it, and when its bench comes on. `python manage.py check-habits` counts how often that held up |
-| `nrlstats/brief.py` | The home page: the few things to do and to watch in a match-up, in plain words, with how often such tips hold up |
+| `nrlstats/habits.py` | The Anti-strat page from match statistics alone: how a team plays, who does it, and when its bench comes on. |
+| `nrlstats/nextmatch.py` | How likely a team is to do something in its next match, from the matches before it. `research/README.md` says how often it was right |
+| `nrlstats/brief.py` | The home page: the few things to do and to watch in a match-up, in plain words, with how often such tips are true in the next match |
 | `nrlstats/form.py` | A team's record at home, away, in close games and so on, from results alone |
 | `nrlstats/sample.py` | Writes made-up data in that same CSV format |
 | `nrlstats/schema.sql` | Tables. Statistics are stored per player per match |

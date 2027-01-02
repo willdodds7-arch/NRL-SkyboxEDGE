@@ -5,7 +5,7 @@ from contextlib import closing
 
 import pytest
 
-from nrlstats import brief, create_app, news
+from nrlstats import brief, create_app, news, nextmatch
 from nrlstats.queries import Filters, seasons
 
 
@@ -34,11 +34,13 @@ def test_every_tip_passes_its_limit_and_has_words_and_a_picture(found):
             assert len(points) <= brief.SHOWN
             for point in points:
                 assert point.headline and point.reason.endswith(".") and point.picture["words"]
-                assert point.holds == brief.HOLDS[point.kind]
-                assert point.kind == "duel" or point.strength >= brief.STANDS_OUT
+                assert point.kind in ("side", "duel")  # never who scores, which is too close to luck
+                assert point.holds in brief.HOLDS["duel"] if point.kind == "duel" else point.strength >= nextmatch.SURE
                 assert "{" not in point.reason
                 if point.kind == "side":
                     assert point.good == dangerous
+            first = [point.holds for point in points]
+            assert first == sorted(first, reverse=True) or points[-1].kind == "duel"
 
 
 def test_tries_are_compared_with_the_other_teams(found):
@@ -68,9 +70,13 @@ def test_places_are_counted_from_the_nearer_end(place, words):
     assert brief.place_words(place, 17) == words
 
 
-def test_the_check_counts_what_was_said_and_what_held(found):
-    for held, said in brief.check(found.db).values():
-        assert 0 <= held <= said
+def test_who_scores_is_left_out_when_it_is_all_from_last_season(found):
+    teams = list(found.season.games)
+    seen = [team for team in teams for allowed in (True, False) if found.try_point(team, allowed)]
+    assert all(found.try_point(team, allowed).holds == 4 for team in seen for allowed in (True, False) if found.try_point(team, allowed))
+    found.db.execute("INSERT INTO fixtures (season, round, home_team_id, away_team_id) VALUES (?, 1, ?, ?)", [found.filters.season + 1, *teams[:2]])
+    assert seen and not any(found.try_point(team, allowed) for team in teams for allowed in (True, False))
+    found.db.rollback()
 
 
 def test_a_new_season_with_few_games_uses_the_one_before(tmp_path):
@@ -168,3 +174,26 @@ def test_numbers_put_the_best_team_furthest_right():
     assert brief.spots({"a": 10, "b": 20, "c": 15}) == {"a": 0, "b": 100, "c": 50}
     assert brief.spots({"a": 10, "b": 20}, high_is_good=False) == {"a": 100, "b": 0}
     assert brief.spots({"a": 3, "b": 3}) == {"a": 50, "b": 50}
+
+
+def test_a_plan_says_how_sure_each_tip_is_and_folds_the_rest(client):
+    teams = [team for team in ("bnk", "cdr", "elm") if client.get(f"/teams/{team}").status_code == 200]
+    for them in teams:
+        page = client.get(f"/?us=ash&them={them}").text
+        tips = page.count('<ul class="tips">')
+        assert "How sure are these tips?" in page and page.count('class="sure"') >= tips
+        assert page.index("How sure are these tips?") < page.index('class="panel part"')
+        if "Nothing is sure enough to call a weakness" in page and "Nothing is sure enough to call a danger" not in page:
+            assert page.index("Watch out for this") < page.index("Do this")  # never open on an empty list
+
+
+def test_the_head_to_head_is_summed_up_in_a_line(client):
+    from types import SimpleNamespace
+    from nrlstats import web
+    number = lambda **spots: SimpleNamespace(spots=spots)
+    with client.application.test_request_context("/"):
+        client.application.preprocess_request()
+        name = web.g.teams["ash"]["name"]
+        assert web.ahead_words([number(ash=90, bnk=10), number(ash=80, bnk=10), number(ash=10, bnk=90)], "ash", "bnk") == f"The {name} are ahead on 2 of 3"
+        assert web.ahead_words([number(ash=90, bnk=10), number(ash=10, bnk=90)], "ash", "bnk") == "You're level, ahead on 1 of 2 each"
+        assert web.ahead_words([number(ash=90)], "ash", "bnk") == f"Only the {name} have numbers so far"

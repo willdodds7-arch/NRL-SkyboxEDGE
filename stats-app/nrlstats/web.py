@@ -10,7 +10,7 @@ from pathlib import Path
 from flask import Flask, abort, g, render_template, request, url_for
 from werkzeug.middleware.dispatcher import DispatcherMiddleware
 
-from . import analysis_pages, antistrat_pages, brief, conditions, draw, form, insights, lineups, live_pages, matchup, moments, news, play_pages, playbook_pages, prediction, queries, search_pages, tag_pages
+from . import analysis_pages, antistrat_pages, brief, conditions, draw, form, habits, insights, lineups, live_pages, matchup, moments, news, play_pages, playbook_pages, prediction, queries, search_pages, tag_pages
 from .importer import ImportFailed
 from .queries import Filters
 from .stats import MODES, POSITIONS, STATS, TEAM_STATS, format_value
@@ -19,6 +19,7 @@ from .tagged import Store
 PAGE_SIZE = 50
 REAL_MATCHES = "/real/tag"  # where the side for real matches starts
 FINALS_WEEKS = 4
+MOST_BENCH = 2  # bench players named on a plan
 TOP_CHANGES = 6  # in plain words, before the full list
 MIN_GAMES = [1, 3, 5, 10, 15, 20]
 
@@ -236,18 +237,50 @@ def home():
     lean = next_line(g.db, us, them, coming) if ahead else None
     is_next = coming is not None and all(each and each[0].fixture["round"] == coming["round"] for each in (news.coming_up(g.db, team_id, limit=1) for team_id in (us, them)))
     plan, watch = found.match_up(us, them) if enough else ([], [])
+    ways = habits.Habits(g.db, filters) if enough and g.teams[them] not in new else None
     table = queries.ladder(g.db, filters)
-    games = [team_result(row, them) for row in queries.matches(g.db, filters, them)]
     return render_template(
         "brief.html", us=g.teams[us], them=g.teams[them], plan=plan, watch=watch, enough=enough, fewest=brief.FEWEST_GAMES,
         new=[(team, len(queries.matches(g.db, all_rounds(g.seasons[0]), team["team_id"]))) for team in new], ahead=ahead, sidelined=news.sidelined(g.db, them) if ahead else [], fetched_on=news.fetched_on(g.db),
         joined=[row for row in joined if (row["games"] or 0) >= brief.REGULAR], left=[row for row in left if row["games"] >= brief.REGULAR],
         numbers=found.numbers, standing=standing(table), let_in=found.tries_let_in(them) if enough else [], coming=coming, lean=lean, is_next=is_next,
         line_ups=[found.line_up(us), found.line_up(them)], named=lean is not None and lean.is_named,
-        lately=found.changes(them) if enough else [], leak=any(point.kind == "tries" for point in plan),
-        place=next((brief.nth(n) for n, row in enumerate(table, start=1) if row["team_id"] == them), None), games=games,
+        lately=found.changes(them) if enough else [], leak=found.try_point(them, allowed=True) if enough else None, scorer=found.try_point(them, allowed=False) if enough else None,
+        seen=ways.of(them) if ways else [], who=who_does_it(ways, them, squads[them] if ahead else None) if ways else [],
+        early=bool(ways and ways.late), news_words=news_words(news.sidelined(g.db, them), left, joined) if ahead else "",
+        ahead_words=ahead_words(found.numbers, us, them),
         over=len(queries.finals_rounds(g.db, filters.season)) == FINALS_WEEKS,
         met=next((team_result(row, us) for row in queries.meetings(g.db, us, them)), None), **filter_context(filters))
+
+
+def who_does_it(ways, team_id, squad):
+    """[(player id, name, what they do, times in 10 they do it again)] for the main players who could be there, most sure first."""
+    found = {}
+    for job, players in ways.players(team_id):
+        player_id, name, share = players[0]
+        if squad is None or player_id in squad:
+            found.setdefault((player_id, name), []).append((f"{100 * share:.0f}% {job.words}", job.holds[ways.late]))
+    rows = [(*who, f"Takes {' and '.join(filter(None, [', '.join(words for words, _ in jobs[:-1]), jobs[-1][0]]))}", min(holds for _, holds in jobs)) for who, jobs in found.items()]
+    bench = [(player_id, name, f"Comes off the bench about the {brief.nth(round(usual))} minute", habits.BENCH_HOLDS[ways.late])
+             for player_id, name, _, usual, *_ in ways.bench(team_id) if squad is None or player_id in squad]
+    return sorted(rows, key=lambda row: -row[3]) + bench[:MOST_BENCH]
+
+
+def news_words(hurt, left, joined):
+    """Short enough to read while the lists are folded away."""
+    regulars = [[row for row in rows if (row["games"] or 0) >= brief.REGULAR] for rows in (left, joined)]
+    counts = [f"{len(rows)} {words}" for rows, words in zip((hurt, *regulars), ("injured", "gone", "new")) if rows]
+    return ", ".join(counts)
+
+
+def ahead_words(numbers, us, them):
+    both = [number for number in numbers if us in number.spots and them in number.spots]
+    if not both:
+        return f"Only the {g.teams[them if any(them in number.spots for number in numbers) else us]['name']} have numbers so far"
+    ours, theirs = (sum(number.spots[one] > number.spots[other] for number in both) for one, other in ((us, them), (them, us)))
+    if ours == theirs:
+        return f"You're level, ahead on {ours} of {len(both)} each"
+    return f"The {g.teams[us]['name'] if ours > theirs else g.teams[them]['name']} are ahead on {max(ours, theirs)} of {len(both)}"
 
 
 def standing(table):
@@ -412,8 +445,8 @@ def team(team_id):
     found = brief.Brief(g.db, short_filters)
     return render_template(
         "team.html", club=club, numbers=[number for number in found.numbers if team_id in number.places] if g.has_stats else [], short_season=short_filters.season, short={
-            "good": [point for point in (found.try_point(team_id, allowed=False, advise=False), *found.sides(team_id, True, advise=False)) if point][:brief.SHOWN],
-            "poor": [point for point in (found.try_point(team_id, allowed=True, advise=False), *found.sides(team_id, False, advise=False)) if point][:brief.SHOWN],
+            "good": [point for point in (*found.sides(team_id, True, advise=False), found.try_point(team_id, allowed=False)) if point][:brief.SHOWN],
+            "poor": [point for point in (*found.sides(team_id, False, advise=False), found.try_point(team_id, allowed=True)) if point][:brief.SHOWN],
             "lately": found.changes(team_id)} if g.has_stats else None, map=play_pages.field_map(filters, play_pages.team_sides(team_id)), results=results, margins=margins, top=top, place=place,
         record=table[place - 1] if place else None, squad=squad, tiles=TEAM_TILES, form=form.Form(g.db, filters.only_rounds()),
         team_figures=queries.team_averages(g.db, filters, team_id), **moments_of(filters, team_id),

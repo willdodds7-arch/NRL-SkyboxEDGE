@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "_parts.html" import jersey, strip with context %}
-{% from "_brief.html" import calls, card, how_sure with context %}
+{% from "_brief.html" import calls, evidence, how_sure, part, sure, tips with context %}
 {% block title %}{{ us.name }} v {{ them.name }}{% endblock %}
 {% block content %}
 <div class="simple" data-team="{{ us.team_id }}" data-game="{{ us.name }} v {{ them.name }}" data-address="{{ url_for('home', us=us.team_id, them=them.team_id) }}">
@@ -16,7 +16,6 @@
     </div>
     {% if lean %}<div class="lean-bar" role="img" aria-label="{{ us.name }} {{ percent }}%, {{ them.name }} {{ 100 - percent }}%"><i style="width:{{ percent }}%"></i><i></i></div>{% endif %}
   </header>
-  <nav class="jump" aria-label="On this page" hidden><button type="button" data-jump="plan">Plan</button>{% if numbers and enough %}<button type="button" data-jump="numbers">Numbers</button>{% endif %}{% if let_in %}<button type="button" data-jump="tries">Tries</button>{% endif %}{% if line_ups[0] and line_ups[1] %}<button type="button" data-jump="sides">Sides</button>{% endif %}</nav>
   <div class="columns"><div>
   <section class="panel facts">
     {% if lean %}<details class="fold"><summary>{{ lean_words(lean.chance, us.name, them.name) }}. Why?</summary>
@@ -25,83 +24,87 @@
       <p>{{ record_words(lean) }}</p>
     </details>{% endif %}
     {% for team, played in new %}<p>The {{ team.name }} are new and {{ "have only played %d game%s"|format(played, "" if played == 1 else "s") if played else "haven't played yet" }}, so {{ "there isn't enough on how they play as a team. These tips look at the players they've signed" if team.team_id == them.team_id else "the player tips use who you've signed" }}.</p>{% endfor %}
-    {% if met %}<p>You last played them in {{ met.date[:4] }}: <a href="{{ url_for('match', match_id=met.match_id) }}">{{ {'Won': 'won', 'Lost': 'lost', 'Drew': 'drew'}[met.result] }} {{ met.scored }}–{{ met.conceded }}</a>.</p>{% endif %}
-    <p class="swap"><a href="{{ url_for('home', us=us.team_id) }}">Pick another opponent</a> <a href="{{ url_for('home', us=them.team_id, them=us.team_id) }}">See how they'd beat you</a></p>
+    {% if not enough %}<p>It's too early to say. Both teams need at least {{ fewest }} games in {{ filters.season }}.</p>{% endif %}
   </section>
-  {% if enough and not has_looks() %}
-  <section class="panel read"><a href="{{ url_for('antistrat', them=them.team_id) }}"><b>Read the {{ them.name }}</b><small>Their habits, who kicks and when their bench comes on</small></a><a href="{{ url_for('antistrat', us=us.team_id) }}"><b>What you give away</b><small>The same, as they'll see you</small></a></section>
-  {% endif %}
-  {% if not enough %}
-  <section class="panel" id="plan"><p>It's too early to say. Both teams need at least {{ fewest }} games in {{ filters.season }}.</p></section></div></div>
-  {% else %}
-  <section class="panel" id="plan">
-    <h2>Do this</h2>
-    {% if plan %}{{ calls(plan, 'do') }}{% endif %}
-    {% if plan|length < 3 %}<p class="plain">{{ "Nothing else about them" if plan else "Nothing about them" }} stands out as a weakness{{ " yet" if not games }}.</p>{% endif %}
-  </section>
+  {% if enough %}
+  {% set parts = [("Do this", plan, "do", "weakness"), ("Watch out for this", watch, "watch", "danger")] %}
+  {% set short = plan|length < 3 or watch|length < 3 %}
+  {% for title, points, tone, missing in (parts if plan else parts|reverse) %}
   <section class="panel">
-    <h2>Watch out for this</h2>
-    {% if watch %}{{ calls(watch, 'watch') }}{% endif %}
-    {% if watch|length < 3 %}<p class="plain">{{ "Nothing else about them" if watch else "Nothing about them" }} stands out as a danger{{ " yet" if not games }}.</p>{% endif %}
+    <h2>{{ title }}{% if loop.first and points %} <small>True in their next match</small>{% endif %}</h2>
+    {% if points %}{{ tips(points, tone) }}{% endif %}
+    {% if points|length < 3 %}<p class="plain">{{ "Nothing else" if points else "Nothing" }} is sure enough to call a {{ missing }}{{ " yet" if early }}.</p>{% endif %}
+    {% if early and short and loop.last %}<p class="plain">These tips come from last season. More show up once a few rounds are played.</p>{% endif %}
   </section>
-  {% if lately %}
+  {% endfor %}
+  {% if seen or who %}
   <section class="panel">
-    <h2>{{ "What changed late in %d"|format(filters.season) if over else "What's changed with them lately" }}</h2>
-    {{ calls(lately, 'news') }}
+    <h2>How they play</h2>
+    {% if seen %}<ul class="tips">{% for each in seen %}
+      <li class="watch"><details><summary><h3>{{ each.way.headline }}</h3>{{ sure(each.holds) }}<p>{{ each.way.answer }}</p></summary><p>{{ each.reason }}</p>{{ evidence(each) }}</details></li>{% endfor %}
+    </ul>{% endif %}
+    {% if who %}<ul class="who">{% for player_id, name, jobs, holds in who %}
+      <li><a href="{{ url_for('player', player_id=player_id, season=filters.season) }}">{{ name }}</a>{{ sure(holds) }}<p>{{ jobs }}</p></li>{% endfor %}
+    </ul>{% endif %}
+    <p class="swap"><a href="{{ url_for('antistrat', us=us.team_id, them=them.team_id) if has_looks() else url_for('antistrat', them=them.team_id) }}">More on how they play</a> <a href="{{ url_for('antistrat', us=us.team_id) }}">What you give away</a></p>
   </section>
   {% endif %}
+  <section class="panel">{{ how_sure(ahead) }}</section>
+  {% endif %}
+  </div><div>
   {% if sidelined or left or joined %}
-  <section class="panel">
-    <h2>Who they've lost and signed</h2>
+  {% call part("Who they've lost and signed", news_words) %}
     <ul class="team-news">
       {% for words, rows in (("Injured, with no return in time", sidelined), ("Gone", left), ("New", joined)) if rows %}
       <li><strong>{{ words }}</strong> {% for row in rows[:6] %}{{ row.name }}{% if words.startswith('Injured') %} ({{ row.injury|lower }}){% elif row.other %} ({{ "to" if words == "Gone" else "from" }} the {{ g.teams[row.other].name }}){% endif %}{{ ", " if not loop.last }}{% endfor %}{% if rows|length > 6 %} and {{ rows|length - 6 }} more{% endif %}</li>
       {% endfor %}
     </ul>
     <p class="plain">From NRL.com on {{ fetched_on.day }} {{ fetched_on.strftime('%B %Y') }}. The tips above leave out anyone who's gone or injured.{% if joined or left %} Only players with 10 or more games in {{ filters.season }} are listed, and the newest signings may be missing.{% endif %}</p>
-  </section>
+  {% endcall %}
   {% endif %}
-  </div><div>
-  {% if numbers %}
-  <section class="panel" id="numbers">
-    <h2>Head to head</h2>
+  {% if line_ups[0] and line_ups[1] %}
+  {% call part("The named sides" if named else "Likely sides", "From the clubs" if named else "Our best guess until the teams are named") %}
+    <table class="sides">
+      <thead><tr><th scope="col">{{ us.name }}</th><th scope="col"><span class="hidden-words">Number</span></th><th scope="col">{{ them.name }}</th></tr></thead>
+      <tbody>{% for number in range(1, 18) if number in line_ups[0] or number in line_ups[1] %}<tr>{% for side in line_ups %}{% if loop.index == 2 %}<th scope="row">{{ number }}</th>{% endif %}<td>{% if number in side %}{{ side[number][1] }}{% if side[number][3] %}<small>{{ side[number][3] }}</small>{% endif %}{% else %}–{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
+    </table>
+    {% if not named %}<p class="plain">In past seasons a guess like this had about 9 of the 13 starters right in round 1, and 11 later in the season.</p>{% endif %}
+  {% endcall %}
+  {% endif %}
+  {% if numbers and enough %}
+  {% call part("Head to head", ahead_words, true) %}
     <p class="note"><b class="ours">{{ us.name }}</b> <b class="theirs">{{ them.name }}</b> Averages a game in {{ filters.season }}. Every mark is a team, and further right is better.</p>
     {% for number in numbers if us.team_id in number.spots or them.team_id in number.spots %}
     {% set ours, theirs = number.spots.get(us.team_id), number.spots.get(them.team_id) %}
     <div class="number"><b class="ours">{{ number['values'].get(us.team_id, '–') }}</b><span><span class="label">{{ number.label }}</span>{{ strip(number.spots.values(), ({ours: 'ours'} if ours is not none else {})|merged({theirs: 'both' if theirs == ours else 'theirs'} if theirs is not none else {}), number.label ~ ', worst team to best') }}</span><b class="theirs">{{ number['values'].get(them.team_id, '–') }}</b></div>
     {% endfor %}
-  </section>
+  {% endcall %}
   {% endif %}
   {% if let_in %}{% set top = let_in|map(attribute=1)|max %}{% set widest = [top, let_in|map(attribute=2)|max]|max %}
-  <section class="panel" id="tries">
-    <h2>Where they let in tries</h2>
-    <p>They let in {{ let_in|sum(attribute=1) }} tries. An average team lets in {{ '%.0f'|format(let_in|sum(attribute=2)) }}. {% if leak %}One spot stands out, and it's the first tip.{% else %}No one spot stands out, so don't chase one player or position.{% endif %}</p>
+  {% call part("Where they let in tries", "They let in %d tries. An average team lets in %.0f."|format(let_in|sum(attribute=1), let_in|sum(attribute=2))) %}
     <ul class="let-in">
       {% for name, own, usual in let_in %}
       <li><span>{{ name }}</span><span class="track"><i style="width:{{ '%.1f'|format(100 * own / widest) }}%"></i><b style="left:{{ '%.1f'|format(100 * usual / widest) }}%"></b></span><strong>{{ own }}</strong><small>average {{ '%.0f'|format(usual) }}</small></li>
       {% endfor %}
     </ul>
-    <p class="plain">Tries they let in during {{ filters.season }}, by who scored them. The mark on each bar is an average team. We left out which side of the field, left or right, because that changed too much from one half of a season to the next to trust.</p>
-  </section>
+    {% if leak or scorer %}{{ calls([leak, scorer]|select|list, 'news') }}{% endif %}
+    <p class="plain">Who scores changes a lot from match to match, so don't build a plan on this alone. These are tries they let in during {{ filters.season }}, by who scored them. The mark on each bar is an average team. We left out which side of the field, left or right, because that changed too much from one half of a season to the next to trust.</p>
+  {% endcall %}
   {% endif %}
-  {% if line_ups[0] and line_ups[1] %}
-  <section class="panel" id="sides">
-    <h2>{{ "The named sides" if named else "Likely sides" }}</h2>
-    <table class="sides">
-      <thead><tr><th scope="col">{{ us.name }}</th><th scope="col"><span class="hidden-words">Number</span></th><th scope="col">{{ them.name }}</th></tr></thead>
-      <tbody>{% for number in range(1, 18) if number in line_ups[0] or number in line_ups[1] %}<tr>{% for side in line_ups %}{% if loop.index == 2 %}<th scope="row">{{ number }}</th>{% endif %}<td>{% if number in side %}{{ side[number][1] }}{% if side[number][3] %}<small>{{ side[number][3] }}</small>{% endif %}{% else %}–{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody>
-    </table>
-    {% if not named %}<p class="plain">Our best guess until the teams are named. In past seasons a guess like this had about 9 of the 13 starters right in round 1, and 11 later in the season.</p>{% endif %}
-  </section>
+  {% if lately %}
+  {% call part("What changed late in %d"|format(filters.season) if over else "What's changed with them lately", lately[0].headline) %}
+    {{ calls(lately, 'news') }}
+  {% endcall %}
   {% endif %}
   </div></div>
   <section class="next">
-    <a class="button" href="{{ url_for('team', team_id=them.team_id, season=filters.season) }}">More about the {{ them.name }}</a>
+    {% if enough %}<button type="button" class="button" data-copy-plan hidden>Copy this plan to send</button>{% endif %}
+    <a href="{{ url_for('home', us=us.team_id) }}">Pick another opponent</a>
+    <a href="{{ url_for('home', us=them.team_id, them=us.team_id) }}">See how they'd beat you</a>
+    {% if met %}<a href="{{ url_for('match', match_id=met.match_id) }}">You last played in {{ met.date[:4] }} and {{ {'Won': 'won', 'Lost': 'lost', 'Drew': 'drew'}[met.result] }} {{ met.scored }}–{{ met.conceded }}</a>{% endif %}
+    <a href="{{ url_for('team', team_id=them.team_id, season=filters.season) }}">More about the {{ them.name }}</a>
     <a href="{{ url_for('matchup', us=us.team_id, them=them.team_id, season=filters.season) }}">Compare every position</a>
-    <button type="button" class="link" data-copy-plan hidden>Copy this plan to send</button>
     <button type="button" class="link" data-print hidden>Print this page</button>
   </section>
-  {{ how_sure(ahead) }}
-  {% endif %}
 </div>
 {% endblock %}

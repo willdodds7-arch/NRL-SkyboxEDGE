@@ -23,7 +23,7 @@
   <h3>{{ point.headline }}</h3>
   <p>{{ point.reason }}</p>
   {{ evidence(point) }}
-  {% if point.holds %}<p class="odds">Tips like this held up {{ point.holds }} times in 10</p>
+  {% if point.holds %}<p class="odds">{% if point.kind == 'side' %}True in the next match about {{ point.holds }} times in 10{% else %}Tips like this are true in the next match {{ point.holds }} times in 10{{ ', where luck would be 3' if point.kind == 'tries' }}{% endif %}</p>
   {% elif point.kind == 'change' %}<p class="odds">Could be a blip, so check the video</p>{% endif %}
 </li>
 {% endmacro %}
@@ -32,9 +32,29 @@
 
 {% macro calls(points, tone) %}<ul class="calls">{% for point in points %}{{ card(point, tone) }}{% endfor %}</ul>{% endmacro %}
 
+{# How often something like this was true in the next match. The gap is where a coin toss would be. #}
+{% macro sure(holds) %}<span class="sure" role="img" aria-label="True in the next match about {{ holds }} times in 10"><b>{{ holds }} in 10</b><i>{% for _ in range(10) %}<u{% if loop.index <= holds %} class="on"{% endif %}></u>{% endfor %}</i></span>{% endmacro %}
+
+{# A tip on a line or two. Tapping it shows the numbers behind it. #}
+{% macro tips(points, tone) %}
+<ul class="tips">{% for point in points %}
+  <li class="{{ tone }}"><details><summary><h3>{{ point.headline }}</h3>{{ sure(point.holds) }}
+    <p{% if point.kind == 'duel' %} class="gist"{% endif %}>{% if point.kind == 'duel' %}{{ point.picture.tackler }} makes {{ point.picture.made }} of tackles, which is low for a {{ point.picture.words.split(' against ')[1]|replace('second row', 'second-rower') }}. {{ point.picture.runner }} runs better than most.{% for news in point.reason.split('. ')[2:] if 'injury' in news %} {{ news.rstrip('.') }}.{% endfor %}{% else %}{{ point.reason }}{% endif %}</p></summary>
+    {% if point.kind == 'duel' %}<p>{{ point.reason }}</p>{% endif %}{{ evidence(point) }}</details></li>{% endfor %}
+</ul>
+{% endmacro %}
+
+{# A part that says its main point while folded. On a wide screen, app.js opens the ones marked wide. #}
+{% macro part(title, gist, wide=false) %}
+<section class="panel part"><details{% if wide %} data-wide{% endif %}><summary><h2>{{ title }}</h2><p>{{ gist }}</p></summary>
+{{ caller() }}
+</details></section>
+{% endmacro %}
+
 {% macro how_sure(ahead=false) %}
 <details class="fold"><summary>How sure are these tips?</summary>
-  <p>We checked them on the 2016 to 2026 seasons. We took what the app would have said halfway through a season, then looked at whether it was still true in the second half. We did the same from one season to the next, and show the lower result. "8 times in 10" means it was still true 8 times out of 10. A coin toss would be 5.</p>
+  <p>We checked them on the 2017 to 2023 seasons. We took what the app would have said before each match, then looked at whether it was true in that match. "7 times in 10" means it was true 7 times out of 10. A coin toss would be 5. Who scores the tries is harder to pick: 4 times in 10, where luck would be 3.</p>
+  <p>That's about what the other team will do. We found no proof that following a tip wins matches, so treat what to do as an idea.</p>
   <p>Tips come from match statistics. They don't know about {{ 'who gets picked, a new coach' if ahead else 'injuries, team changes' }} or which side of the field things happen on, so check the video too.</p>
 </details>
 {% endmacro %}
