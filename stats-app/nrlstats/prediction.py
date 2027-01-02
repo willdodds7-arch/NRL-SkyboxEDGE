@@ -75,8 +75,9 @@ def strength_of(side, strengths):
     return sum(WEIGHTS[position] * strengths.get(player, NEWCOMER) for player, position in side)
 
 
-def replay(db):
-    """(players' strengths, clubs' strengths, [Game]) after going through every match in order."""
+def replay(db, since=0):
+    """(players' strengths, clubs' strengths, [Game]) after going through every match in order. Only has the games from the
+    season `since` on, because working out the likely sides is most of the work."""
     sides, squads = defaultdict(dict), defaultdict(set)
     seasons = dict(db.execute("SELECT match_id, season FROM matches"))
     for match_id, team, player, position in db.execute("SELECT match_id, team_id, player_id, position FROM player_match_stats"):
@@ -97,8 +98,8 @@ def replay(db):
         both = [sides[match_id, team] for team in (home, away)]
         if min(map(len, both)) >= FEWEST_PLAYERS:
             gap = strength_of(both[0].items(), players) - strength_of(both[1].items(), players)
-            likely = [guess.side(season, team) for team in (home, away)]
-            if all(likely):
+            likely = [guess.side(season, team) for team in (home, away)] if season >= since else []
+            if likely and all(likely):
                 likely_gap = _likely_strength(likely[0], players) - _likely_strength(likely[1], players)
                 games.append(Game(season, number, margin, LIKELY.margin(likely_gap, club_gap), NAMED.margin(gap, club_gap),
                                   _standing(table, last_table, home) - _standing(table, last_table, away),
@@ -143,10 +144,10 @@ def record(games):
 
 def add_strengths(db):
     """Saves what `for_match` needs, so that a page does not go through every match again."""
-    players, clubs, games = replay(db)
+    players, clubs, games = replay(db, since=LAST_CHOSEN_ON + 1)
     db.executemany("INSERT INTO player_strengths VALUES (?, ?)", [(player, round(strength, 4)) for player, strength in players.items()])
     db.executemany("INSERT INTO club_strengths VALUES (?, ?)", [(club, round(strength, 4)) for club, strength in clubs.items()])
-    for season in sorted({game.season for game in games if game.season > LAST_CHOSEN_ON}):
+    for season in sorted({game.season for game in games}):
         db.execute("INSERT INTO prediction_record VALUES (?, ?, ?, ?, ?, ?)", (season, *record([game for game in games if game.season == season])))
 
 

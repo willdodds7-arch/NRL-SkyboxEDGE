@@ -43,6 +43,8 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
       - name: Use the app
+        id: first
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.android }}
@@ -50,12 +52,27 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-build: ${{ matrix.android > 34 && '13823996' || '' }} # 36.1.9, because 37.3.10 often crashes on Android 15 and 16
+          ram-size: 4096M
           disable-animations: true
           working-directory: stats-app
           script: (python tests/phone/build.py data/phone > data/answers.log 2>&1 &) ; sleep 2 ; node tests/phone/drive.mjs data/phone
-      - name: Say why the emulator stopped, if it did
-        if: failure()
-        run: free -m; df -h / /tmp; sudo dmesg | tail -30; ls -la /tmp/android-*/ ~/.android/avd/test.avd 2>/dev/null | tail -40
+      - name: Use the app again, because the emulator itself stopped
+        id: second
+        if: steps.first.outcome == 'failure' && hashFiles('stats-app/data/phone/emulator-stopped') != ''
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.android }}
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-build: ${{ matrix.android > 34 && '13823996' || '' }} # 36.1.9, because 37.3.10 often crashes on Android 15 and 16
+          ram-size: 4096M
+          disable-animations: true
+          working-directory: stats-app
+          script: (python tests/phone/build.py data/phone > data/answers.log 2>&1 &) ; sleep 2 ; node tests/phone/drive.mjs data/phone
+      - name: Pass on what went wrong
+        if: steps.first.outcome == 'failure' && steps.second.outcome == 'skipped'
+        run: exit 1
       - uses: actions/upload-artifact@v4
         if: always()
         with:

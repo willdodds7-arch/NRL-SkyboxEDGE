@@ -11,6 +11,9 @@ const adb = (...words) => execFileSync("adb", words, { maxBuffer: 1e9 }).toStrin
 const shell = (...words) => adb("shell", ...words);
 const wait = (time) => new Promise((done) => { setTimeout(done, time); });
 let shots = 0;
+const took = () => shell("logcat", "-d", "chromium:I", "*:S").split("\n").filter((line) => line.includes("Update, in ms")).map((line) => `TIME ${line.slice(line.indexOf("Update"), line.indexOf('", source'))}`).join("\n");
+let opened = 0; // when the app was last opened
+const since = (what) => console.log(`TIME ${what}: ${((Date.now() - opened) / 1000).toFixed(1)} s after it was opened`);
 const picture = (name) => writeFileSync(`${folder}/${++shots}-${name}.png`, execFileSync("adb", ["exec-out", "screencap", "-p"], { maxBuffer: 1e9 }));
 
 async function until(what, test, patience = 60000) {
@@ -67,24 +70,28 @@ const says = (words) => inPage(`document.body.innerText.includes(${JSON.stringif
 const press = (words) => inPage(`(() => { const found = [...document.querySelectorAll("a, button")].find((each) => each.offsetParent !== null || getComputedStyle(each).position === "fixed" ? each.textContent.includes(${JSON.stringify(words)}) : false); found?.click(); return Boolean(found); })()`);
 const go = (address) => inPage(`(() => { const link = document.createElement("a"); link.href = ${JSON.stringify(address)}; document.body.append(link); link.click(); link.remove(); })()`);
 async function python(when) {
+  const asked = Date.now();
   await go("/leaderboards?season=2026&by=teams");
   await until(`a page made by Python opens, ${when}`, () => inPage(`document.title.includes("leaderboard")`), 120000);
+  console.log(`TIME first page made by Python, ${when}: ${((Date.now() - asked) / 1000).toFixed(1)} s`);
 }
 async function update() {
-  await until("the update finds the match that was played", () => says("1 new or corrected result"), 180000);
+  await until("the update finds the match that was played", () => says("1 new or corrected result"), 300000);
+  since("update ready to show");
   picture("found");
   await inPage("window.before = true");
   await until("the button is pressed", () => press("1 new or corrected result"));
   await until("the page loads again", () => inPage("!window.before && document.readyState === 'complete'"));
   await until("the app says when it checked", () => says("Last checked with NRL.com"));
 }
-const open = () => shell("am", "start", "-W", "-n", `${APP}/.MainActivity`);
+const open = () => { opened = Date.now(); return shell("am", "start", "-W", "-n", `${APP}/.MainActivity`); };
 const close = () => shell("am", "force-stop", APP);
 const internet = (on) => { for (const kind of ["wifi", "data"]) shell("svc", kind, on ? "enable" : "disable"); };
 
 try {
   adb("install", "-r", `${folder}/test.apk`);
   shell("logcat", "-c");
+  shell("settings", "put", "global", "hide_error_dialogs", "1"); // such as "Pixel Launcher isn't responding", which takes the back button's press
   const version = Number(shell("dumpsys", "webviewupdate").match(/Current WebView package[^\n]*?, (\d+)\./)?.[1]);
   console.log(`Android ${shell("getprop", "ro.build.version.release")}, WebView ${version}`);
   console.log(open());
@@ -97,6 +104,7 @@ try {
     console.log("ok  asks for a newer web viewer");
   } else {
     await until("the first page opens", () => says("Storm"));
+    since("first page");
     picture("first-page");
     await until("a team can be picked", () => press("Storm"));
     await until("its page opens", () => inPage(`location.hash.includes("MEL")`));
@@ -114,6 +122,7 @@ try {
     close();
     open();
     await until("it opens again without the internet, on the same team", () => inPage(`location.hash.includes("MEL")`));
+    since("first page, second time");
     await until("in light mode, as it was left", () => inPage(`document.documentElement.dataset.theme === "light"`));
     await until("the new result is still there", () => inPage(`(async () => Object.keys(await window.phone.pages()).length > 5)()`));
     await inPage(`localStorage.removeItem("askAfter")`);
@@ -149,9 +158,16 @@ try {
     await python("after the update");
   }
   if (shell("logcat", "-d", "-b", "crash").includes(APP)) throw new Error("The app crashed");
+  console.log(took());
   console.log("All well");
 } catch (problem) {
   console.log(String(problem));
+  try { shell("true"); } catch {
+    console.log("The emulator itself has stopped");
+    writeFileSync(`${folder}/emulator-stopped`, "");
+    process.exit(1);
+  }
+  console.log(took());
   console.log("page", await inPage(`(async () => JSON.stringify({ title: document.title, state: document.readyState, kept: await Promise.race([window.phone.pages().then((found) => found && Object.keys(found).length), new Promise((done) => { setTimeout(done, 2000, "no answer"); })]), app: [ready, waiting, broken, turn, asked, shown], loaded: performance.getEntriesByType("resource").map((each) => each.name.split("/").at(-1) + " " + Math.round(each.responseEnd)).join(", "), at: location.hash, says: [...document.querySelectorAll("[role=status]")].map((each) => each.innerText) }))()`).catch(String));
   console.log(await workers().catch(String));
   console.log("in front:", shell("dumpsys", "activity", "activities").match(/topResumedActivity=.*/)?.[0], "app:", shell("pidof", APP));

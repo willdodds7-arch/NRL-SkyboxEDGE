@@ -33,6 +33,10 @@ def nearness(played, place):
     return 1 if played == place else NEAR.get((played, place)) or NEAR.get((place, played)) or ELSEWHERE
 
 
+PLACES = tuple(dict.fromkeys(STARTERS.values()))
+NEARNESS = {played: [nearness(played, place) for place in PLACES] for played in (*PLACES, "Interchange")}
+
+
 def claims(positions, last=None):
     """({position: claim}, claim to a place in the 17) from the positions a player started in, oldest first.
 
@@ -47,7 +51,11 @@ def claims(positions, last=None):
     played = {position: left * share / total for position, share in shares.items()}
     if last:
         played[last] = played.get(last, 0) + KEPT
-    return {place: sum(share * nearness(position, place) for position, share in played.items()) for place in set(STARTERS.values())}, sum(played.values())
+    totals = [0] * len(PLACES)
+    for position, share in played.items():  # thousands of times for every update, and slow phones wait for it
+        near = NEARNESS.get(position) or [nearness(position, place) for place in PLACES]
+        totals = [total + share * each for total, each in zip(totals, near)]
+    return dict(zip(PLACES, totals)), sum(played.values())
 
 
 def pick(squad):
