@@ -86,6 +86,8 @@ async function update() {
 }
 const open = () => { opened = Date.now(); return shell("am", "start", "-W", "-n", `${APP}/.MainActivity`); };
 const close = () => shell("am", "force-stop", APP);
+// When Android made the app's screen again, or stopped the app or the part of it that runs the page. Either loads the page anew.
+const upsets = () => shell("logcat -b events -d").split("\n").filter((line) => /wm_relaunch|am_kill|am_proc_died|wm_on_destroy/.test(line) && /nrlmatchprep|sandboxed/.test(line)).map((line) => `EVENT ${line}`).join("\n");
 // Closes another app's "isn't responding" message, such as the home screen's, because it takes the presses meant for ours.
 function closeMessages() {
   const silent = shell("dumpsys", "window").match(/mCurrentFocus=.*Application Not Responding: ([\w.]+)/)?.[1];
@@ -174,6 +176,7 @@ try {
   if (shell("logcat", "-d", "-b", "crash").includes(APP)) throw new Error("The app crashed");
   if (shell("logcat", "-d", "ActivityManager:E", "*:S").includes(`ANR in ${APP}`)) throw new Error("The app stopped responding at some point");
   console.log(took());
+  console.log(upsets());
   console.log("All well");
 } catch (problem) {
   console.log(String(problem));
@@ -183,6 +186,7 @@ try {
     process.exit(1);
   }
   console.log(took());
+  console.log(upsets());
   console.log("page", await inPage(`(async () => JSON.stringify({ title: document.title, state: document.readyState, kept: await Promise.race([window.phone.pages().then((found) => found && Object.keys(found).length), new Promise((done) => { setTimeout(done, 2000, "no answer"); })]), app: [ready, waiting, broken, turn, asked, shown], loaded: performance.getEntriesByType("resource").map((each) => each.name.split("/").at(-1) + " " + Math.round(each.responseEnd)).join(", "), at: location.hash, says: [...document.querySelectorAll("[role=status]")].map((each) => each.innerText) }))()`).catch(String));
   console.log(await workers().catch(String));
   console.log("in front:", shell("dumpsys", "activity", "activities").match(/topResumedActivity=.*/)?.[0], "app:", shell("pidof", APP));
