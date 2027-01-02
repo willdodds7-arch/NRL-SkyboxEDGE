@@ -52,7 +52,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-build: ${{ matrix.android > 34 && '13823996' || '' }} # 36.1.9, because 37.3.10 often crashes on Android 15 and 16
-          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 4096 # the action's own, and the memory, because its ram-size does nothing when the profile has one
           disable-animations: true
           working-directory: stats-app
           script: (python tests/phone/build.py data/phone > data/answers.log 2>&1 &) ; sleep 2 ; node tests/phone/drive.mjs data/phone
@@ -66,7 +66,7 @@ jobs:
           arch: x86_64
           profile: pixel_6
           emulator-build: ${{ matrix.android > 34 && '13823996' || '' }} # 36.1.9, because 37.3.10 often crashes on Android 15 and 16
-          ram-size: 4096M
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -memory 4096 # the action's own, and the memory, because its ram-size does nothing when the profile has one
           disable-animations: true
           working-directory: stats-app
           script: (python tests/phone/build.py data/phone > data/answers.log 2>&1 &) ; sleep 2 ; node tests/phone/drive.mjs data/phone

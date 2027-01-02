@@ -86,14 +86,22 @@ async function update() {
 }
 const open = () => { opened = Date.now(); return shell("am", "start", "-W", "-n", `${APP}/.MainActivity`); };
 const close = () => shell("am", "force-stop", APP);
+// Closes another app's "isn't responding" message, such as the home screen's, because it takes the presses meant for ours.
+function closeMessages() {
+  const silent = shell("dumpsys", "window").match(/mCurrentFocus=.*Application Not Responding: ([\w.]+)/)?.[1];
+  if (!silent) return false;
+  if (silent === APP) throw new Error("The app is not responding");
+  console.log(`Closing ${silent}, which is not responding`);
+  shell("am", "force-stop", silent);
+  return true;
+}
 const internet = (on) => { for (const kind of ["wifi", "data"]) shell("svc", kind, on ? "enable" : "disable"); };
 
 try {
   adb("install", "-r", `${folder}/test.apk`);
   shell("logcat", "-c");
-  shell("settings", "put", "global", "hide_error_dialogs", "1"); // such as "Pixel Launcher isn't responding", which takes the back button's press
   const version = Number(shell("dumpsys", "webviewupdate").match(/Current WebView package[^\n]*?, (\d+)\./)?.[1]);
-  console.log(`Android ${shell("getprop", "ro.build.version.release")}, WebView ${version}`);
+  console.log(`Android ${shell("getprop", "ro.build.version.release")}, WebView ${version}, ${shell("grep", "MemTotal", "/proc/meminfo")}`);
   console.log(open());
 
   if (version < OLDEST_WEBVIEW) {
@@ -112,8 +120,14 @@ try {
     await update();
     await python("for the first time, after the update");
     picture("python");
-    shell("input", "keyevent", "KEYCODE_BACK");
-    await until("the back button goes back", () => inPage(`!document.title.includes("leaderboard")`));
+    const back = () => shell("input", "keyevent", "KEYCODE_BACK");
+    closeMessages();
+    back();
+    await until("the back button goes back", async () => {
+      if (await inPage(`!document.title.includes("leaderboard")`)) return true;
+      if (closeMessages()) back(); // the message took the press
+      return false;
+    });
     await inPage(`document.querySelector("[data-theme-switch]").click()`);
     await wait(1000);
     picture("light");
@@ -158,6 +172,7 @@ try {
     await python("after the update");
   }
   if (shell("logcat", "-d", "-b", "crash").includes(APP)) throw new Error("The app crashed");
+  if (shell("logcat", "-d", "ActivityManager:E", "*:S").includes(`ANR in ${APP}`)) throw new Error("The app stopped responding at some point");
   console.log(took());
   console.log("All well");
 } catch (problem) {
