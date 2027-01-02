@@ -39,7 +39,7 @@ def drawn(sample, tmp_path):
         played = dict(db.execute("SELECT * FROM matches WHERE home_team_id = 'ash' LIMIT 1").fetchone(),
                       match_id="next-1", season=year, round=1, stage="regular", date=f"{year}-03-01")
         db.execute(f"INSERT INTO matches VALUES ({', '.join('?' * len(columns))})", [played[name] for name in columns])
-        db.executemany("INSERT INTO fixtures VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
+        db.executemany("INSERT INTO fixtures (season, round, home_team_id, away_team_id, date, kick_off, venue, city) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", [
             (year, 1, "bnk", "cbc", f"{year}-03-02", f"{year}-03-02T09:00:00Z", "Old Park", "Oldtown"),
             (year, 3, "bnk", "ash", None, None, None, None)])
         db.commit()

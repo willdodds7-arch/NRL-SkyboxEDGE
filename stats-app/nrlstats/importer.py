@@ -128,14 +128,14 @@ FILES = {
     },
     "fixtures": {
         "season": _integer, "round": _integer, "home_team_id": _text, "away_team_id": _text, "date": _optional(_date),
-        "kick_off": _optional(_text), "venue": _optional(_text), "city": _optional(_text),
+        "kick_off": _optional(_text), "venue": _optional(_text), "city": _optional(_text), "page": _optional(_text),
     },
     "injuries": {"team_id": _text, "name": _text, "player_id": _optional(_text), "injury": _text, "expected_return": _text},
     "squads": {"team_id": _text, "name": _text, "player_id": _optional(_text)},
     "named_sides": {"season": _integer, "round": _integer, "team_id": _text, "jersey": _integer, "name": _text, "player_id": _optional(_text)},
     "trials": {
         "trial_id": _text, "season": _integer, "round": _integer, "home_team_id": _text, "away_team_id": _text, "date": _optional(_date),
-        "kick_off": _optional(_text), "venue": _optional(_text), "city": _optional(_text),
+        "kick_off": _optional(_text), "venue": _optional(_text), "city": _optional(_text), "page": _optional(_text),
         "home_score": _optional_integer, "away_score": _optional_integer,
     },
     "trial_players": {
@@ -179,7 +179,7 @@ OPTIONAL_COLUMNS = {
     "result", "line_break", "clip_start", "clip_end", "kind", "other_player_id", "outcome", "seconds", "defenders",
     "contact", "reason", "reason_by", "closest", "closest_player_id",
     "weather", "venue", "city", "kick_off", "attendance", "conditions", "ground", "referee", "temperature", "humidity", "rain", "wind",
-    "coach", "height", "weight", "born", "play_the_ball_seconds", "end_clock", "ended_by", "contact_x", "contested", "restart", "line_back", "line_width", "line_speed", "attack_back",
+    "coach", "page", "height", "weight", "born", "play_the_ball_seconds", "end_clock", "ended_by", "contact_x", "contested", "restart", "line_back", "line_width", "line_speed", "attack_back",
     "distance", "high_speed_metres", "sprints", "top_speed",
 }
 KEYS = {

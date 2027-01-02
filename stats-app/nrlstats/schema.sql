@@ -142,6 +142,7 @@ CREATE TABLE fixtures (
     kick_off TEXT, -- in UTC
     venue TEXT,
     city TEXT,
+    page TEXT, -- where the source shows the match, without its own address
     PRIMARY KEY (season, round, home_team_id)
 );
 
@@ -195,6 +196,7 @@ CREATE TABLE trials (
     kick_off TEXT, -- in UTC
     venue TEXT,
     city TEXT,
+    page TEXT,
     home_score INTEGER, -- blank until it has been played
     away_score INTEGER
 );
