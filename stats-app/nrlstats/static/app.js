@@ -61,28 +61,14 @@ document.addEventListener("click", (event) => {
 document.addEventListener("drawn", nameSwitch);
 nameSwitch();
 
-// On a phone, a plan has buttons for its parts. The part being read is marked.
-const jumps = () => [...document.querySelectorAll("[data-jump]")].map((button) => [button, document.getElementById(button.dataset.jump)]);
-function markJump() {
-  const reached = jumps().filter(([, part]) => part?.getBoundingClientRect().top < innerHeight / 3);
-  const now = reached.sort((first, second) => first[1].getBoundingClientRect().top - second[1].getBoundingClientRect().top).at(-1)?.[0];
-  for (const [button] of jumps()) {
-    if (button === (now ?? jumps()[0][0])) button.setAttribute("aria-current", "true"); else button.removeAttribute("aria-current");
-  }
-}
-function showJumps() {
-  const bar = document.querySelector(".jump");
-  if (bar) { bar.hidden = false; markJump(); }
+// The round being looked at is scrolled into view, and on a wide screen there is room to open parts that start folded.
+function settle() {
   const round = document.querySelector(".rounds [aria-current]");
   if (round) round.parentElement.scrollLeft = round.offsetLeft - round.parentElement.clientWidth / 2 + round.clientWidth / 2;
+  if (matchMedia("(min-width: 60rem)").matches) for (const part of document.querySelectorAll("details[data-wide]")) part.open = true;
 }
-document.addEventListener("click", (event) => {
-  const name = event.target.closest("[data-jump]")?.dataset.jump;
-  if (name) document.getElementById(name)?.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-});
-addEventListener("scroll", () => { if (document.querySelector(".jump")) markJump(); }, { passive: true });
-document.addEventListener("drawn", showJumps);
-showJumps();
+document.addEventListener("drawn", settle);
+settle();
 
 function showPrint() { for (const button of document.querySelectorAll("[data-print]")) button.hidden = false; }
 document.addEventListener("drawn", showPrint);
@@ -133,7 +119,7 @@ function planWords() {
   const lines = [...document.querySelectorAll(".simple h1")].map((title) => title.textContent.trim());
   for (const section of document.querySelectorAll(".simple section")) {
     const tips = [...section.querySelectorAll(".do h3, .watch h3")].map((tip) => `- ${tip.textContent.trim()}`);
-    if (tips.length) lines.push("", section.querySelector("h2").textContent.trim(), ...tips);
+    if (tips.length) lines.push("", section.querySelector("h2").firstChild.textContent.trim(), ...tips);
   }
   return lines.join("\n");
 }

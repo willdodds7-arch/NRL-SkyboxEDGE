@@ -174,3 +174,26 @@ def test_numbers_put_the_best_team_furthest_right():
     assert brief.spots({"a": 10, "b": 20, "c": 15}) == {"a": 0, "b": 100, "c": 50}
     assert brief.spots({"a": 10, "b": 20}, high_is_good=False) == {"a": 100, "b": 0}
     assert brief.spots({"a": 3, "b": 3}) == {"a": 50, "b": 50}
+
+
+def test_a_plan_says_how_sure_each_tip_is_and_folds_the_rest(client):
+    teams = [team for team in ("bnk", "cdr", "elm") if client.get(f"/teams/{team}").status_code == 200]
+    for them in teams:
+        page = client.get(f"/?us=ash&them={them}").text
+        tips = page.count('<ul class="tips">')
+        assert "How sure are these tips?" in page and page.count('class="sure"') >= tips
+        assert page.index("How sure are these tips?") < page.index('class="panel part"')
+        if "Nothing is sure enough to call a weakness" in page and "Nothing is sure enough to call a danger" not in page:
+            assert page.index("Watch out for this") < page.index("Do this")  # never open on an empty list
+
+
+def test_the_head_to_head_is_summed_up_in_a_line(client):
+    from types import SimpleNamespace
+    from nrlstats import web
+    number = lambda **spots: SimpleNamespace(spots=spots)
+    with client.application.test_request_context("/"):
+        client.application.preprocess_request()
+        name = web.g.teams["ash"]["name"]
+        assert web.ahead_words([number(ash=90, bnk=10), number(ash=80, bnk=10), number(ash=10, bnk=90)], "ash", "bnk") == f"The {name} are ahead on 2 of 3"
+        assert web.ahead_words([number(ash=90, bnk=10), number(ash=10, bnk=90)], "ash", "bnk") == "You're level, ahead on 1 of 2 each"
+        assert web.ahead_words([number(ash=90)], "ash", "bnk") == f"Only the {name} have numbers so far"
