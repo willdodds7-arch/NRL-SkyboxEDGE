@@ -142,7 +142,7 @@ try {
     await until("in light mode, as it was left", () => inPage(`document.documentElement.dataset.theme === "light"`));
     await until("the new result is still there", () => inPage(`(async () => Object.keys(await window.phone.pages()).length > 5)()`));
     await inPage(`localStorage.removeItem("askAfter")`);
-    await until("a check can be asked for", () => press("Check now"));
+    await press("Check now"); // the app may have begun a check by itself, and then there is no such button
     await until("it says that it has no connection", () => says("Couldn't reach NRL.com"), 90000);
     picture("offline");
     internet(true);
