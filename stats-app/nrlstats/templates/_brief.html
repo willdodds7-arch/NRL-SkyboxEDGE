@@ -39,7 +39,7 @@
 {% macro tips(points, tone) %}
 <ul class="tips">{% for point in points %}
   <li class="{{ tone }}"><details><summary><h3>{{ point.headline }}</h3>{{ sure(point.holds) }}
-    <p>{% if point.kind == 'duel' %}{{ point.picture.tackler }} makes {{ point.picture.made }} of tackles, which is low for a {{ point.picture.words.split(' against ')[1]|replace('second row', 'second-rower') }}. {{ point.picture.runner }} runs better than most.{% for news in point.reason.split('. ')[2:] if 'injury' in news %} {{ news.rstrip('.') }}.{% endfor %}{% else %}{{ point.reason }}{% endif %}</p></summary>
+    <p{% if point.kind == 'duel' %} class="gist"{% endif %}>{% if point.kind == 'duel' %}{{ point.picture.tackler }} makes {{ point.picture.made }} of tackles, which is low for a {{ point.picture.words.split(' against ')[1]|replace('second row', 'second-rower') }}. {{ point.picture.runner }} runs better than most.{% for news in point.reason.split('. ')[2:] if 'injury' in news %} {{ news.rstrip('.') }}.{% endfor %}{% else %}{{ point.reason }}{% endif %}</p></summary>
     {% if point.kind == 'duel' %}<p>{{ point.reason }}</p>{% endif %}{{ evidence(point) }}</details></li>{% endfor %}
 </ul>
 {% endmacro %}

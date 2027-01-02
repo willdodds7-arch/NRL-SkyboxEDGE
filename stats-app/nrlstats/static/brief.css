@@ -233,6 +233,8 @@ main:has(> .all[open]) { max-width: none; }
 .tips p, .who p { margin: 0; color: var(--soft); font-size: .875rem; max-width: 38rem; }
 .tips details > :not(summary) { margin-left: .9rem; }
 .tips details > p:not(.at) { color: var(--ink); }
+/* The full sentence replaces the short one */
+.tips [open] .gist { display: none; }
 .tips details[open] { padding-bottom: .9rem; }
 .tips .strip { width: calc(100% - .9rem); margin-top: .6rem; }
 .tips .strip .it { stroke: var(--side); }
